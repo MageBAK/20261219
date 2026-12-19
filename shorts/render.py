@@ -209,7 +209,8 @@ def render(narration, plan, images, output, category=24):
             duration = 30.0
             words = word_times(narration, [], duration)
         log(f"AUDIO | {duration:.1f}s source | {len(words)} words | target 30s")
-        speed = duration / 30
+        tempo = max(1.0, duration / 30)
+        speed = tempo
         factors = []
         while speed > 2:
             factors.append(2)
@@ -221,6 +222,10 @@ def render(narration, plan, images, output, category=24):
         audio_filter = ",".join(f"atempo={x:.6f}" for x in factors) + ",apad,atrim=duration=30"
         fitted = tmp / "fitted.wav"
         run("ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", audio_filter, fitted)
+        # Keep brisk speech at its natural rate. Only accelerate audio longer than 30s.
+        words = [{**word, "start": word["start"] / tempo, "end": word["end"] / tempo}
+                 for word in words]
+        duration = 30.0
         frame_counts = scene_frame_counts(narration, words, duration, FPS)
         segments = scene_segments(narration)
         clips = []
@@ -286,7 +291,7 @@ def render(narration, plan, images, output, category=24):
                 create_bed(music, category)
             audio_inputs = ["-i", music]
             audio_mapping = ["-filter_complex",
-                             "[2:a]volume=0.28[bed];"
+                             "[2:a]volume=0.70[bed];"
                              "[1:a][bed]amix=inputs=2:duration=first:normalize=0,"
                              "alimiter=limit=0.95:level=0:latency=1[mix]",
                              "-map", "[mix]"]
