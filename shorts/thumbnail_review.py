@@ -5,6 +5,7 @@ from io import BytesIO
 from pathlib import Path
 import re
 import sys
+import subprocess
 from urllib.request import Request, urlopen
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -29,6 +30,13 @@ def title_stage():
                 title = candidate
         except Exception as exc:
             log(f"WARN | title generation | {type(exc).__name__}; using source title")
+    if re.sub(r"\W+", "", title.casefold()) == re.sub(r"\W+", "", original.casefold()):
+        base = re.split(r"\s+[-–—]\s+", original, maxsplit=1)[0].strip() or original
+        if re.search(r"\bexpansion\b", original, re.I):
+            title = f"{base} — Inside the New Expansion"
+        else:
+            title = f"{base} — A Closer Look"
+        log("TITLE | model returned source title; applied source-based rewrite")
     (OUT / "thumbnail_title.json").write_text(json.dumps(
         {"original_title": original, "new_title": title}, ensure_ascii=False, indent=2), encoding="utf-8")
     log(f"TITLE | {title}")
@@ -93,25 +101,61 @@ def download_captures(base):
     return captures
 
 
+def text_score(image):
+    """Count confident OCR words to avoid selecting title cards."""
+    try:
+        data = BytesIO()
+        image.save(data, format="PNG")
+        result = subprocess.run(
+            ["tesseract", "stdin", "stdout", "--psm", "11", "tsv"],
+            input=data.getvalue(), capture_output=True, timeout=15, check=True)
+        count = 0
+        for line in result.stdout.decode("utf-8", errors="replace").splitlines()[1:]:
+            fields = line.split("\t")
+            if len(fields) >= 12:
+                try:
+                    if float(fields[10]) >= 50 and len(re.findall(r"[A-Za-z]", fields[11])) >= 3:
+                        count += 1
+                except ValueError:
+                    pass
+        return count
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def trim_letterbox(image):
+    from PIL import ImageStat
+    gray = image.convert("L")
+    rows = [ImageStat.Stat(gray.crop((0, y, gray.width, y+1))).mean[0]
+            for y in range(gray.height)]
+    top, bottom = 0, gray.height
+    while top < bottom and rows[top] < 14:
+        top += 1
+    while bottom > top and rows[bottom-1] < 14:
+        bottom -= 1
+    if 0 < bottom-top and bottom-top >= gray.height * 0.55:
+        return image.crop((0, top, image.width, bottom))
+    return image
+
+
 def select_reference(original, captures):
-    from PIL import ImageChops, ImageFilter, ImageStat
-    if not captures:
-        return original, "original" if original is not None else "text-only"
-    reference = (ImageOps.fit(original, (64, 64)).convert("RGB")
-                 if original is not None else None)
-
-    def score(capture):
-        image = ImageOps.fit(capture["image"], (256, 144))
-        edges = image.convert("L").filter(ImageFilter.FIND_EDGES)
+    from PIL import ImageFilter, ImageStat
+    candidates = [(f"capture_{c['index']}", c["image"]) for c in captures]
+    if not candidates and original is not None:
+        candidates = [("original", original)]
+    if not candidates:
+        return None, "text-only"
+    ranked = []
+    for name, image in candidates:
+        cleaned = trim_letterbox(image)
+        words = text_score(cleaned)
+        edges = ImageOps.fit(cleaned, (256, 144)).convert("L").filter(ImageFilter.FIND_EDGES)
         sharpness = ImageStat.Stat(edges).mean[0]
-        distance = 0.0
-        if reference is not None:
-            small = ImageOps.fit(image, (64, 64))
-            distance = sum(ImageStat.Stat(ImageChops.difference(reference, small)).mean) / 3
-        return sharpness - 0.25 * distance
-
-    selected = max(captures, key=score)
-    return selected["image"], f"capture_{selected['index']}"
+        log(f"REFERENCE | {name} | OCR words={words} | detail={sharpness:.1f}")
+        # Prefer images without recognized lettering, then fewer words and more detail.
+        ranked.append(((words is None, (words or 0) > 0, words or 0, -sharpness), name, cleaned))
+    _, name, image = min(ranked, key=lambda item: item[0])
+    return image, name
 
 
 def font(size):
@@ -165,13 +209,13 @@ def generate_background(title, original):
     dtype = torch.float16 if device == "cuda" else torch.float32
     model = os.environ.get("SD_MODEL", SD_MODEL)
     prompt = (f"Vertical cinematic editorial image of {title}, striking central subject, "
-              "clear silhouette, dramatic lighting, detailed environment, no text or lettering")
+              "clear silhouette, dramatic lighting, detailed environment, clean unmarked surfaces, no text or lettering")
     options = {"torch_dtype": dtype, "use_safetensors": True}
     generator = torch.Generator(device=device).manual_seed(42)
     if original is not None:
         pipeline = StableDiffusionImg2ImgPipeline.from_pretrained(model, **options).to(device)
         reference = ImageOps.fit(original, (576, 1024), method=Image.Resampling.LANCZOS)
-        result = pipeline(prompt=prompt, image=reference, strength=0.5, num_inference_steps=2,
+        result = pipeline(prompt=prompt, image=reference, strength=0.75, num_inference_steps=4,
                           guidance_scale=0.0, generator=generator).images[0]
     else:
         pipeline = StableDiffusionPipeline.from_pretrained(
