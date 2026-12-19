@@ -42,19 +42,17 @@ The renderer adds framing and shared style.
 Example format: {"scenes":[{"prompt":"A weathered steel diving bell descends through turquoise water, silver bubbles rising past riveted glass and amber lights"}]}."""
 
 
-PLAN = SCENE_GEN_PROMPT + """\nFor the full visual plan, also include the following fields.\nCreate a visual plan from the supplied title and six ordered scene_lines.
-Scene 1 illustrates scene_lines[0], scene 2 illustrates scene_lines[1], and so on.
-Describe the specific visible subject and action in each matching line.
-Each scene_line may be a sentence fragment. Use the title for context and describe a distinct
-visual moment in 8–18 words. Repeat the main subject when useful. Never put written text in the scene.
-Return one compact valid JSON object, with no markdown or commentary.
-Keys: top_hook (3–5 English words), visual_bible (one short sentence),
-scenes (six objects each with a short concrete photographic prompt),
-speaker_label (one uppercase role), highlight_words (up to five nouns from narration).
-Each prompt must describe visible subjects, location and framing in a complete phrase.
-Use the title and narration to name the actual subject in every scene.
-Example prompt: a wooden raft floating above submerged ruins, wide underwater view.
-Avoid generic single words, lettering and invented factual claims."""
+PLAN = """Create a visual plan from the supplied title and six ordered scene_lines.
+Return one valid JSON object with top_hook, visual_bible, speaker_label, highlight_words and scenes.
+top_hook: 3–5 English words. visual_bible: one sentence describing consistent setting and style.
+speaker_label: one uppercase role. highlight_words: up to five words from the narration.
+scenes: six objects with a prompt field, in scene_lines order.
+Each prompt should be 16–22 words describing the visible subject, physical action, relevant
+surface, setting and lighting. Scenes 1, 3 and 5 show environment and scale.
+Scenes 2, 4 and 6 show a distinct physical detail or action. Avoid lettering, logos,
+invented factual claims and repeated descriptions. The renderer adds framing and style."""
+
+
 
 
 def generate(system, data, max_tokens, structured=False, partial=False, response_schema=None):
