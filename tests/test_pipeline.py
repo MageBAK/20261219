@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from shorts.collect import duration_seconds, select
 from shorts.plan import validate_plan
@@ -41,7 +42,10 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(ass_time(30), "0:00:30.00")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "test.ass"
-            captions("One two three four", path)
+            from PIL import ImageFont
+            font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 48)
+            with patch("shorts.render.category_font", return_value=font):
+                captions("One two three four", path)
             self.assertEqual(path.read_text().count("Dialogue:"), 2)
 
 
