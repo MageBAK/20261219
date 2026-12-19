@@ -50,10 +50,22 @@ def generate_images(plan, directory, category=None):
         pipeline.enable_attention_slicing()
         pipeline.enable_vae_tiling()
         pipeline.enable_vae_slicing()
-        template = style(category)["background"]
+        lighting = {
+            "1": "cinematic warm light", "2": "dramatic street lighting",
+            "10": "studio lighting", "15": "warm natural light",
+            "17": "stadium lighting", "19": "warm dusk light",
+            "20": "cinematic game lighting", "22": "soft natural light",
+            "23": "playful studio lighting", "24": "backstage lighting",
+            "25": "neutral editorial lighting", "26": "soft studio lighting",
+            "27": "clear demonstration lighting", "28": "cool technical lighting",
+            "29": "muted daylight",
+        }.get(str(category), "natural lighting")
         guidance = float(os.environ.get("SD_GUIDANCE_SCALE", "0"))
         for i, scene in enumerate(plan["scenes"], 1):
-            prompt = template.format(scene_subject=scene["prompt"]) + ", " + plan["visual_bible"]
+            subject = " ".join(scene["prompt"].split()[:35])
+            line = " ".join(str(scene.get("narration", "")).split()[:16])
+            context = f", scene context: {line}" if line and line not in subject else ""
+            prompt = f"{subject}{context}, {lighting}, vertical composition, no lettering"
             options = {"negative_prompt": NEGATIVE} if guidance > 1 else {}
             log(f"IMAGE | scene {i}/{len(plan['scenes'])}")
             image = pipeline(prompt=prompt, width=image_width, height=image_height, num_inference_steps=steps,
