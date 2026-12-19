@@ -65,7 +65,8 @@ def generate_images(plan, directory, category=None):
             subject = " ".join(scene["prompt"].split()[:35])
             line = " ".join(str(scene.get("narration", "")).split()[:16])
             context = f", scene context: {line}" if line and line not in subject else ""
-            prompt = f"{subject}{context}, {lighting}, vertical composition, no lettering"
+            continuity = " ".join(str(plan.get("visual_bible", "")).split()[:12])
+            prompt = f"{subject}{context}, {continuity}, {lighting}, vertical composition, no lettering"
             options = {"negative_prompt": NEGATIVE} if guidance > 1 else {}
             log(f"IMAGE | scene {i}/{len(plan['scenes'])}")
             image = pipeline(prompt=prompt, width=image_width, height=image_height, num_inference_steps=steps,
