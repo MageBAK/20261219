@@ -427,7 +427,7 @@ def thumbnail_text(title):
     if not words:
         return "UNTITLED"
     # Preserve a named subject before a title separator when it is concise.
-    head = re.split(r"\\s*[:|—–]\\s*|\\s+-\\s+", str(title), maxsplit=1)[0]
+    head = re.split(r"\s*[:|—–]\s*|\s+-\s+", str(title), maxsplit=1)[0]
     head_words = re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", head)
     if 1 <= len(head_words) <= 4 and head != str(title):
         return " ".join(head_words)
