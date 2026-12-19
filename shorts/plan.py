@@ -114,7 +114,7 @@ def fallback_plan(metadata, narration):
     return {
         "title": title, "top_hook": hook,
         "visual_bible": f"Consistent setting based on {title}, natural lighting",
-        "scenes": [{"prompt": f"{view} of {title}. Visual context: {segment['text'] or title}",
+        "scenes": [{"prompt": f"{segment['text'] or title}, {view}, subject: {title}",
                     "narration": segment["text"], "word_start": segment["word_start"],
                     "word_end": segment["word_end"]}
                    for view, segment in zip(views, segments)],
