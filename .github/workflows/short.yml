@@ -65,14 +65,17 @@ jobs:
           restore-keys: |
             llama-cpp-source-${{ runner.os }}-
 
-      - name: Download llama.cpp source
+      - name: Download shallow llama.cpp source
         if: steps.llama-source-cache.outputs.cache-hit != 'true'
-        uses: actions/checkout@v7
-        with:
-          repository: ggml-org/llama.cpp
-          path: llama.cpp
-          ref: ${{ vars.LLAMA_REF || 'master' }}
-          persist-credentials: false
+        env:
+          LLAMA_REF: ${{ vars.LLAMA_REF || 'master' }}
+        run: |
+          rm -rf llama.cpp
+          git init -q llama.cpp
+          git -C llama.cpp remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C llama.cpp fetch --quiet --no-tags --depth=1 origin "$LLAMA_REF"
+          git -C llama.cpp checkout --quiet --detach FETCH_HEAD
+          echo "llama.cpp source downloaded without tags"
 
       - name: Record llama.cpp revision
         id: revision
