@@ -1,4 +1,5 @@
 """Render category-specific graphics and centered Ken Burns clips."""
+from contextlib import nullcontext
 import json
 import math
 import re
@@ -9,7 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from .fonts import FONT_DIR, font_path
-from .progress import log
+from .progress import log, activity
 from .music import create_bed
 from .musicgen import generate_music
 from .effects import create_effects
@@ -20,7 +21,8 @@ from .timing import prepare_speech, word_times, merge_functions, normalized, sce
 
 def run(*args):
     try:
-        subprocess.run([str(arg) for arg in args], check=True)
+        with (activity("Final video encoding") if "-movflags" in args else nullcontext()):
+            subprocess.run([str(arg) for arg in args], check=True)
     except subprocess.CalledProcessError as exc:
         raise RuntimeError(f"{Path(str(args[0])).name} failed (exit {exc.returncode}); see stderr above") from exc
 
