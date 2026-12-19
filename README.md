@@ -1,0 +1,31 @@
+# English YouTube Short generator
+
+Generate one original 30-second vertical video from the US YouTube popular chart.
+
+## Pipeline
+
+1. Read the first 50 US popular chart entries and select the highest-ranked English video published within 24 hours, with duration at most 60 seconds. YouTube Data API does not expose a definitive Shorts flag. This is a short-duration proxy and may include regular videos. Language uses declared audio or metadata language, then an ASCII title with common English words.
+2. Gemma via llama.cpp generates a 60–75 word narration, an original title, a thumbnail plan and six scenes. Invalid model output is retried up to three times.
+3. Stable Diffusion Turbo generates a thumbnail and six scene images. Images are generated at 288×512 and resized to 1080×1920.
+4. eSpeak NG produces English speech. FFmpeg fits it to 30 seconds and renders alternating centered 100–108% zooms, a title hook and timed captions.
+5. The workflow saves the MP4, thumbnail, plan and images as an Actions artifact. Nothing is posted to YouTube.
+
+## GitHub Actions
+
+Set repository Actions secrets:
+
+- `YOUTUBE_API_KEY` — YouTube Data API v3 key.
+- `GEMMA_GGUF_URL` — direct HTTPS URL to a compatible Gemma E2B Q4_K_M GGUF file. Use a llama.cpp revision supporting the chosen model.
+- `HF_TOKEN` — optional Hugging Face token for gated downloads. Accept applicable model licenses first.
+
+Optionally set Actions variable `LLAMA_REF` to a compatible llama.cpp commit or tag. The default is upstream master. Run **Generate English Short** under Actions. CPU inference may take considerable time and consume substantial runner resources. If no eligible chart entry exists, the job fails without generating a substitute.
+
+## Local use
+
+Install Python 3.11, FFmpeg with libx264 and libass, eSpeak NG and DejaVu fonts. Install `requirements-image.txt`, start a compatible llama-server on port 8080 with your GGUF, set `YOUTUBE_API_KEY`, then run `python -m shorts`. Set `LLM_URL` or `SD_MODEL` to override the local server or diffusion model.
+
+Run tests with `python -m unittest discover -s tests -v`.
+
+## Limitations
+
+Captions use proportional word timing, so they may drift from speech. SD-Turbo disables classifier-free guidance, so negative prompts cannot be applied by the default image pipeline. Review generated facts and imagery before publishing. The YouTube chart is a regional popularity chart and does not establish an absolute ranking of all US Shorts.
