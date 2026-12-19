@@ -140,7 +140,8 @@ def plan_scene_images(source, title):
         except Exception as exc:
             log(f"WARN | narration | {type(exc).__name__}")
     fallback = fallback_narration(source)
-    if not valid_english(narration, source) or len(narration.split()) < len(fallback.split()):
+    if (not valid_english(narration, source)
+            or (len(narration.split()) < 95 and len(narration.split()) < len(fallback.split()))):
         log("WARN | invalid or short narration; using source description")
         narration = fallback
     log(f"NARRATION | {len(narration.split())} words | target 150–170")
@@ -170,15 +171,17 @@ def plan_scene_images(source, title):
                                      "required": ["prompt"], "additionalProperties": False}}},
                 "required": ["scenes"], "additionalProperties": False}
             raw = generate(
-                "Return six scene objects in narration order. Each prompt field must contain only "
-                "a concrete visible subject, action and setting in 8–22 words. Start with "
-                "the tangible subject and action. Translate abstract narration into a "
-                "visible physical moment consistent with the source. Resolve pronouns using "
-                "sentence context. For each before scene describe environment and scale; "
-                "for each after scene focus on a different detail or action of that moment. "
-                "Avoid repeated descriptions, invented factual claims, titles, logos, "
-                "dates, lettering, camera instructions and style tags. The renderer adds "
-                "framing and shared style.",
+                "Generate six concrete visual scene prompts in narration order. Each prompt "
+                "should contain 14–20 words describing the visible subject, physical action, "
+                "environment and a specific lighting or texture detail, in that order. "
+                "Start with the tangible subject. Resolve pronouns from sentence_context. "
+                "For before scenes describe the environment and scale. For after scenes "
+                "describe a distinct physical detail or action. Avoid abstract phrases, "
+                "repeated descriptions, invented factual claims, titles, logos and lettering. "
+                "The renderer adds camera framing and shared style. "
+                'Example shape: {"scenes":[{"prompt":"A weathered steel diving bell descends '
+                'through turquoise water surrounded by rising silver bubbles and drifting particles"}]}. '
+                "Use the example only as a format guide. Return six objects for the supplied topic.",
                 {"title": title, "description": brief, "scene_lines": lines,
                  "sentence_context": contexts, "visual_context": focuses},
                 900, response_schema=schema)
