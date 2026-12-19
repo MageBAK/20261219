@@ -751,6 +751,29 @@ def thumbnail_palette(image):
     return ", ".join(name for name, _ in colors.most_common(2))
 
 
+def prepare_thumbnail_structure(image):
+    """Preserve the central source composition in a vertical reference canvas."""
+    clean = trim_letterbox(image).convert("RGB")
+    center = ImageOps.fit(clean, (576, 576), method=Image.Resampling.LANCZOS)
+    canvas = Image.new("RGB", (576, 1024))
+    # Extend the source's outer bands without repeating its central logo or subject.
+    top = center.crop((0, 0, 576, 36)).resize((576, 250), Image.Resampling.BICUBIC)
+    bottom = center.crop((0, 540, 576, 576)).resize((576, 250), Image.Resampling.BICUBIC)
+    canvas.paste(top.filter(ImageFilter.GaussianBlur(12)), (0, 0))
+    canvas.paste(bottom.filter(ImageFilter.GaussianBlur(12)), (0, 774))
+    canvas.paste(center, (0, 224))
+    # Blend the horizontal joins while leaving the central subject intact.
+    for start, end, band in ((224, 256, top), (768, 800, bottom)):
+        for row in range(start, end):
+            alpha = (row - start) / (end - start - 1)
+            if start > 500:
+                alpha = 1.0 - alpha
+            band_row = band.crop((0, max(0, min(249, row - start)), 576, max(0, min(249, row - start)) + 1))
+            current = canvas.crop((0, row, 576, row + 1))
+            canvas.paste(Image.blend(band_row, current, alpha), (0, row))
+    return canvas
+
+
 def generate_background(title, original, scene=0, thumbnail_label=None, category=None, anchor=None,
                         reference_prepared=False, reference_info=None, seed=None, feedback=None):
     import torch
@@ -768,14 +791,11 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         geometry = object_render_cues(subject)
         source_palette = thumbnail_palette(original)
         palette = ", ".join(part for part in (source_palette, palette) if part)
-        # Put the subject and its setting first so they survive CLIP truncation.
-        if re.search(r"\bdiving bell\b", subject, re.I):
-            prompt = (f"{subject}, compact heavy steel body, underwater cable, "
-                      f"distant coral ruins, soft caustic light, {palette}, cinematic game art, no text")
-        else:
-            prompt = (f"{subject}, single dominant subject, clear silhouette, {texture}, "
-                      f"{geometry}, layered background, directional lighting, "
-                      f"{palette}, {style}, no text")
+        # Preserve the source composition through img2img and reinforce its depth in the prompt.
+        prompt = (f"{subject}, preserve source silhouette and composition, "
+                  "dimensional sculpted surfaces, coherent perspective, realistic depth, "
+                  "directional light and contact shadows, "
+                  f"{palette}, {style}, no text")
         prompt = re.sub(r",\s*,", ",", prompt)
     else:
         prompt = str(title)
@@ -784,8 +804,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     options = {"torch_dtype": dtype, "use_safetensors": True}
     seed = 42 + int(scene) if seed is None else int(seed)
     generator = torch.Generator(device=device).manual_seed(seed)
-    # Thumbnail title cards carry large logos; use their colors without copying their shapes.
-    use_image_reference = original is not None and not thumbnail_label
+    # The thumbnail now uses the source image as structural conditioning.
+    use_image_reference = original is not None
     key = (model, device, use_image_reference)
     if key not in PIPELINES:
         if use_image_reference:
@@ -805,12 +825,14 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
                                         truncation=False, verbose=False)["input_ids"])
     reference, has_text = None, False
     if use_image_reference:
-        if reference_prepared:
+        if thumbnail_label:
+            reference = prepare_thumbnail_structure(original)
+        elif reference_prepared:
             reference = original
         else:
             reference, has_text = prepare_reference(original, thumbnail=not scene)
-    strength = (0.88 if thumbnail_label else 0.84 if scene else 0.88) if reference is not None else None
-    steps = 5 if reference is not None else 1
+    strength = (0.60 if thumbnail_label else 0.84 if scene else 0.88) if reference is not None else None
+    steps = 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
     stage = f"scene_{scene}" if scene else "thumbnail"
     audit("sd_request", stage=stage, model=model, requested_prompt=requested_prompt,
           effective_prompt=prompt, token_count=token_count,
@@ -818,7 +840,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
           truncated=prompt != requested_prompt, reference_used=reference is not None,
           reference_has_text=has_text, strength=strength, steps=steps,
           guidance_scale=0.0, seed=seed, reference_info=reference_info,
-          source_palette_only=bool(thumbnail_label and original is not None))
+          source_structure_used=bool(thumbnail_label and reference is not None))
     log(f"IMAGE INPUT | {stage} | {token_count} tokens")
     if reference is not None:
         result = pipeline(prompt=prompt, image=reference, strength=strength,
@@ -1030,9 +1052,9 @@ def render_stage():
     source = json.loads((OUT / "source.json").read_text(encoding="utf-8"))
     plan = json.loads((OUT / "thumbnail_plan.json").read_text(encoding="utf-8"))
     original, original_url, _ = download_source(source)
-    log("REFERENCE | thumbnail uses original color palette only")
+    log("REFERENCE | thumbnail uses original structure")
     (OUT / "thumbnail_sources.json").write_text(json.dumps(
-        {"original_url": original_url, "thumbnail_reference": "original_palette"}, indent=2), encoding="utf-8")
+        {"original_url": original_url, "thumbnail_reference": "original_structure"}, indent=2), encoding="utf-8")
     label = thumbnail_text(titles["new_title"]).upper()
     category = source.get("category_id")
     visual = plan["visual_prompt"]
