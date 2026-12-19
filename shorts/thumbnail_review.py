@@ -422,10 +422,19 @@ def trim_letterbox(image):
 
 
 def thumbnail_text(title):
-    parts = re.split(r"\s+[—–-]\s+", title, maxsplit=1)
-    if len(parts) > 1 and re.search(r"\bexpansion\b", title, re.I):
-        return " ".join((parts[0] + " Expansion").split()[:5])
-    return " ".join(parts[0].split()[:5])
+    """Use a short subject phrase rather than clipping the opening of a sentence."""
+    words = re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", str(title))
+    if not words:
+        return "UNTITLED"
+    # Preserve a named subject before a title separator when it is concise.
+    head = re.split(r"\\s*[:|—–]\\s*|\\s+-\\s+", str(title), maxsplit=1)[0]
+    head_words = re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", head)
+    if 1 <= len(head_words) <= 4 and head != str(title):
+        return " ".join(head_words)
+    fillers = {"a", "an", "the", "into", "of", "to", "in", "on", "and", "with",
+               "dives", "reveals", "explores", "shows", "how", "why", "is", "are"}
+    keywords = [word for word in words if word.lower() not in fillers]
+    return " ".join((keywords or words)[:3])
 
 
 def font(size):
