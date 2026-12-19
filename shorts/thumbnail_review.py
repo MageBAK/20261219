@@ -768,9 +768,37 @@ def thumbnail_palette(image):
     return ", ".join(name for name, _ in colors.most_common(2))
 
 
+def embedded_portrait(image):
+    """Locate a sharp portrait inset surrounded by blurred landscape side panels."""
+    if image is None or image.width < image.height * 1.4:
+        return None
+    import numpy as np
+    sample = np.asarray(trim_letterbox(image).convert("RGB").resize((640, 360)), dtype=np.float32)
+    h, w = sample.shape[:2]
+    expected = h * 9 / 16
+    left_guess, right_guess = (w - expected) / 2, (w + expected) / 2
+    # Measure vertical discontinuities over most of the image height.
+    edges = np.abs(sample[:, 1:] - sample[:, :-1]).mean(axis=(0, 2))
+    def locate(guess):
+        lo, hi = max(5, int(guess - w * .045)), min(w - 6, int(guess + w * .045))
+        index = lo + int(np.argmax(edges[lo:hi]))
+        nearby = np.concatenate((edges[index-16:index-3], edges[index+4:index+17]))
+        baseline = float(np.median(nearby))
+        return index + 1, float(edges[index]), baseline
+    left, le, lb = locate(left_guess)
+    right, re_, rb = locate(right_guess)
+    if min(le, re_) < 5 or le < 1.8 * max(lb, 1) or re_ < 1.8 * max(rb, 1):
+        return None
+    if abs((right - left) - expected) > expected * .14:
+        return None
+    clean = trim_letterbox(image)
+    x0, x1 = round(left / w * clean.width), round(right / w * clean.width)
+    return clean.crop((x0, 0, x1, clean.height))
+
+
 def is_logo_card(image):
     """Identify a smooth border surrounding a concentrated central graphic."""
-    if image is None:
+    if image is None or embedded_portrait(image) is not None:
         return False
     sample = trim_letterbox(image).convert("L").resize((192, 108), Image.Resampling.BILINEAR)
     edges = sample.filter(ImageFilter.FIND_EDGES)
@@ -851,6 +879,9 @@ def additional_thumbnail_phrase(title):
 
 def prepare_thumbnail_structure(image):
     """Preserve the source center and smoothly extend its lighting to the frame edges."""
+    inset = embedded_portrait(image)
+    if inset is not None:
+        return ImageOps.fit(inset.convert("RGB"), (576, 1024), method=Image.Resampling.LANCZOS)
     clean = trim_letterbox(image).convert("RGB")
     center = ImageOps.fit(clean, (576, 576), method=Image.Resampling.LANCZOS)
     if is_logo_card(image):
@@ -919,7 +950,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
                       "subtle dimensional shadow on lettering only, clean background")
         else:
             prompt = (f"{subject}, preserve source silhouette and composition, "
-                  "dimensional sculpted surfaces, coherent perspective, realistic depth, "
+                  "remove existing overlaid captions, preserve faces and actions, "
+                  "dimensional surfaces, coherent perspective, realistic depth, "
                   "directional light and contact shadows, "
                   f"{palette}, {style}, no text")
         prompt = re.sub(r",\s*,", ",", prompt)
@@ -1210,7 +1242,7 @@ def render_stage():
     source = json.loads((OUT / "source.json").read_text(encoding="utf-8"))
     plan = json.loads((OUT / "thumbnail_plan.json").read_text(encoding="utf-8"))
     original, original_url, _ = download_source(source)
-    log("REFERENCE | thumbnail uses original structure")
+    log("REFERENCE | cropped portrait inset" if embedded_portrait(original) is not None else "REFERENCE | thumbnail uses original structure")
     (OUT / "thumbnail_sources.json").write_text(json.dumps(
         {"original_url": original_url, "thumbnail_reference": "original_structure"}, indent=2), encoding="utf-8")
     logo_card = is_logo_card(original)
