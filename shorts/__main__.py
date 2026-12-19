@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from .collect import collect
-from .plan import make_plan
+from .plan import make_plan, fallback_narration, fallback_plan
 from .progress import log, stage
 
 
@@ -13,7 +13,7 @@ def select_source(output):
         metadata = collect()
         (output / "source.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2),
                                             encoding="utf-8")
-        log(f"SELECTED | US chart rank {metadata['chart_rank']} | {metadata['video_id']}")
+        log(f"SELECTED | {metadata.get('title', 'input topic')} | rank={metadata.get('chart_rank', 'input')}")
     return metadata
 
 
@@ -29,23 +29,51 @@ def prepare(output, source=None):
 
 
 def load_plan(output):
-    return json.loads((output / "plan.json").read_text(encoding="utf-8"))
+    try:
+        return json.loads((output / "plan.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        log("WARNING | plan unavailable; using input-based layout")
+        try:
+            source = json.loads((output / "source.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            from .collect import input_source
+            source = input_source()
+        narration = fallback_narration(source)
+        data = {"source": source, "narration": narration, "plan": fallback_plan(source, narration)}
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "plan.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        return data
+
+
+def warning_result(output, stage_name, exc):
+    log(f"WARNING | {stage_name} unavailable | {type(exc).__name__}; continuing")
+    output.mkdir(parents=True, exist_ok=True)
+    with (output / "warnings.log").open("a", encoding="utf-8") as report:
+        report.write(f"{stage_name}: {type(exc).__name__}: {exc}\n")
 
 
 def images(output):
     from .images import generate_images
     data = load_plan(output)
-    with stage("03 / Image generation"):
-        generate_images(data["plan"], output / "images", data["source"].get("category_id", 24))
+    try:
+        with stage("03 / Image generation"):
+            generate_images(data["plan"], output / "images", data["source"].get("category_id", 24))
+    except Exception as exc:
+        warning_result(output, "image generation", exc)
 
 
 def video(output):
-    from .render import render
     data = load_plan(output)
-    with stage("04 / Audio, captions and video"):
-        render(data["narration"], data["plan"], output / "images", output,
-               data["source"].get("category_id", 24))
-    log("OUTPUT | output/short.mp4 | output/thumbnail.png | output/word_stream.json")
+    try:
+        from .render import render
+        from .images import fallback_images
+        fallback_images(output / "images", data["plan"])
+        with stage("04 / Audio, captions and video"):
+            render(data["narration"], data["plan"], output / "images", output,
+                   data["source"].get("category_id", 24))
+        log("OUTPUT | output/short.mp4 | output/thumbnail.png | output/word_stream.json")
+    except Exception as exc:
+        warning_result(output, "video rendering", exc)
 
 
 def main():

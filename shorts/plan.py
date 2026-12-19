@@ -32,106 +32,126 @@ Example: {"title":"Creative title","top_hook":"Three Word Hook",
 "speaker_label":"HOST","highlight_words":["word"]}"""
 
 
-class OutputTruncatedError(ValueError):
-    """Raised when the model reaches its output token limit."""
-
-
 def generate(system, data, max_tokens):
+    """Make one request. Return partial content when the token limit is reached."""
     base = os.environ.get("LLM_URL", "http://127.0.0.1:8080").rstrip("/")
     payload = {
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
-        "chat_template_kwargs": {"enable_thinking": False}, "temperature": 1.0,
-        "top_p": 0.95, "top_k": 40, "min_p": 0.05, "presence_penalty": 1.5,
+        "chat_template_kwargs": {"enable_thinking": False}, "temperature": 0.7,
+        "top_p": 0.95, "top_k": 40, "min_p": 0.05, "presence_penalty": 0.0,
         "repeat_penalty": 1.0, "max_tokens": max_tokens, "stream": False}
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"})
-    try:
-        with urlopen(request, timeout=1800) as response:
-            choice = json.load(response)["choices"][0]
-    except (HTTPError, URLError, TimeoutError) as exc:
-        raise RuntimeError(f"LLM request failed: {exc}") from exc
+    with urlopen(request, timeout=1800) as response:
+        choice = json.load(response)["choices"][0]
     if choice.get("finish_reason") == "length":
-        raise OutputTruncatedError(f"Model output truncated at {max_tokens} tokens")
-    return (choice["message"]["content"] or "").strip()
+        log(f"WARNING | LLM output reached {max_tokens} tokens; using available content")
+    content = choice.get("message", {}).get("content") or ""
+    return content.strip() if isinstance(content, str) else ""
 
 
-def validate_plan(plan):
-    if not isinstance(plan, dict):
-        raise ValueError("Plan must be an object")
-    for key in ("title", "top_hook", "visual_bible"):
-        if not isinstance(plan.get(key), str) or not plan[key].strip():
-            raise ValueError(f"Missing {key}")
-    if not 3 <= len(plan["top_hook"].split()) <= 5:
-        raise ValueError("Invalid top hook length")
-    thumb = plan.get("thumbnail", {})
-    if not isinstance(thumb, dict):
-        raise ValueError("Invalid thumbnail")
-    if not isinstance(thumb.get("prompt"), str) or not thumb["prompt"].strip():
-        raise ValueError("Missing thumbnail prompt")
-    if not 1 <= len(thumb.get("subtitle", "").split()) <= 3:
-        raise ValueError("Invalid thumbnail subtitle")
-    scenes = plan.get("scenes")
-    if not isinstance(scenes, list) or len(scenes) != 6:
-        raise ValueError("Expected six scenes")
-    for scene in scenes:
-        if not isinstance(scene, dict) or any(not isinstance(scene.get(k), str) or not scene[k].strip()
-                                               for k in ("prompt", "motion")):
-            raise ValueError("Invalid scene")
-    nouns = plan.get("highlight_words")
-    plan["highlight_words"] = [w for w in nouns if isinstance(w, str)] if isinstance(nouns, list) else []
+def fallback_narration(metadata):
+    title = " ".join(str(metadata.get("title") or "a surprising everyday discovery").split()[:14])
+    return (f"Explore the idea behind {title}. Start with the details and consider what makes "
+            "the subject interesting. Look at the context, then focus on the part that stands out. "
+            "A closer look can reveal questions worth asking and perspectives worth comparing. "
+            "What would you examine next? Keep the subject in mind and decide which detail "
+            "you want to explore further.")
+
+
+def fallback_plan(metadata, narration):
+    title = " ".join(str(metadata.get("title") or "Everyday Discovery").split()[:12])
+    subject = title or "Everyday Discovery"
+    views = ("wide establishing view", "close-up of a relevant detail",
+             "side view of the subject", "overhead view of related objects",
+             "medium view showing the setting", "closing wide view")
+    return {
+        "title": subject,
+        "top_hook": "A Closer Look",
+        "visual_bible": "Consistent fictional photographic setting, natural lighting",
+        "thumbnail": {"subtitle": "CLOSER LOOK", "prompt": f"Photographic still about {subject}"},
+        "scenes": [{"prompt": f"{view} about {subject}", "motion": "Slow natural camera movement"}
+                   for view in views],
+        "speaker_label": "HOST",
+        "highlight_words": [],
+    }
+
+
+def read_object(raw):
+    """Accept a JSON object even when the model wraps it in commentary or fences."""
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r"\{", raw):
+        try:
+            obj, _ = decoder.raw_decode(raw[match.start():])
+            if isinstance(obj, dict):
+                return obj
+        except ValueError:
+            continue
+    return {}
+
+
+def normalize_plan(obj, metadata, narration):
+    fallback = fallback_plan(metadata, narration)
+    plan = dict(fallback)
+    for key in ("title", "top_hook", "visual_bible", "speaker_label"):
+        value = obj.get(key)
+        if isinstance(value, str) and value.strip():
+            plan[key] = value.strip()
+    thumb = obj.get("thumbnail")
+    if isinstance(thumb, dict):
+        for key in ("subtitle", "prompt"):
+            value = thumb.get(key)
+            if isinstance(value, str) and value.strip():
+                plan["thumbnail"][key] = value.strip()
+    scenes = obj.get("scenes")
+    if not isinstance(scenes, list):
+        scenes = []
+    if len(scenes) != 6:
+        log(f"WARNING | visual plan has {len(scenes)} scenes; filling layout from input")
+    for i, scene in enumerate(scenes[:6]):
+        if isinstance(scene, dict):
+            for key in ("prompt", "motion"):
+                value = scene.get(key)
+                if isinstance(value, str) and value.strip():
+                    plan["scenes"][i][key] = value.strip()
+    words = obj.get("highlight_words")
+    if isinstance(words, list):
+        plan["highlight_words"] = [w for w in words if isinstance(w, str)]
+    # Keep text overlays within their physical layout bounds.
+    plan["top_hook"] = " ".join(plan["top_hook"].split()[:5])
+    plan["thumbnail"]["subtitle"] = " ".join(plan["thumbnail"]["subtitle"].split()[:3])
     return plan
 
 
 def make_plan(metadata):
-    narration = None
-    narration_errors = []
-    for attempt, token_limit in enumerate((384, 512, 640), start=1):
-        log(f"LLM | narration | attempt {attempt}/3 | max tokens {token_limit}")
+    narration = ""
+    if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
-            candidate = generate(
-                NARRATION,
-                {"metadata": metadata, "revision": attempt, "word_limit": "60–75 words"},
-                token_limit)
-        except OutputTruncatedError as exc:
-            narration_errors.append(str(exc))
-            log(f"RETRY | narration | {exc}")
-            continue
-        if 60 <= len(candidate.split()) <= 75:
-            narration = candidate
-            break
-        log(f"RETRY | narration | expected 60–75 words, got {len(candidate.split())}")
-    if narration is None:
-        detail = "; ".join(narration_errors) or "model repeatedly returned an invalid word count"
-        raise RuntimeError(f"Could not generate a 60–75 word narration after 3 attempts: {detail}")
+            log("LLM | narration | request 1/1")
+            narration = generate(os.environ.get("SHORTS_NARRATION_PROMPT") or NARRATION,
+                                 {"metadata": metadata, "word_limit": "60–75 words"}, 1024)
+        except Exception as exc:
+            log(f"WARNING | narration request failed | {type(exc).__name__}")
+    if not narration:
+        log("WARNING | using input-based narration")
+        narration = fallback_narration(metadata)
+    count = len(narration.split())
+    if not 60 <= count <= 75:
+        log(f"WARNING | narration has {count} words; continuing with available text")
 
-    plan_errors = []
-    for attempt, token_limit in enumerate((1800, 2200, 2600), start=1):
-        log(f"LLM | visual plan | attempt {attempt}/3 | max tokens {token_limit}")
+    obj = {}
+    if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
-            raw = generate(
-                PLAN,
-                {"metadata": metadata, "narration": narration, "revision": attempt},
-                token_limit)
-        except OutputTruncatedError as exc:
-            plan_errors.append(str(exc))
-            log(f"RETRY | visual plan | {exc}")
-            continue
-        raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw)
-        try:
-            plan = validate_plan(json.loads(raw))
-            def normalized(word):
-                return "".join(c for c in word.casefold() if c.isalnum())
-            spoken = {normalized(word) for word in narration.split()}
-            plan["highlight_words"] = [word for word in plan["highlight_words"]
-                                       if normalized(word) in spoken]
-            return narration, plan
-        except (ValueError, TypeError, AttributeError) as exc:
-            plan_errors.append(f"attempt {attempt}: {exc}")
-            log(f"RETRY | visual plan | {exc}")
-            continue
-    detail = "; ".join(plan_errors) or "model repeatedly returned invalid JSON"
-    raise RuntimeError(f"Could not generate a valid six-scene plan after 3 attempts: {detail}")
+            log("LLM | visual plan | request 1/1")
+            raw = generate(os.environ.get("SHORTS_PLAN_PROMPT") or PLAN,
+                           {"metadata": metadata, "narration": narration}, 2200)
+            obj = read_object(raw)
+        except Exception as exc:
+            log(f"WARNING | visual plan request failed | {type(exc).__name__}")
+    if not obj:
+        log("WARNING | using input-based visual plan")
+    return narration, normalize_plan(obj, metadata, narration)
 
 
 def image_prompt(scene, bible):

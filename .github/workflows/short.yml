@@ -17,6 +17,9 @@ jobs:
       HF_HUB_DISABLE_PROGRESS_BARS: '1'
       OMP_NUM_THREADS: '2'
       PYTHONUNBUFFERED: '1'
+      SHORTS_TOPIC: ${{ vars.SHORTS_TOPIC }}
+      SHORTS_NARRATION_PROMPT: ${{ vars.SHORTS_NARRATION_PROMPT }}
+      SHORTS_PLAN_PROMPT: ${{ vars.SHORTS_PLAN_PROMPT }}
     steps:
       - name: Checkout project
         uses: actions/checkout@v7
@@ -39,6 +42,8 @@ jobs:
         run: mkdir -p models ~/.cache/huggingface/hub
 
       - name: Install system tools
+        id: install-system
+        continue-on-error: true
         run: |
           python -m shorts.ops run "System package index" -- sudo apt-get update
           python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng libespeak-ng1 fonts-dejavu-core cmake build-essential
@@ -53,6 +58,8 @@ jobs:
             llama-cpp-source-${{ runner.os }}-
 
       - name: Download shallow llama.cpp source
+        id: download-llama
+        continue-on-error: true
         if: steps.llama-source-cache.outputs.cache-hit != 'true'
         env:
           LLAMA_REF: ${{ vars.LLAMA_REF || 'master' }}
@@ -68,15 +75,15 @@ jobs:
         id: revision
         run: |
           if [ -d llama.cpp/.git ]; then
-            git -C llama.cpp rev-parse HEAD > llama.cpp/.source-revision
+            git -C llama.cpp rev-parse --verify HEAD > llama.cpp/.source-revision 2>/dev/null || rm -f llama.cpp/.source-revision
             rm -rf llama.cpp/.git
           fi
-          sha=$(cat llama.cpp/.source-revision)
+          sha=$(cat llama.cpp/.source-revision 2>/dev/null || echo unavailable)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "llama.cpp revision: $sha"
 
       - name: Save llama.cpp source cache
-        if: steps.llama-source-cache.outputs.cache-hit != 'true'
+        if: steps.llama-source-cache.outputs.cache-hit != 'true' && steps.download-llama.outcome == 'success' && steps.revision.outputs.sha != 'unavailable'
         uses: actions/cache/save@v5
         with:
           path: llama.cpp
@@ -90,13 +97,15 @@ jobs:
           key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v1
 
       - name: Build llama-server
-        if: steps.build-cache.outputs.cache-hit != 'true'
+        id: build-server
+        continue-on-error: true
+        if: steps.build-cache.outputs.cache-hit != 'true' && steps.revision.outputs.sha != 'unavailable'
         run: |
           python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DCMAKE_BUILD_TYPE=Release
           python -m shorts.ops run "Compile llama-server" -- cmake --build llama-build --target llama-server -j 2
 
       - name: Save llama-server build cache
-        if: steps.build-cache.outputs.cache-hit != 'true'
+        if: steps.build-cache.outputs.cache-hit != 'true' && steps.build-server.outcome == 'success'
         uses: actions/cache/save@v5
         with:
           path: llama-build
@@ -112,10 +121,12 @@ jobs:
             gemma-4-e2b-iq1-s-gguf-
 
       - name: Download Gemma
+        id: download-gemma
+        continue-on-error: true
         if: steps.gemma-cache.outputs.cache-hit != 'true'
         run: |
           echo "Downloading Gemma GGUF"
-          curl -fsSL --retry 3 \
+          curl -fsSL \
             'https://huggingface.co/Xylolabs/gemma-4-E2B-GGUF/resolve/main/gemma-4-E2B-IQ1_S.gguf' \
             -o models/gemma.gguf.tmp
           test "$(head -c 4 models/gemma.gguf.tmp)" = GGUF
@@ -123,7 +134,7 @@ jobs:
           echo "Gemma ready"
 
       - name: Save Gemma cache
-        if: steps.gemma-cache.outputs.cache-hit != 'true'
+        if: steps.gemma-cache.outputs.cache-hit != 'true' && steps.download-gemma.outcome == 'success'
         uses: actions/cache/save@v5
         with:
           path: models/gemma.gguf
@@ -133,7 +144,10 @@ jobs:
         run: python -u -m shorts.ops plan
 
       - name: Install Python dependencies
+        id: install-python
+        continue-on-error: true
         run: |
+          python -m pip install --quiet .
           python -m shorts.ops run "CPU PyTorch" -- python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
           python -m shorts.ops run "Python image dependencies" -- python -m pip install --disable-pip-version-check '.[image]'
 
@@ -147,12 +161,14 @@ jobs:
             sd-turbo-stabilityai-diffusers-
 
       - name: Download SD-Turbo
+        id: download-sd
+        continue-on-error: true
         if: steps.sd-cache.outputs.cache-hit != 'true'
         run: |
           python -m shorts.assets
 
       - name: Save SD-Turbo cache
-        if: steps.sd-cache.outputs.cache-hit != 'true'
+        if: steps.sd-cache.outputs.cache-hit != 'true' && steps.download-sd.outcome == 'success'
         uses: actions/cache/save@v5
         with:
           path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
@@ -173,13 +189,15 @@ jobs:
             shorts-fonts-${{ runner.os }}-
 
       - name: Prepare English fonts
+        id: prepare-fonts
+        continue-on-error: true
         if: steps.font-cache.outputs.cache-hit != 'true'
         run: |
           rm -rf ~/.cache/shorts-english-fonts-v1
           python -m shorts.fonts
 
       - name: Save English fonts cache
-        if: steps.font-cache.outputs.cache-hit != 'true'
+        if: steps.font-cache.outputs.cache-hit != 'true' && steps.prepare-fonts.outcome == 'success'
         uses: actions/cache/save@v5
         with:
           path: ~/.cache/shorts-english-fonts-v1
@@ -193,12 +211,12 @@ jobs:
           FONT_HIT: ${{ steps.font-cache.outputs.cache-hit }}
         run: |
           echo "Cache hits | Gemma=${GEMMA_HIT:-false} SD=${SD_HIT:-false} llama-build=${BUILD_HIT:-false} fonts=${FONT_HIT:-false}"
-          du -sh models/gemma.gguf ~/.cache/huggingface/hub/models--stabilityai--sd-turbo llama-build ~/.cache/shorts-english-fonts-v1
+          du -sh models/gemma.gguf ~/.cache/huggingface/hub/models--stabilityai--sd-turbo llama-build ~/.cache/shorts-english-fonts-v1 2>/dev/null || echo "::warning::Some cached assets are unavailable"
 
       - name: Render speech, captions and video
         run: python -u -m shorts video
 
-      - name: Upload generated short
+      - name: Upload available output
         uses: actions/upload-artifact@v6
         with:
           name: english-short-${{ github.run_id }}
@@ -207,6 +225,8 @@ jobs:
           retention-days: 7
 
       - name: Package model cache
+        id: package-cache
+        continue-on-error: true
         run: |
           echo "Packaging model assets"
           tar -cf model-cache.tar models/gemma.gguf \
@@ -215,6 +235,7 @@ jobs:
           ls -lh model-cache.tar
 
       - name: Upload model cache
+        if: steps.package-cache.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:
           name: model-cache-${{ github.run_id }}

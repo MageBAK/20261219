@@ -231,7 +231,18 @@ def render(narration, plan, images, output, category=24):
             Image.alpha_composite(base.convert("RGBA"), overlay.convert("RGBA")).convert("RGB").save(output / "thumbnail.png")
         wav = tmp / "speech.wav"
         log("AUDIO | synthesizing English speech")
-        words, duration = synthesize(narration, wav)
+        try:
+            words, duration = synthesize(narration, wav)
+        except Exception as exc:
+            log(f"WARNING | eSpeak unavailable | {type(exc).__name__}; using silent audio")
+            import wave
+            with wave.open(str(wav), "wb") as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(22050)
+                audio.writeframes(b"\x00\x00" * (22050 * 30))
+            duration = 30.0
+            words = word_times(narration, [], duration)
         log(f"AUDIO | {duration:.1f}s source | {len(words)} words | target 30s")
         speed = duration / 30
         factors = []

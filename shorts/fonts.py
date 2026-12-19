@@ -23,7 +23,8 @@ def family_alias(name):
 def font_path(name):
     path = FONT_DIR / (family_alias(name) + ".ttf")
     if not path.exists():
-        raise FileNotFoundError(f"Missing {name}; run python -m shorts.fonts")
+        log(f"WARNING | missing font {name}; using DejaVu Sans")
+        return Path("DejaVuSans-Bold.ttf")
     return path
 
 
@@ -58,6 +59,9 @@ def main():
             font.save(path)
             font.close()
             log(f"FONT | ready | {name}")
+        except Exception as exc:
+            log(f"WARNING | font {name} unavailable | {type(exc).__name__}")
+            path.unlink(missing_ok=True)
         finally:
             temp.unlink(missing_ok=True)
 

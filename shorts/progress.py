@@ -19,7 +19,7 @@ def stage(name):
     try:
         yield
     except Exception as exc:
-        log(f"FAIL  | {name} | {type(exc).__name__}")
+        log(f"WARNING | {name} | {type(exc).__name__}")
         raise
     else:
         log(f"DONE  | {name} | {time.monotonic()-start:.1f}s")

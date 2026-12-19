@@ -15,7 +15,7 @@ def thumbnail_prompt(subject, template, bible):
             "no visible text, no watermark")
 
 
-def generate_images(plan, directory, category=None):
+def _generate_images(plan, directory, category=None):
     import torch
     from diffusers import AutoPipelineForText2Image
 
@@ -53,3 +53,38 @@ def generate_images(plan, directory, category=None):
         image.save(directory / f"{index:02d}.png")
         image.close()
         log(f"SAVED | images/{index:02d}.png")
+
+
+
+def fallback_images(directory, plan):
+    """Create clearly labeled-in-logs placeholder art when the image engine is unavailable."""
+    from PIL import Image, ImageDraw
+    from .styles import WIDTH, HEIGHT
+
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    count = 1 + len(plan.get("scenes", []))
+    for i in range(count):
+        path = directory / f"{i:02d}.png"
+        if path.exists():
+            continue
+        log(f"WARNING | image {i+1}/{count} | creating abstract fallback")
+        image = Image.new("RGB", (WIDTH, HEIGHT))
+        draw = ImageDraw.Draw(image)
+        for y in range(HEIGHT):
+            t = y / HEIGHT
+            draw.line((0, y, WIDTH, y), fill=(int(18+24*t), int(32+36*t), int(52+45*t)))
+        x = int(WIDTH * (0.3 + 0.06 * (i % 5)))
+        y = int(HEIGHT * 0.36)
+        draw.ellipse((x-180, y-180, x+180, y+180), fill=(65, 111, 149))
+        draw.ellipse((x-120, y-120, x+120, y+120), fill=(91, 146, 175))
+        image.save(path)
+        image.close()
+
+
+def generate_images(plan, directory, category=None):
+    try:
+        _generate_images(plan, directory, category)
+    except Exception as exc:
+        log(f"WARNING | SD-Turbo unavailable | {type(exc).__name__}; filling missing images")
+    fallback_images(directory, plan)

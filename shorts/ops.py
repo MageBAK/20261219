@@ -93,7 +93,14 @@ def main():
         raise SystemExit(128 + signum)
     signal.signal(signal.SIGTERM, terminate)
     if sys.argv[1:] == ["plan"]:
-        plan_with_server()
+        try:
+            plan_with_server()
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+            log(f"WARNING | Gemma unavailable | {type(exc).__name__}; using input-based plan")
+            command = [sys.executable, "-u", "-m", "shorts", "plan"]
+            if Path("output/source.json").exists():
+                command.extend(["--source", "output/source.json"])
+            subprocess.run(command, env={**os.environ, "SHORTS_OFFLINE": "1"}, check=False)
     elif len(sys.argv) >= 5 and sys.argv[1] == "run" and sys.argv[3] == "--":
         run_quiet(sys.argv[2], sys.argv[4:])
     else:

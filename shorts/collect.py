@@ -47,44 +47,36 @@ def select(items, now, start_rank=1):
     return None
 
 
-def fetch_page(params):
-    for attempt in range(1, 4):
-        try:
-            with urlopen("https://www.googleapis.com/youtube/v3/videos?" + urlencode(params),
-                         timeout=30) as response:
-                return json.load(response)
-        except HTTPError as exc:
-            if exc.code not in (429, 500, 502, 503, 504):
-                raise RuntimeError(f"YouTube API returned HTTP {exc.code}; check key, quota and API access") from None
-            reason = f"HTTP {exc.code}"
-        except (URLError, TimeoutError):
-            reason = "network error"
-        if attempt < 3:
-            log(f"RETRY | YouTube API | {reason} | attempt {attempt}/3")
-            time.sleep(2 ** attempt)
-    raise RuntimeError(f"YouTube API unavailable after 3 attempts ({reason})")
+def input_source():
+    title = os.environ.get("SHORTS_TOPIC", "").strip() or "How a paper airplane glides"
+    return {"title": title, "description": "", "category_id": "27",
+            "selection_reason": "input topic; no chart claim"}
 
 
 def collect():
     key = os.environ.get("YOUTUBE_API_KEY", "").strip()
     if not key:
-        raise RuntimeError("YOUTUBE_API_KEY is missing; configure the repository Actions secret")
+        log("WARNING | YouTube key missing; using input topic")
+        return input_source()
     params = {"part": "snippet,contentDetails", "chart": "mostPopular",
               "regionCode": "US", "maxResults": 50, "key": key}
-    now = datetime.now(timezone.utc)
-    scanned = 0
-    seen_tokens = set()
-    for page in range(1, 11):
-        data = fetch_page(params)
+    try:
+        with urlopen("https://www.googleapis.com/youtube/v3/videos?" + urlencode(params),
+                     timeout=30) as response:
+            data = json.load(response)
         items = data.get("items", [])
-        log(f"YOUTUBE | page {page} | {len(items)} entries | ranks {scanned + 1}–{scanned + len(items)}")
-        result = select(items, now, scanned + 1)
+        result = select(items, datetime.now(timezone.utc))
         if result:
             return result
-        scanned += len(items)
-        token = data.get("nextPageToken")
-        if not token or token in seen_tokens or not items:
-            break
-        seen_tokens.add(token)
-        params["pageToken"] = token
-    raise RuntimeError(f"No eligible English video <=60s published within 24h in {scanned} US chart entries")
+        log("WARNING | no chart entry met the target filters")
+        for rank, item in enumerate(items, 1):
+            snippet = item.get("snippet") or {}
+            if snippet.get("title"):
+                return {"video_id": item.get("id", ""), "chart_rank": rank,
+                        "title": snippet["title"], "description": snippet.get("description", "")[:1000],
+                        "category_id": snippet.get("categoryId"), "published_at": snippet.get("publishedAt"),
+                        "selection_reason": "chart fallback; target filters not met"}
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        log(f"WARNING | YouTube request failed | {type(exc).__name__}; using input topic")
+    log("WARNING | using input topic")
+    return input_source()
