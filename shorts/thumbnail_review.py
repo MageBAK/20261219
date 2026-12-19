@@ -23,8 +23,10 @@ def title_stage():
     title = original
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
-            raw = generate(os.environ.get("SHORTS_TITLE_PROMPT") or TITLE,
-                           {"title": original}, 64)
+            prompt = (os.environ.get("SHORTS_TITLE_PROMPT") or TITLE) + (
+                "\nRewrite the wording substantially. Remove generic trailer labels. "
+                "Use a specific curiosity angle supported by the supplied context.")
+            raw = generate(prompt, {"title": original, "context": source.get("description", "")[:500]}, 80)
             candidate = clean_prose(raw.splitlines()[0].strip('" ')) if raw else ""
             if candidate and related(candidate, original):
                 title = candidate
@@ -36,7 +38,7 @@ def title_stage():
             title = f"{base} — Inside the New Expansion"
         else:
             title = f"{base} — A Closer Look"
-        log("TITLE | model returned source title; applied source-based rewrite")
+        log("TITLE | source title retained by model or fallback; applied source-based rewrite")
     (OUT / "thumbnail_title.json").write_text(json.dumps(
         {"original_title": original, "new_title": title}, ensure_ascii=False, indent=2), encoding="utf-8")
     log(f"TITLE | {title}")
@@ -44,7 +46,7 @@ def title_stage():
 
 def fetch_thumbnail(url):
     request = Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urlopen(request, timeout=30) as response:
+    with urlopen(request, timeout=15) as response:
         data = response.read(20_000_001)
     if len(data) > 20_000_000:
         raise ValueError("thumbnail too large")
@@ -69,6 +71,8 @@ def download_source(source):
             candidate = fetch_thumbnail(url)
             if best is None or candidate.width * candidate.height > best.width * best.height:
                 best, best_url = candidate, url
+            if best.width >= 1280 and best.height >= 720:
+                break
         except (OSError, ValueError) as exc:
             log(f"WARN | source thumbnail | {type(exc).__name__}")
     if best is not None:
