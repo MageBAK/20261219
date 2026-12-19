@@ -786,10 +786,14 @@ def restore_logo_relief(image, original):
     rgb = np.asarray(source, dtype=np.float32)
     blend = np.linspace(0, 1, 576, dtype=np.float32)[None, :, None]
     background = rgb[:, :8].mean(axis=1)[:, None, :] * (1-blend) + rgb[:, -8:].mean(axis=1)[:, None, :] * blend
-    distance = np.linalg.norm(rgb - background, axis=2)
-    border = np.concatenate((distance[:, :24], distance[:, -24:]), axis=1)
-    threshold = max(28.0, float(np.percentile(border, 98)) + 8)
-    alpha = np.clip((distance - threshold) / 24, 0, 1)
+    # Emboss only brighter source ink. Dark gradients and shadows are background.
+    weights = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    luminance = rgb @ weights
+    background_luminance = background @ weights
+    contrast = luminance - background_luminance
+    border = np.concatenate((contrast[:, :24], contrast[:, -24:]), axis=1)
+    threshold = max(24.0, float(np.percentile(border, 98)) + 12)
+    alpha = np.clip((contrast - threshold) / 20, 0, 1)
     # Keep illumination and the outer canvas outside the relief mask.
     yy, xx = np.mgrid[0:576, 0:576]
     bounds = (np.clip((xx - 35) / 24, 0, 1) * np.clip((541 - xx) / 24, 0, 1)
