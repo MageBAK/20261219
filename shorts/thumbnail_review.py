@@ -127,9 +127,6 @@ def shared_atmosphere(category, context):
     return ATMOSPHERE.get(str(category), "balanced natural colors")
 
 
-LAYER_KEYS = ("subject_action", "surface", "motion", "foreground", "setting_light")
-
-
 # Visual nouns used only for a source-grounded fallback when the model emits noise.
 VISUAL_HEADS = set("""
 person people woman man child player athlete referee runner cyclist dancer singer musician
@@ -150,18 +147,14 @@ upcoming new next first second third untold hopeful perilous exciting amazing
 """.split())
 
 
-def valid_visual_layers(value):
-    if not isinstance(value, dict):
+def valid_scene_prompt(value):
+    if not isinstance(value, str):
         return False
-    for key in LAYER_KEYS:
-        part = value.get(key)
-        if not isinstance(part, str):
-            return False
-        words = re.findall(r"[A-Za-z]+", part.lower())
-        content = [w for w in words if len(w) >= 3 and w not in VISUAL_STOP]
-        if len(content) < 2 or re.search(r"\d", part):
-            return False
-    return True
+    words = re.findall(r"[A-Za-z]+", value.lower())
+    content = [word for word in words if len(word) >= 3 and word not in VISUAL_STOP]
+    return (6 <= len(words) <= 25 and len(content) >= 4
+            and len(set(content)) >= 4
+            and not re.search(r"[\d*{}|<>]", value))
 
 
 def source_visual_anchors(brief, title):
@@ -201,17 +194,40 @@ def source_scene_subjects(contexts, brief, title):
     return subjects
 
 
+def material_cues(subject, category):
+    """Select surface and lighting cues appropriate to the scene."""
+    cues = (
+        (r"\b(underwater|ocean|diving|submerged|submersible|bell)\b",
+         "wet riveted metal, refracted turquoise light, drifting bubbles"),
+        (r"\b(car|vehicle|truck|engine|motorcycle)\b",
+         "glossy paint, brushed metal, reflected street light"),
+        (r"\b(dog|cat|horse|pet|animal|bird)\b",
+         "fine fur and feather detail, soft rim lighting"),
+        (r"\b(food|meal|bread|cake|coffee|dish)\b",
+         "tactile food textures, warm directional highlights"),
+        (r"\b(phone|chip|computer|circuit|robot)\b",
+         "machined surfaces, reflective glass, cool specular highlights"),
+    )
+    for pattern, detail in cues:
+        if re.search(pattern, subject, re.I):
+            return detail
+    return {
+        "20": "detailed surfaces, atmospheric depth, cinematic rim light",
+        "28": "precise surface detail, directional highlights, reflective materials",
+        "26": "tactile materials, soft directional highlights, crisp texture",
+    }.get(str(category), "natural surface detail, dimensional lighting, subtle reflections")
+
+
 def assemble_scene_prompt(subject, position, anchor, category=None):
-    # Preserve prepositions and relationships inside each visual layer.
-    if isinstance(subject, dict):
-        parts = [re.sub(r"[,;]+", " ", str(subject.get(key, ""))).strip(" .")
-                 for key in LAYER_KEYS]
-        detail = ", ".join(" ".join(part.split()[:6]) for part in parts if part)
-    else:
-        detail = " ".join(str(subject).split()[:18]).strip(" ,.")
+    subject = " ".join(str(subject).split()[:18]).strip(" ,.")
+    framing = ("wide establishing view, layered foreground, deep perspective"
+               if position == "before" else
+               "dynamic close-up, shallow depth of field")
     style = RENDER_STYLE.get(str(category), "cinematic photography")
-    return (f"{detail}, {SCENE_FRAMING[0 if position == 'before' else 1]}, "
-            f"{style}, {anchor}, detailed materials, directional light, no text")
+    rendering = ("intricate concept art, volumetric lighting" if str(category) == "20"
+                 else "crisp textures, dimensional lighting")
+    return (f"{subject}, {framing}, {material_cues(subject, category)}, "
+            f"{anchor}, {style}, {rendering}, no text")
 
 
 def plan_scene_images(source, title):
@@ -252,11 +268,10 @@ def plan_scene_images(source, title):
     selection = ["source"] * 6
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
-            fields = {key: {"type": "string"} for key in LAYER_KEYS}
             schema = {"type": "object", "properties": {
                 "scenes": {"type": "array", "minItems": 6, "maxItems": 6,
-                           "items": {"type": "object", "properties": fields,
-                                     "required": list(LAYER_KEYS), "additionalProperties": False}}},
+                           "items": {"type": "object", "properties": {"prompt": {"type": "string"}},
+                                     "required": ["prompt"], "additionalProperties": False}}},
                 "required": ["scenes"], "additionalProperties": False}
             raw = generate(
                 os.environ.get("SHORTS_PLAN_PROMPT") or SCENE_GEN_PROMPT,
@@ -265,15 +280,14 @@ def plan_scene_images(source, title):
                 900, response_schema=schema)
             values = read_object(raw).get("scenes", [])
             if isinstance(values, list) and len(values) == 6:
+                seen = set()
                 for i, value in enumerate(values):
-                    if valid_visual_layers(value):
-                        candidate = {key: value[key].strip() for key in LAYER_KEYS}
-                        signature = tuple(candidate[key].casefold() for key in LAYER_KEYS)
-                        existing = [tuple(item[key].casefold() for key in LAYER_KEYS)
-                                    for item in subjects if isinstance(item, dict)]
-                        if signature not in existing:
-                            subjects[i] = candidate
-                            selection[i] = "model"
+                    prompt = value.get("prompt", "") if isinstance(value, dict) else ""
+                    signature = str(prompt).strip().casefold()
+                    if valid_scene_prompt(prompt) and signature not in seen:
+                        subjects[i] = prompt.strip()
+                        selection[i] = "model"
+                        seen.add(signature)
                 rejected = selection.count("source")
                 if rejected:
                     log(f"WARN | visual plan | {rejected}/6 invalid or repeated; using source cues")
@@ -288,7 +302,7 @@ def plan_scene_images(source, title):
     scenes = [{"number": i+1, "reference_capture": i//2+1,
                "position": "before" if i % 2 == 0 else "after",
                "narration": lines[i], "prompt": prompts[i],
-               "layers": subjects[i] if isinstance(subjects[i], dict) else None,
+               "visual_subject": subjects[i],
                "selection": selection[i]} for i in range(6)]
     (OUT / "scene_plan.json").write_text(json.dumps(
         {"narration": narration, "thumbnail_visual": brief, "top_hook": thumbnail_text(title).upper(),
@@ -454,9 +468,11 @@ def prepare_reference(image, thumbnail=False):
             has_text = True
     reference = ImageOps.fit(clean, (576, 1024), method=Image.Resampling.LANCZOS)
     if has_text:
-        # Low-frequency color reference avoids reproducing logos and title cards.
-        reference = reference.resize((24, 42), Image.Resampling.BOX)
-        reference = reference.resize((576, 1024), Image.Resampling.BICUBIC).filter(ImageFilter.GaussianBlur(12))
+        # Suppress source lettering while retaining broad thumbnail shapes.
+        reduced = (96, 170) if thumbnail else (24, 42)
+        blur = 24 if thumbnail else 12
+        reference = reference.resize(reduced, Image.Resampling.BOX)
+        reference = reference.resize((576, 1024), Image.Resampling.BICUBIC).filter(ImageFilter.GaussianBlur(blur))
     log(f"REFERENCE | {'palette' if has_text else 'full image'}")
     REFERENCE_CACHE[key] = (reference, has_text)
     return reference, has_text
@@ -504,22 +520,12 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     dtype = torch.float16 if device == "cuda" else torch.float32
     model = os.environ.get("SD_MODEL", SD_MODEL)
     if thumbnail_label:
-        subject = " ".join(str(title).split()[:14]).strip(" ,.")
+        subject = " ".join(str(title).split()[:12]).strip(" ,.")
         style = RENDER_STYLE.get(str(category), "cinematic photography")
         palette = anchor or ATMOSPHERE.get(str(category), "natural colors")
-        cues = (
-            (r"\b(underwater|ocean|diving|submerged)\b",
-             "refracted light, drifting bubbles, wet reflective surfaces"),
-            (r"\b(car|vehicle|metal|engine|technology|circuit)\b",
-             "specular reflections, textured metal, directional highlights"),
-            (r"\b(animal|pet|cat|dog|wildlife)\b",
-             "fine fur texture, soft rim light, natural movement"),
-        )
-        detail = next((value for pattern, value in cues if re.search(pattern, subject, re.I)),
-                      "tactile surfaces, subtle environmental motion, directional light")
-        prompt = (f'{subject}, engraved physical sign reading "{thumbnail_label}", '
-                  f'{detail}, foreground framing, layered background, {style}, {palette}, '
-                  "sharp focus, no floating captions")
+        prompt = (f"{subject}, blank inset metal nameplate on central structure, "
+                  f"{material_cues(subject, category)}, foreground framing, layered background, "
+                  f"volumetric directional light, {palette}, {style}, intricate surface detail, sharp focus")
     else:
         prompt = str(title)
     options = {"torch_dtype": dtype, "use_safetensors": True}
@@ -540,7 +546,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     reference, has_text = None, False
     if original is not None:
         reference, has_text = prepare_reference(original, thumbnail=not scene)
-    strength = (0.95 if has_text else 0.88) if reference is not None else None
+    strength = (0.86 if thumbnail_label else 0.88) if reference is not None else None
     steps = 5 if reference is not None else 1
     stage = f"scene_{scene}" if scene else "thumbnail"
     audit("sd_request", stage=stage, model=model, requested_prompt=requested_prompt,
@@ -558,6 +564,77 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         result = pipeline(prompt=prompt, width=576, height=1024, num_inference_steps=steps,
                           guidance_scale=0.0, generator=generator).images[0]
     return ImageOps.fit(trim_letterbox(result), SIZE, method=Image.Resampling.LANCZOS)
+
+
+def engraved_nameplate(image, label):
+    """Project a textured, beveled nameplate into the thumbnail plane."""
+    import numpy as np
+    import random
+
+    width, height = 880, 240
+    rng = np.random.default_rng(42)
+    y = np.linspace(0, 1, height)[:, None]
+    x = np.linspace(0, 1, width)[None, :]
+    light = 1.0 + 0.26 * np.cos((y - 0.18) * np.pi * 2) - 0.15 * x
+    grain = rng.normal(0, 5, (height, width)) + rng.normal(0, 2, (height, 1))
+    sample = ImageOps.fit(image.convert("L"), (width, height), method=Image.Resampling.LANCZOS)
+    sample = np.asarray(sample, dtype=np.float32)
+    grain += (sample - sample.mean()) * 0.12
+    base = np.array([65, 70, 65], dtype=np.float32)
+    pixels = np.clip(light[:, :, None] * base + grain[:, :, None], 0, 255).astype("uint8")
+    plate = Image.fromarray(pixels, "RGB").convert("RGBA")
+    mask = Image.new("L", (width, height))
+    ImageDraw.Draw(mask).rounded_rectangle((1, 1, width-2, height-2), radius=22, fill=255)
+    plate.putalpha(mask)
+    draw = ImageDraw.Draw(plate)
+    draw.rounded_rectangle((3, 3, width-4, height-4), 20, outline="#a5a38b", width=5)
+    draw.rounded_rectangle((11, 11, width-12, height-12), 15, outline="#292c29", width=4)
+    draw.rounded_rectangle((20, 20, width-21, height-21), 12, outline="#888775", width=2)
+    scratch = random.Random(42)
+    for _ in range(85):
+        sx, sy = scratch.randint(25, width-55), scratch.randint(25, height-25)
+        draw.line((sx, sy, sx + scratch.randint(3, 25), sy + scratch.choice((-1, 0, 1))),
+                  fill=scratch.choice(("#57594d", "#777765", "#474a40")), width=1)
+    for sx, sy in ((34, 34), (width-35, 34), (34, height-35), (width-35, height-35)):
+        draw.ellipse((sx-11, sy-10, sx+11, sy+12), fill="#20231f")
+        draw.ellipse((sx-9, sy-10, sx+8, sy+7), fill="#898b78", outline="#b0ad91", width=2)
+        draw.line((sx-5, sy+3, sx+5, sy-5), fill="#353931", width=3)
+
+    text = " ".join(str(label).upper().split()) or "UNTITLED"
+    for font_size in range(78, 15, -2):
+        face = font(font_size)
+        lines = wrap(draw, text, face, width-140)
+        if len(lines) <= 2 and all(draw.textlength(line, font=face) <= width-140 for line in lines):
+            break
+    line_height = round(font_size * 1.12)
+    top = (height - line_height * len(lines)) / 2
+    for i, line in enumerate(lines):
+        ty = top + i * line_height + line_height / 2
+        draw.text((width/2+3, ty+4), line, font=face, anchor="mm", fill="#20231f",
+                  stroke_width=2, stroke_fill="#20231f")
+        draw.text((width/2-1, ty-2), line, font=face, anchor="mm", fill="#b8ad86")
+        draw.text((width/2, ty), line, font=face, anchor="mm", fill="#bda46c",
+                  stroke_width=1, stroke_fill="#77745b")
+
+    # Inverse homography maps the tilted destination quadrilateral to the plate.
+    x0, y0 = SIZE[0] * 0.11, SIZE[1] * 0.54
+    quad = [(x0, y0+14), (SIZE[0]*0.89, y0-12),
+            (SIZE[0]*0.88, y0+215), (x0+8, y0+235)]
+    source = [(0, 0), (width-1, 0), (width-1, height-1), (0, height-1)]
+    rows, values = [], []
+    for (dx, dy), (sx, sy) in zip(quad, source):
+        rows.extend(([dx, dy, 1, 0, 0, 0, -sx*dx, -sx*dy],
+                     [0, 0, 0, dx, dy, 1, -sy*dx, -sy*dy]))
+        values.extend((sx, sy))
+    coeff = np.linalg.solve(np.asarray(rows), np.asarray(values)).tolist()
+    projected = plate.transform(SIZE, Image.Transform.PERSPECTIVE, coeff, Image.Resampling.BICUBIC)
+    shadow = Image.new("RGBA", SIZE, (12, 16, 13, 0))
+    shadow.putalpha(projected.getchannel("A").filter(ImageFilter.GaussianBlur(11)).point(lambda a: int(a * 0.7)))
+    canvas = Image.alpha_composite(image.convert("RGBA"), shadow)
+    canvas = Image.alpha_composite(canvas, projected)
+    audit("thumbnail_nameplate", label=text, quadrilateral=quad, material="brushed metal",
+          method="perspective textured bevel")
+    return canvas.convert("RGB")
 
 
 def comparison(original, generated, titles, captures):
@@ -676,23 +753,23 @@ def render_stage():
                "captures": [{"index": c["index"], "url": c["url"]} for c in captures],
                "capture_timestamps": "YouTube-managed; exact times unknown"}
     (OUT / "thumbnail_sources.json").write_text(json.dumps(details, indent=2), encoding="utf-8")
+    label = thumbnail_text(titles["new_title"]).upper()
     try:
-        label = thumbnail_text(titles["new_title"]).upper()
         visual = plan.get("thumbnail_visual") or visual_brief(source)
         category = source.get("category_id")
         anchors = source_visual_anchors(visual, source.get("title", ""))
         thumbnail_subject = ", ".join(anchors[:2]) if anchors else visual
         background = generate_background(thumbnail_subject, original, thumbnail_label=label, category=category,
                                          anchor=shared_atmosphere(category, visual))
-        log("THUMBNAIL | integrated scene lettering requested")
+        log("THUMBNAIL | blank scene nameplate requested")
     except Exception as exc:
         log(f"WARN | thumbnail AI unavailable | {type(exc).__name__}")
         if original is None:
             raise
         background = ImageOps.fit(trim_letterbox(original), SIZE, method=Image.Resampling.LANCZOS)
         log("WARN | using cropped original as background")
-    # Keep the image intact. A separate title overlay breaks scene integration.
-    generated = background
+    # The lettering is rendered on a textured plate in the scene plane.
+    generated = engraved_nameplate(background, label)
     generated.save(OUT / "new_thumbnail.png")
     comparison(original, generated, titles, captures)
     log("OUTPUT | new_thumbnail.png | thumbnail_comparison.png")
