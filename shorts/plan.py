@@ -9,19 +9,19 @@ from .progress import log
 
 TITLE = """Rewrite the supplied title as a specific, compelling English Shorts title.
 Preserve the subject and do not invent events or claims.
-Return only the title on one line, with no quotes or labels."""
+Return one English title on one line. Example format: Raft: The Deep Expansion Revealed"""
 
 NARRATION = """Write an original English Shorts voiceover using only the supplied title.
 Aim for 60–75 words with a hook, progression and payoff. Avoid unsupported claims
-or descriptions of unseen footage. Return only spoken narration as plain text."""
+or descriptions of unseen footage. Return only normal spoken English sentences. Use letters and standard punctuation.
+Never output markdown, symbols, placeholders, lists or repeated fragments."""
 
 PLAN = """Create a visual plan from the supplied title and narration.
-Return only a JSON object with top_hook, visual_bible, scenes, speaker_label,
-and highlight_words. top_hook is a short English phrase. visual_bible describes
-consistent fictional setting and cast. scenes contains six chronological objects,
-each with a concrete photographic prompt. speaker_label is an uppercase English
-role. highlight_words contains key nouns copied from the narration for captions.
-Avoid invented factual allegations and lettering in images."""
+Return one compact valid JSON object, with no markdown or commentary.
+Keys: top_hook (3–5 English words), visual_bible (one short sentence),
+scenes (six objects each with a short concrete photographic prompt),
+speaker_label (one uppercase role), highlight_words (up to five nouns from narration).
+Keep scene subjects consistent. No lettering in images or invented factual claims."""
 
 
 def generate(system, data, max_tokens):
@@ -31,7 +31,7 @@ def generate(system, data, max_tokens):
                      {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
         "chat_template_kwargs": {"enable_thinking": False}, "temperature": 0.7,
         "top_p": 0.95, "top_k": 40, "min_p": 0.05, "presence_penalty": 0.0,
-        "repeat_penalty": 1.0, "max_tokens": max_tokens, "stream": False}
+        "repeat_penalty": 1.1, "max_tokens": max_tokens, "stream": False}
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"})
     with urlopen(request, timeout=1800) as response:
@@ -40,6 +40,18 @@ def generate(system, data, max_tokens):
         log(f"WARNING | LLM output reached {max_tokens} tokens")
     content = choice.get("message", {}).get("content") or ""
     return content.strip() if isinstance(content, str) else ""
+
+
+def clean_prose(text):
+    """Reject symbol loops and strip lightweight formatting before speech."""
+    text = re.sub(r"\*\*|__|`", "", str(text or ""))
+    text = re.sub(r"\[[^\]]{0,12}\]", " ", text)
+    text = re.sub(r"[^A-Za-z0-9\s.,!?':;–—-]", " ", text)
+    text = " ".join(text.split())
+    words = re.findall(r"[A-Za-z]+", text.lower())
+    if len(words) < 4 or len(set(words)) < 4:
+        return ""
+    return text
 
 
 def fallback_narration(metadata):
@@ -110,16 +122,16 @@ def make_plan(metadata):
         try:
             log("LLM | title | request 1/1")
             raw = generate(os.environ.get("SHORTS_TITLE_PROMPT") or TITLE, {"title": source_title}, 128)
-            candidate = next((line.strip().strip('"') for line in raw.splitlines() if line.strip()), "")
-            if candidate:
+            candidate = clean_prose(next((line.strip().strip('"') for line in raw.splitlines() if line.strip()), ""))
+            if candidate and len(candidate.split()) <= 20:
                 title = candidate
         except Exception as exc:
             log(f"WARNING | title request failed | {type(exc).__name__}")
     if not offline:
         try:
             log("LLM | narration | request 1/1")
-            narration = generate(os.environ.get("SHORTS_NARRATION_PROMPT") or NARRATION,
-                                 {"title": title}, 1024)
+            narration = clean_prose(generate(os.environ.get("SHORTS_NARRATION_PROMPT") or NARRATION,
+                                 {"title": title}, 256))
         except Exception as exc:
             log(f"WARNING | narration request failed | {type(exc).__name__}")
     if not narration:
@@ -132,7 +144,7 @@ def make_plan(metadata):
         try:
             log("LLM | visual plan | request 1/1")
             raw = generate(os.environ.get("SHORTS_PLAN_PROMPT") or PLAN,
-                           {"title": title, "narration": narration}, 2200)
+                           {"title": title, "narration": narration}, 768)
             obj = read_object(raw)
         except Exception as exc:
             log(f"WARNING | visual plan request failed | {type(exc).__name__}")
