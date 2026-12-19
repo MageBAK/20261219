@@ -48,9 +48,15 @@ def generate_images(plan, directory, category=None):
         with activity("SD-Turbo / loading model"):
             pipeline = StableDiffusionPipeline.from_pretrained(model, torch_dtype=dtype, **config).to(device)
         pipeline.set_progress_bar_config(disable=True)
-        pipeline.enable_attention_slicing()
+        # PyTorch SDPA already uses memory-efficient attention on supported versions.
+        # Keep slicing available for low-memory machines via SD_ATTENTION_SLICING=1.
+        slicing = os.environ.get("SD_ATTENTION_SLICING", "0") == "1"
+        if slicing or not hasattr(torch.nn.functional, "scaled_dot_product_attention"):
+            pipeline.enable_attention_slicing()
+            log("MODEL | attention slicing enabled")
+        else:
+            log("MODEL | efficient attention enabled")
         pipeline.enable_vae_tiling()
-        pipeline.enable_vae_slicing()
         lighting = {
             "1": "cinematic warm light", "2": "dramatic street lighting",
             "10": "studio lighting", "15": "warm natural light",
@@ -64,11 +70,10 @@ def generate_images(plan, directory, category=None):
         guidance = float(os.environ.get("SD_GUIDANCE_SCALE", "0"))
         for i, scene in enumerate(plan["scenes"], 1):
             subject = " ".join(scene["prompt"].split()[:35])
-            line = " ".join(str(scene.get("narration", "")).split()[:16])
-            context = f", scene context: {line}" if line and line not in subject else ""
+            context = ""  # Scene prompts already contain the visual focus; avoid spoken text in images.
             continuity = " ".join(str(plan.get("visual_bible", "")).split()[:12])
             framing = "clean cinematic game environment, no HUD, no interface" if str(category) == "20" else "clean vertical composition"
-            prompt = f"{subject}{context}, {continuity}, {lighting}, {framing}, no lettering"
+            prompt = f"{subject}, {continuity}, {lighting}, {framing}, unmarked surfaces, no signs or lettering"
             options = {"negative_prompt": NEGATIVE} if guidance > 1 else {}
             with activity(f"Image / scene {i}/{len(plan['scenes'])}"):
                 image = pipeline(prompt=prompt, width=image_width, height=image_height, num_inference_steps=steps,
