@@ -2,8 +2,24 @@
 from contextlib import contextmanager
 import threading
 import time
+import json
+from pathlib import Path
 
 _LOCK = threading.Lock()
+
+
+def audit(kind, **details):
+    """Record model inputs and outputs in the workflow artifact."""
+    record = {"time_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+              "kind": kind, **details}
+    try:
+        with _LOCK:
+            path = Path("output/prompt_audit.jsonl")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError:
+        log("WARN | prompt audit unavailable")
 
 
 def log(message):
@@ -31,7 +47,7 @@ def stage(name):
 
 
 @contextmanager
-def activity(name, interval=30):
+def activity(name, interval=120):
     """Show progress during blocking model and encoder calls."""
     start = time.monotonic()
     stopped = threading.Event()
