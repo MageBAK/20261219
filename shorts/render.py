@@ -163,7 +163,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     for token in stream:
         text = token["text"].replace("\\", "").replace("{", "").replace("}", "")
         _, size = fit_font(text, category, round(BASE_FONT_SIZE*word_style["font_scale"]),
-                           740, 55)
+                           850, 105)
         parts = text.split()
         if rapid and spec["color"]:
             parts = [r"{\c" + ass_color(spec["color"]) + "}" + w + r"{\c&HFFFFFF&}"
