@@ -5,7 +5,6 @@ from io import BytesIO
 from pathlib import Path
 import re
 import sys
-import subprocess
 from urllib.request import Request, urlopen
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -42,6 +41,47 @@ def title_stage():
     (OUT / "thumbnail_title.json").write_text(json.dumps(
         {"original_title": original, "new_title": title}, ensure_ascii=False, indent=2), encoding="utf-8")
     log(f"TITLE | {title}")
+    plan_scene_images(source, title)
+
+
+def plan_scene_images(source, title):
+    from .plan import NARRATION, generate, usable_narration, fallback_narration, read_object
+    narration = ""
+    if os.environ.get("SHORTS_OFFLINE") != "1":
+        try:
+            raw = generate(os.environ.get("SHORTS_NARRATION_PROMPT") or NARRATION,
+                           {"title": title, "description": source.get("description", "")[:1500]},
+                           640, partial=True)
+            narration = usable_narration(raw)
+        except Exception as exc:
+            log(f"WARN | narration | {type(exc).__name__}")
+    if not narration:
+        narration = fallback_narration(source)
+    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+", narration) if part.strip()]
+    opening = sentences[0] if sentences else title
+    closing = sentences[-1] if sentences else title
+    prompts = {"opening": f"Opening establishing shot of {title}. {opening}",
+               "closing": f"Closing visual payoff for {title}. {closing}"}
+    if os.environ.get("SHORTS_OFFLINE") != "1":
+        try:
+            raw = generate(
+                "Return a single JSON object with opening and closing string fields. "
+                "Describe two distinct cinematic still images for the beginning and end of the "
+                "supplied narration. Name visible subjects, action, setting and framing. "
+                "Keep the same world as the source thumbnail and middle captures. "
+                "Use only supplied facts. No written text, logos or captions in the images.",
+                {"title": title, "description": narration[:3000],
+                 "middle": "Three YouTube capture images will form the middle of the sequence."}, 320)
+            obj = read_object(raw)
+            for key in prompts:
+                if isinstance(obj.get(key), str) and obj[key].strip():
+                    prompts[key] = obj[key].strip()
+        except Exception as exc:
+            log(f"WARN | scene prompts | {type(exc).__name__}")
+    (OUT / "scene_plan.json").write_text(json.dumps(
+        {"narration": narration, "opening": prompts["opening"], "closing": prompts["closing"]},
+        ensure_ascii=False, indent=2), encoding="utf-8")
+    log(f"SCENES | narration {len(narration.split())} words | opening and closing planned")
 
 
 def fetch_thumbnail(url):
@@ -105,28 +145,6 @@ def download_captures(base):
     return captures
 
 
-def text_score(image):
-    """Count confident OCR words to avoid selecting title cards."""
-    try:
-        data = BytesIO()
-        image.save(data, format="PNG")
-        result = subprocess.run(
-            ["tesseract", "stdin", "stdout", "--psm", "11", "tsv"],
-            input=data.getvalue(), capture_output=True, timeout=15, check=True)
-        count = 0
-        for line in result.stdout.decode("utf-8", errors="replace").splitlines()[1:]:
-            fields = line.split("\t")
-            if len(fields) >= 12:
-                try:
-                    if float(fields[10]) >= 50 and len(re.findall(r"[A-Za-z]", fields[11])) >= 3:
-                        count += 1
-                except ValueError:
-                    pass
-        return count
-    except (OSError, subprocess.SubprocessError):
-        return None
-
-
 def trim_letterbox(image):
     from PIL import ImageStat
     gray = image.convert("L")
@@ -142,24 +160,11 @@ def trim_letterbox(image):
     return image
 
 
-def select_reference(original, captures):
-    from PIL import ImageFilter, ImageStat
-    candidates = [(f"capture_{c['index']}", c["image"]) for c in captures]
-    if not candidates and original is not None:
-        candidates = [("original", original)]
-    if not candidates:
-        return None, "text-only"
-    ranked = []
-    for name, image in candidates:
-        cleaned = trim_letterbox(image)
-        words = text_score(cleaned)
-        edges = ImageOps.fit(cleaned, (256, 144)).convert("L").filter(ImageFilter.FIND_EDGES)
-        sharpness = ImageStat.Stat(edges).mean[0]
-        log(f"REFERENCE | {name} | OCR words={words} | detail={sharpness:.1f}")
-        # Prefer images without recognized lettering, then fewer words and more detail.
-        ranked.append(((words is None, (words or 0) > 0, words or 0, -sharpness), name, cleaned))
-    _, name, image = min(ranked, key=lambda item: item[0])
-    return image, name
+def thumbnail_text(title):
+    parts = re.split(r"\s+[—–-]\s+", title, maxsplit=1)
+    if len(parts) > 1 and re.search(r"\bexpansion\b", title, re.I):
+        return " ".join((parts[0] + " Expansion").split()[:5])
+    return " ".join(parts[0].split()[:5])
 
 
 def font(size):
@@ -185,26 +190,29 @@ def add_title(background, title):
     shade = Image.new("RGBA", SIZE)
     draw = ImageDraw.Draw(shade)
     for y in range(950, 1920):
-        alpha = round(220 * min(1, (y - 950) / 440))
+        alpha = round(155 * min(1, (y - 950) / 340))
         draw.line((0, y, 1080, y), fill=(0, 0, 0, alpha))
     canvas = Image.alpha_composite(canvas, shade)
     draw = ImageDraw.Draw(canvas)
-    title = title.upper()
-    for size in range(100, 29, -2):
+    words = thumbnail_text(title).upper()
+    for size in range(100, 39, -2):
         face = font(size)
-        lines = wrap(draw, title, face, 900)
-        if len(lines) <= 4 and all(draw.textlength(line, font=face) <= 900 for line in lines):
+        lines = wrap(draw, words, face, 900)
+        if len(lines) <= 2 and all(draw.textlength(line, font=face) <= 900 for line in lines):
             break
-    line_height = round(size * 1.22)
-    y = min(1500, 1720 - len(lines) * line_height)
+    line_height = round(size * 1.18)
+    y = round(1920 * 0.65) - len(lines) * line_height // 2
     for index, line in enumerate(lines):
-        color = "#FFD60A" if index == 0 else "#FFFFFF"
+        color = "#FFD60A" if index == len(lines)-1 else "#FFFFFF"
         draw.text((540, y + index * line_height), line, font=face, anchor="mt",
-                  fill=color, stroke_width=3, stroke_fill="#101010")
+                  fill=color, stroke_width=4, stroke_fill="#151515")
     return canvas.convert("RGB")
 
 
-def generate_background(title, original):
+PIPELINES = {}
+
+
+def generate_background(title, original, scene=False):
     import torch
     from diffusers import StableDiffusionPipeline, StableDiffusionImg2ImgPipeline
     from .assets import SD_MODEL
@@ -212,24 +220,31 @@ def generate_background(title, original):
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
     model = os.environ.get("SD_MODEL", SD_MODEL)
-    prompt = (f"Vertical cinematic editorial image of {title}, striking central subject, "
-              "clear silhouette, dramatic lighting, detailed environment, clean unmarked surfaces, no text or lettering")
+    prompt = (f"Vertical cinematic {'scene' if scene else 'editorial image'} of {title}, "
+              "clear central subject, dramatic lighting, detailed environment, "
+              "clean unmarked surfaces, no text or lettering")
     options = {"torch_dtype": dtype, "use_safetensors": True}
-    generator = torch.Generator(device=device).manual_seed(42)
+    generator = torch.Generator(device=device).manual_seed(43 if scene else 42)
+    key = (model, device, original is not None)
+    if key not in PIPELINES:
+        if original is not None:
+            PIPELINES[key] = StableDiffusionImg2ImgPipeline.from_pretrained(model, **options).to(device)
+        else:
+            PIPELINES[key] = StableDiffusionPipeline.from_pretrained(
+                model, requires_safety_checker=False, **options).to(device)
+        PIPELINES[key].set_progress_bar_config(disable=True)
+    pipeline = PIPELINES[key]
     if original is not None:
-        pipeline = StableDiffusionImg2ImgPipeline.from_pretrained(model, **options).to(device)
-        reference = ImageOps.fit(original, (576, 1024), method=Image.Resampling.LANCZOS)
+        reference = ImageOps.fit(trim_letterbox(original), (576, 1024), method=Image.Resampling.LANCZOS)
         result = pipeline(prompt=prompt, image=reference, strength=0.75, num_inference_steps=4,
                           guidance_scale=0.0, generator=generator).images[0]
     else:
-        pipeline = StableDiffusionPipeline.from_pretrained(
-            model, requires_safety_checker=False, **options).to(device)
         result = pipeline(prompt=prompt, width=576, height=1024, num_inference_steps=1,
                           guidance_scale=0.0, generator=generator).images[0]
     return result.resize(SIZE, Image.Resampling.LANCZOS)
 
 
-def comparison(original, generated, titles, captures, selected):
+def comparison(original, generated, titles, captures):
     board = Image.new("RGB", (1600, 1450), "#181B20")
     draw = ImageDraw.Draw(board)
     draw.text((45, 24), "THUMBNAIL COMPARISON", font=font(37), fill="white")
@@ -252,36 +267,78 @@ def comparison(original, generated, titles, captures, selected):
         preview = ImageOps.contain(capture["image"], (480, 250), Image.Resampling.LANCZOS)
         board.paste(preview, (x + (480-preview.width)//2, 1130))
         label = f"CAPTURE {capture['index']}"
-        if selected == f"capture_{capture['index']}":
-            label += " / USED"
+        label += " / MIDDLE SCENE"
         draw.text((x, 1390), label, font=font(20), fill="#FFD60A")
     board.save(OUT / "thumbnail_comparison.png")
+
+
+def scene_sequence(original, captures, source, plan):
+    directory = OUT / "scene_images"
+    directory.mkdir(exist_ok=True)
+    middle = sorted(captures, key=lambda item: item["index"])
+    references = [c["image"] for c in middle]
+    first = references[0] if references else original
+    last = references[-1] if references else original
+    images = []
+    for prompt, ref in [(plan["opening"], first)]:
+        try:
+            frame = generate_background(prompt, ref, scene=True)
+        except Exception as exc:
+            log(f"WARN | opening image | {type(exc).__name__}")
+            if ref is None:
+                return
+            frame = ImageOps.fit(trim_letterbox(ref), SIZE, Image.Resampling.LANCZOS)
+        images.append(("OPENING", frame))
+    for index, image in enumerate(references, 1):
+        frame = ImageOps.fit(trim_letterbox(image), SIZE, Image.Resampling.LANCZOS)
+        images.append((f"CAPTURE {index}", frame))
+    try:
+        frame = generate_background(plan["closing"], last, scene=True)
+    except Exception as exc:
+        log(f"WARN | closing image | {type(exc).__name__}")
+        if last is None:
+            frame = None
+        else:
+            frame = ImageOps.fit(trim_letterbox(last), SIZE, Image.Resampling.LANCZOS)
+    if frame is not None:
+        images.append(("CLOSING", frame))
+    board = Image.new("RGB", (len(images)*330 + 20, 640), "#181B20")
+    draw = ImageDraw.Draw(board)
+    for i, (label, image) in enumerate(images):
+        image.save(directory / f"{i+1:02d}.png")
+        preview = ImageOps.contain(image, (310, 560), Image.Resampling.LANCZOS)
+        x = 10 + i*330
+        board.paste(preview, (x + (310-preview.width)//2, 12))
+        draw.text((x, 590), label, font=font(19), fill="#FFD60A")
+    board.save(OUT / "scene_sequence.png")
+    log(f"SCENES | {len(images)} images | scene_sequence.png")
 
 
 def render_stage():
     titles = json.loads((OUT / "thumbnail_title.json").read_text(encoding="utf-8"))
     source = json.loads((OUT / "source.json").read_text(encoding="utf-8"))
+    plan = json.loads((OUT / "scene_plan.json").read_text(encoding="utf-8"))
     original, original_url, base = download_source(source)
     captures = download_captures(base)
-    reference, selected = select_reference(original, captures)
-    log(f"REFERENCE | {selected}")
-    details = {"original_url": original_url, "selected_reference": selected,
+    log("REFERENCE | thumbnail uses original only")
+    details = {"original_url": original_url, "thumbnail_reference": "original",
                "captures": [{"index": c["index"], "url": c["url"]} for c in captures],
                "capture_timestamps": "YouTube-managed; exact times unknown"}
     (OUT / "thumbnail_sources.json").write_text(json.dumps(details, indent=2), encoding="utf-8")
     try:
-        background = generate_background(titles["new_title"], reference)
+        background = generate_background(titles["new_title"], original)
         log("THUMBNAIL | SD-Turbo background ready")
     except Exception as exc:
         log(f"WARN | thumbnail AI unavailable | {type(exc).__name__}")
-        if reference is None:
+        if original is None:
             raise
-        background = ImageOps.fit(reference, SIZE, method=Image.Resampling.LANCZOS)
-        log("WARN | using cropped reference as background")
+        background = ImageOps.fit(trim_letterbox(original), SIZE, method=Image.Resampling.LANCZOS)
+        log("WARN | using cropped original as background")
     generated = add_title(background, titles["new_title"])
     generated.save(OUT / "new_thumbnail.png")
-    comparison(original, generated, titles, captures, selected)
+    comparison(original, generated, titles, captures)
     log("OUTPUT | new_thumbnail.png | thumbnail_comparison.png")
+    scene_sequence(original, captures, source, plan)
 
 
 if __name__ == "__main__":
