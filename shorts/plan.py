@@ -28,7 +28,7 @@ speaker_label (one uppercase role), highlight_words (up to five nouns from narra
 Keep scene subjects consistent. No lettering in images or invented factual claims."""
 
 
-def generate(system, data, max_tokens):
+def generate(system, data, max_tokens, structured=False):
     base = os.environ.get("LLM_URL", "http://127.0.0.1:8080").rstrip("/")
     payload = {
         "messages": [{"role": "system", "content": system},
@@ -36,6 +36,22 @@ def generate(system, data, max_tokens):
         "chat_template_kwargs": {"enable_thinking": False}, "temperature": 0.7,
         "top_p": 0.95, "top_k": 40, "min_p": 0.05, "presence_penalty": 0.0,
         "repeat_penalty": 1.1, "max_tokens": max_tokens, "stream": False}
+    if structured:
+        string = {"type": "string"}
+        schema = {
+            "type": "object",
+            "properties": {
+                "top_hook": string, "visual_bible": string, "speaker_label": string,
+                "highlight_words": {"type": "array", "items": string, "maxItems": 5},
+                "scenes": {"type": "array", "minItems": 6, "maxItems": 6,
+                           "items": {"type": "object", "properties": {"prompt": string},
+                                     "required": ["prompt"], "additionalProperties": False}},
+            },
+            "required": ["top_hook", "visual_bible", "speaker_label", "highlight_words", "scenes"],
+            "additionalProperties": False,
+        }
+        payload["response_format"] = {"type": "json_schema",
+                                      "json_schema": {"name": "visual_plan", "schema": schema}}
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"})
     with urlopen(request, timeout=1800) as response:
@@ -58,13 +74,25 @@ def clean_prose(text):
     return text
 
 
+def subject_words(text):
+    stop = set("the a an and or to of in on for with is are this that your its from trailer reveal video".split())
+    return {w for w in re.findall(r"[a-z]{3,}", str(text).lower()) if w not in stop}
+
+
+def related(text, source):
+    return bool(subject_words(text) & subject_words(source))
+
+
 def fallback_narration(metadata):
     title = " ".join(str(metadata.get("title") or "Everyday Discovery").split()[:14])
-    return (f"Explore the idea behind {title}. Start with the details and consider what makes "
-            "the subject interesting. Look at the context, then focus on the part that stands out. "
-            "A closer look can reveal questions worth asking and perspectives worth comparing. "
-            "What would you examine next? Keep the subject in mind and decide which detail "
-            "you want to explore further.")
+    description = re.sub(r"https?://\S+", "", str(metadata.get("description") or ""))
+    description = " ".join(description.split())
+    sentences = re.split(r"(?<=[.!?])\s+", description)
+    lines = [f"Here is a closer look at {title}."]
+    for sentence in sentences:
+        if sentence and len((" ".join(lines) + " " + sentence).split()) <= 70:
+            lines.append(sentence)
+    return clean_prose(" ".join(lines)) or f"Here is a closer look at {title}."
 
 
 def fallback_plan(metadata, narration):
@@ -127,7 +155,7 @@ def make_plan(metadata):
             log("LLM | title | request 1/1")
             raw = generate(os.environ.get("SHORTS_TITLE_PROMPT") or TITLE, {"title": source_title}, 128)
             candidate = clean_prose(next((line.strip().strip('"') for line in raw.splitlines() if line.strip()), ""))
-            if candidate and len(candidate.split()) <= 20:
+            if candidate and len(candidate.split()) <= 20 and related(candidate, source_title):
                 title = candidate
         except Exception as exc:
             log(f"WARNING | title request failed | {type(exc).__name__}")
@@ -138,9 +166,9 @@ def make_plan(metadata):
                                  {"title": title}, 256))
         except Exception as exc:
             log(f"WARNING | narration request failed | {type(exc).__name__}")
-    if not narration:
-        log("WARNING | using input-based narration")
-        narration = fallback_narration({"title": title})
+    if not narration or not 45 <= len(narration.split()) <= 90 or not related(narration, source_title):
+        log("WARNING | using source-based narration")
+        narration = fallback_narration(metadata)
     if not 60 <= len(narration.split()) <= 75:
         log("WARNING | narration outside target word count; continuing")
     obj = {}
@@ -148,7 +176,7 @@ def make_plan(metadata):
         try:
             log("LLM | visual plan | request 1/1")
             raw = generate(os.environ.get("SHORTS_PLAN_PROMPT") or PLAN,
-                           {"title": title, "narration": narration}, 768)
+                           {"title": title, "narration": narration}, 768, structured=True)
             obj = read_object(raw)
         except Exception as exc:
             log(f"WARNING | visual plan request failed | {type(exc).__name__}")
