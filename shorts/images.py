@@ -35,11 +35,16 @@ def generate_images(plan, directory, category=None):
         import torch
         from diffusers import AutoPipelineForText2Image
 
+        from PIL import Image
+
         device = "cuda" if torch.cuda.is_available() else "cpu"
         dtype = torch.float16 if device == "cuda" else torch.float32
         model = os.environ.get("SD_MODEL", SD_MODEL)
         config = {"requires_safety_checker": False, "use_safetensors": True} if model == SD_MODEL else {}
-        log(f"MODEL | SD-Turbo | device={device} | size={WIDTH}x{HEIGHT}")
+        image_width = int(os.environ.get("SD_WIDTH", "576"))
+        image_height = int(os.environ.get("SD_HEIGHT", "1024"))
+        steps = int(os.environ.get("SD_STEPS", "2"))
+        log(f"MODEL | SD-Turbo | device={device} | native={image_width}x{image_height} | output={WIDTH}x{HEIGHT} | steps={steps}")
         pipeline = AutoPipelineForText2Image.from_pretrained(model, torch_dtype=dtype, **config).to(device)
         pipeline.set_progress_bar_config(disable=True)
         pipeline.enable_attention_slicing()
@@ -51,10 +56,11 @@ def generate_images(plan, directory, category=None):
             prompt = template.format(scene_subject=scene["prompt"]) + ", " + plan["visual_bible"]
             options = {"negative_prompt": NEGATIVE} if guidance > 1 else {}
             log(f"IMAGE | scene {i}/{len(plan['scenes'])}")
-            image = pipeline(prompt=prompt, width=WIDTH, height=HEIGHT, num_inference_steps=1,
-                             guidance_scale=guidance, generator=torch.Generator(device=device).manual_seed(42),
+            image = pipeline(prompt=prompt, width=image_width, height=image_height, num_inference_steps=steps,
+                             guidance_scale=guidance, generator=torch.Generator(device=device).manual_seed(42 + i - 1),
                              **options).images[0]
-            image.save(directory / f"{i:02d}.png")
+            with image.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS) as full_size:
+                full_size.save(directory / f"{i:02d}.png")
             image.close()
     except Exception as exc:
         detail = " ".join(str(exc).split())[:400]
