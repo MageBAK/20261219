@@ -27,7 +27,9 @@ def title_stage():
                 "\nRewrite the wording substantially. Remove generic trailer labels. "
                 "Use a specific curiosity angle supported by the supplied context. "
                 "Preserve the exact spelling of proper names and official expansion titles. "
-                "Never invent a new name for an expansion. Put the named subject first.")
+                "Never invent a new name for an expansion. Put the named subject first. "
+                "Avoid generic superlatives like most hilarious ever. Preserve the specific event or contrast. "
+                "For bloopers, use the named participants and the actual mishap when known.")
             raw = generate(prompt, {"title": original, "context": visual_brief(source)}, 80)
             candidate = clean_prose(raw.splitlines()[0].strip('" ')) if raw else ""
             candidate = re.sub(r"\b([A-Za-z0-9]+) s\b", r"\1's", candidate)
@@ -586,6 +588,9 @@ def trim_letterbox(image):
 
 def thumbnail_text(title):
     """Use a short subject phrase rather than clipping the opening of a sentence."""
+    names = re.search(r"\b([A-Z][a-z]+) and ([A-Z][a-z]+)\b", str(title))
+    if names:
+        return f"{names.group(1)} & {names.group(2)}"
     money = re.search(r"[$£€]\d+(?:[.,]\d+)*\s+(?:every|per)\s+second\b", str(title), re.I)
     if money:
         return re.sub(r"\s+(?:every|per)\s+", " PER ", money.group(), flags=re.I).upper()
