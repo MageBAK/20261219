@@ -140,10 +140,12 @@ def plan_thumbnail(source, title):
         try:
             system = os.environ.get("SHORTS_THUMBNAIL_PROMPT") or (
                 "Describe one source-consistent vertical thumbnail as one short English visual phrase. "
-                "Use 12 to 22 words: concrete subject, visible action, setting, distinctive material. "
+                "Use 12 to 22 words: one dominant foreground subject, visible action, setting, distinctive material. "
+                "Frame the main subject large and close with a clear silhouette; keep background secondary. "
                 "For objects use believable proportions and depth. Avoid title copy, abstract claims, "
                 "text and labels. Return only the phrase on one line, without JSON. "
-                "If feedback exists, retain the subject, reduce redundant cues and add missing details.")
+                "If feedback exists, retain the subject, rephrase weak cues as visible details, "
+                "and add source-consistent details without repeating strong cues.")
             raw = generate(system, {"thumbnail_title": title, "description": brief,
                                     "visual_feedback": {k: feedback.get(k, []) for k in ("present", "weak")}},
                            100, partial=True)
@@ -725,8 +727,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         source_palette = thumbnail_palette(original)
         palette = ", ".join(part for part in (source_palette, palette) if part)
         # Put the subject and its setting first so they survive CLIP truncation.
-        prompt = (f"{subject}, {geometry}, {texture}, intricate layered surroundings, "
-                  "foreground framing, deep focus, directional lighting, "
+        prompt = (f"{subject}, large foreground subject, clear silhouette, {geometry}, {texture}, "
+                  "layered background, deep focus, directional lighting, "
                   f"{palette}, {style}, blank inset nameplate on central structure, no text")
         prompt = re.sub(r",\s*,", ",", prompt)
     else:
