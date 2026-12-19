@@ -117,34 +117,33 @@ jobs:
           path: llama-build
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
 
-      - name: Restore Gemma
-        id: gemma-cache
+      - name: Restore Qwen
+        id: qwen-cache
         uses: actions/cache/restore@v5
         with:
-          path: models/gemma.gguf
-          key: gemma-4-e2b-iq1-s-gguf-v1
-          restore-keys: |
-            gemma-4-e2b-iq1-s-gguf-
+          path: models/qwen.gguf
+          key: qwen3-4b-instruct-2507-q4-k-m-v1
 
-      - name: Download Gemma
-        id: download-gemma
+      - name: Download Qwen
+        id: download-qwen
         continue-on-error: true
-        if: steps.gemma-cache.outputs.cache-hit != 'true'
+        if: steps.qwen-cache.outputs.cache-hit != 'true'
         run: |
-          echo "Downloading Gemma GGUF"
-          curl -fsSL \
-            'https://huggingface.co/Xylolabs/gemma-4-E2B-GGUF/resolve/main/gemma-4-E2B-IQ1_S.gguf' \
-            -o models/gemma.gguf.tmp
-          test "$(head -c 4 models/gemma.gguf.tmp)" = GGUF
-          mv models/gemma.gguf.tmp models/gemma.gguf
-          echo "Gemma ready"
+          echo "Downloading Qwen3-4B-Instruct-2507 Q4_K_M"
+          curl -fsSL --retry 3 \
+            'https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf' \
+            -o models/qwen.gguf.tmp
+          test "$(head -c 4 models/qwen.gguf.tmp)" = GGUF
+          echo "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e  models/qwen.gguf.tmp" | sha256sum -c -
+          mv models/qwen.gguf.tmp models/qwen.gguf
+          echo "Qwen ready"
 
-      - name: Save Gemma cache
-        if: steps.gemma-cache.outputs.cache-hit != 'true' && steps.download-gemma.outcome == 'success'
+      - name: Save Qwen cache
+        if: steps.qwen-cache.outputs.cache-hit != 'true' && steps.download-qwen.outcome == 'success'
         uses: actions/cache/save@v5
         with:
-          path: models/gemma.gguf
-          key: ${{ steps.gemma-cache.outputs.cache-primary-key }}
+          path: models/qwen.gguf
+          key: ${{ steps.qwen-cache.outputs.cache-primary-key }}
 
       - name: Install base thumbnail dependencies
         run: python -m pip install --quiet .
