@@ -428,11 +428,11 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         style = RENDER_STYLE.get(str(category), "cinematic photography")
         palette = anchor or ATMOSPHERE.get(str(category), "natural colors")
         cues = (
-            (r"\\b(underwater|ocean|diving|submerged)\\b",
+            (r"\b(underwater|ocean|diving|submerged)\b",
              "refracted light, drifting bubbles, wet reflective surfaces"),
-            (r"\\b(car|vehicle|metal|engine|technology|circuit)\\b",
+            (r"\b(car|vehicle|metal|engine|technology|circuit)\b",
              "specular reflections, textured metal, directional highlights"),
-            (r"\\b(animal|pet|cat|dog|wildlife)\\b",
+            (r"\b(animal|pet|cat|dog|wildlife)\b",
              "fine fur texture, soft rim light, natural movement"),
         )
         detail = next((value for pattern, value in cues if re.search(pattern, subject, re.I)),
