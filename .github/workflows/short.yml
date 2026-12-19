@@ -146,6 +146,9 @@ jobs:
           path: models/gemma.gguf
           key: ${{ steps.gemma-cache.outputs.cache-primary-key }}
 
+      - name: Install base thumbnail dependencies
+        run: python -m pip install --quiet .
+
       - name: Generate new title
         run: python -u -m shorts.ops thumbnail-title
 
@@ -153,7 +156,6 @@ jobs:
         id: install-python
         continue-on-error: true
         run: |
-          python -m pip install --quiet .
           python -m shorts.ops run "CPU PyTorch" -- python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
           python -m shorts.ops run "Python image dependencies" -- python -m pip install --disable-pip-version-check '.[image]'
 
