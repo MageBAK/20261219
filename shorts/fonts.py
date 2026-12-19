@@ -1,6 +1,7 @@
 """Install and instantiate English caption fonts from Google Fonts."""
 from pathlib import Path
 from urllib.request import urlretrieve
+from .progress import log
 
 FONT_DIR = Path.home() / ".cache" / "shorts-english-fonts-v1"
 RAW = "https://raw.githubusercontent.com/google/fonts/main/ofl/"
@@ -33,8 +34,10 @@ def main():
     for name, (url, weight) in FONTS.items():
         path = FONT_DIR / (family_alias(name) + ".ttf")
         if path.exists():
+            log(f"FONT | cached | {name}")
             continue
         temp = path.with_suffix(".tmp")
+        log(f"FONT | downloading and preparing | {name}")
         try:
             urlretrieve(RAW + url, temp)
             font = TTFont(temp)
@@ -54,6 +57,7 @@ def main():
                 names.setName(value, key, 3, 1, 0x409)
             font.save(path)
             font.close()
+            log(f"FONT | ready | {name}")
         finally:
             temp.unlink(missing_ok=True)
 
