@@ -198,7 +198,7 @@ def material_cues(subject, category):
     """Select surface and lighting cues appropriate to the scene."""
     cues = (
         (r"\b(underwater|ocean|diving|submerged|submersible|bell)\b",
-         "wet riveted metal, refracted turquoise light, drifting bubbles"),
+         "wet riveted metal, glass reflections, drifting bubbles"),
         (r"\b(car|vehicle|truck|engine|motorcycle)\b",
          "glossy paint, brushed metal, reflected street light"),
         (r"\b(dog|cat|horse|pet|animal|bird)\b",
@@ -224,7 +224,7 @@ def assemble_scene_prompt(subject, position, anchor, category=None):
                if position == "before" else
                "dynamic close-up, shallow depth of field")
     style = RENDER_STYLE.get(str(category), "cinematic photography")
-    rendering = ("intricate concept art, volumetric lighting" if str(category) == "20"
+    rendering = ("intricate concept art, volumetric god rays, UE5 octane render, crisp focus" if str(category) == "20"
                  else "crisp textures, dimensional lighting")
     return (f"{subject}, {framing}, {material_cues(subject, category)}, "
             f"{anchor}, {style}, {rendering}, no text")
@@ -523,9 +523,11 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         subject = " ".join(str(title).split()[:12]).strip(" ,.")
         style = RENDER_STYLE.get(str(category), "cinematic photography")
         palette = anchor or ATMOSPHERE.get(str(category), "natural colors")
+        rendering = ("volumetric god rays, UE5 octane render, crisp focus" if str(category) == "20"
+                     else "volumetric directional light, sharp focus")
         prompt = (f"{subject}, blank inset metal nameplate on central structure, "
                   f"{material_cues(subject, category)}, foreground framing, layered background, "
-                  f"volumetric directional light, {palette}, {style}, intricate surface detail, sharp focus")
+                  f"{palette}, {style}, intricate surface detail, {rendering}")
     else:
         prompt = str(title)
     options = {"torch_dtype": dtype, "use_safetensors": True}
