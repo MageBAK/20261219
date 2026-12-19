@@ -1,5 +1,6 @@
 """Render category-specific graphics and centered Ken Burns clips."""
 import json
+import math
 import re
 import subprocess
 import tempfile
@@ -11,9 +12,10 @@ from .fonts import FONT_DIR, font_path
 from .progress import log
 from .music import create_bed
 from .musicgen import generate_music
+from .effects import create_effects
 from .styles import (WIDTH, HEIGHT, FPS, HOOK_Y, CAPTION_Y, CAPTION_BOUNDS,
                      SPEAKER_Y, BASE_FONT_SIZE, CAPTION_STYLE, HOOK_DESIGN, speaker_color, style)
-from .timing import synthesize, word_times, merge_functions, normalized, scene_segments, scene_frame_counts
+from .timing import prepare_speech, word_times, merge_functions, normalized, scene_segments, scene_frame_counts
 
 
 def run(*args):
@@ -123,8 +125,8 @@ def backplate(path, plan, category):
 def make_stream(words, duration, category, plan=None):
     spec = style(category)
     rapid = spec["mode"] == "speaker_word_rapid"
-    scaled = [{"text": w["text"], "start": 30*w["start"]/duration,
-               "end": 30*w["end"]/duration} for w in words] if duration > 0 else []
+    scaled = [{"text": w["text"], "start": max(0, min(duration, w["start"])),
+               "end": max(0, min(duration, w["end"]))} for w in words] if duration > 0 else []
     if rapid:
         chunks = merge_functions(scaled)
     else:
@@ -139,11 +141,11 @@ def make_stream(words, duration, category, plan=None):
     return chunks
 
 
-def captions(narration, path, category=24, plan=None, words=None, duration=30):
+def captions(narration, path, category=24, plan=None, words=None, duration=60):
     spec = style(category)
     rapid = spec["mode"] == "speaker_word_rapid"
     if words is None:
-        words = word_times(narration, [], 30)
+        words = word_times(narration, [], duration)
     stream = make_stream(words, duration, category, plan)
     font = category_font(category, BASE_FONT_SIZE).getname()[0]
     word_style = CAPTION_STYLE["word_stream"]
@@ -194,39 +196,14 @@ def render(narration, plan, images, output, category=24):
         hook_banner(plan["top_hook"], hook, category)
         plate = tmp / "backplate.png"
         label = backplate(plate, plan, category)
-        wav = tmp / "speech.wav"
-        log("AUDIO | synthesizing English speech")
-        try:
-            words, duration = synthesize(narration, wav, category)
-        except Exception as exc:
-            log(f"WARNING | eSpeak unavailable | {type(exc).__name__}; using silent audio")
-            import wave
-            with wave.open(str(wav), "wb") as audio:
-                audio.setnchannels(1)
-                audio.setsampwidth(2)
-                audio.setframerate(22050)
-                audio.writeframes(b"\x00\x00" * (22050 * 30))
-            duration = 30.0
-            words = word_times(narration, [], duration)
-        log(f"AUDIO | {duration:.1f}s source | {len(words)} words | target 30s")
-        tempo = max(1.0, duration / 30)
-        speed = tempo
-        factors = []
-        while speed > 2:
-            factors.append(2)
-            speed /= 2
-        while speed < 0.5:
-            factors.append(0.5)
-            speed /= 0.5
-        factors.append(speed)
-        audio_filter = ",".join(f"atempo={x:.6f}" for x in factors) + ",apad,atrim=duration=30"
+        wav, words, speech_duration = prepare_speech(narration, output, category)
+        total_frames = max(6, math.ceil(speech_duration * FPS))
+        duration = total_frames / FPS
+        log(f"AUDIO | {speech_duration:.2f}s speech | {len(words)} words | video={duration:.2f}s")
         fitted = tmp / "fitted.wav"
-        run("ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", audio_filter, fitted)
-        # Keep brisk speech at its natural rate. Only accelerate audio longer than 30s.
-        words = [{**word, "start": word["start"] / tempo, "end": word["end"] / tempo}
-                 for word in words]
-        duration = 30.0
-        frame_counts = scene_frame_counts(narration, words, duration, FPS)
+        run("ffmpeg", "-y", "-loglevel", "error", "-i", wav,
+            "-af", f"apad,atrim=duration={duration:.6f}", fitted)
+        frame_counts = scene_frame_counts(narration, words, speech_duration, FPS, total_seconds=duration)
         segments = scene_segments(narration)
         clips = []
         for i, frame_count in enumerate(frame_counts):
@@ -259,7 +236,7 @@ def render(narration, plan, images, output, category=24):
         manifest = {"category_id": category, "language": "en", "subtitle_mode": spec["mode"],
                     "subtitle_preset": "word_highlight", "font": spec["font"],
                     "top_hook": hook_text, "hook_timing": {"start": 0.0,
-                    "end": 30.0 if spec["hook"] == "persistent" else 2.0 if spec["hook"] == "first_2s" else 0.0,
+                    "end": duration if spec["hook"] == "persistent" else 2.0 if spec["hook"] == "first_2s" else 0.0,
                     "persist": spec["hook"] == "persistent",
                     "design": "label_bar" if spec["hook"] == "persistent" else
                               "yellow_brush" if spec["hook"] == "first_2s" else "none",
@@ -280,26 +257,38 @@ def render(narration, plan, images, output, category=24):
             cursor += frames
         (output / "word_stream.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         log(f"CAPTIONS | {len(stream)} timed blocks | {spec['mode']}")
-        log("VIDEO | final encode | 1080x1920 / 24 fps / 30s")
+        log(f"VIDEO | final encode | {WIDTH}x{HEIGHT} / {FPS} fps / {duration:.2f}s")
         music = tmp / "background.wav"
-        audio_inputs, audio_mapping = [], ["-map", "1:a:0"]
+        audio_inputs = []
+        tracks = ["[1:a]anull[voice]"]
+        labels = ["[voice]"]
         try:
             try:
-                generate_music(music, category)
+                generate_music(music, category, duration)
             except Exception as exc:
                 log(f"WARNING | MusicGen unavailable | {type(exc).__name__}: {str(exc)[:240]}; using synth bed")
-                create_bed(music, category)
-            audio_inputs = ["-i", music]
-            audio_mapping = ["-filter_complex",
-                             "[2:a]volume=0.70[bed];"
-                             "[1:a][bed]amix=inputs=2:duration=first:normalize=0,"
-                             "alimiter=limit=0.95:level=0:latency=1[mix]",
-                             "-map", "[mix]"]
+                create_bed(music, category, duration)
+            audio_inputs.extend(["-i", music])
+            tracks.append("[2:a]volume=0.70[bed]")
+            labels.append("[bed]")
         except Exception as exc:
-            log(f"WARNING | background music unavailable | {type(exc).__name__}; using voice only")
+            log(f"WARNING | background music unavailable | {type(exc).__name__}")
+        try:
+            effects = tmp / "effects.wav"
+            create_effects(effects, frame_counts, FPS, duration)
+            index = 2 + len(audio_inputs) // 2
+            audio_inputs.extend(["-i", effects])
+            tracks.append(f"[{index}:a]volume=0.50[fx]")
+            labels.append("[fx]")
+            log(f"SFX | {len(frame_counts)} scene accents")
+        except Exception as exc:
+            log(f"WARNING | sound effects unavailable | {type(exc).__name__}")
+        tracks.append("".join(labels) + f"amix=inputs={len(labels)}:duration=first:normalize=0,"
+                      "alimiter=limit=0.95:level=0:latency=1[mix]")
+        audio_mapping = ["-filter_complex", ";".join(tracks), "-map", "[mix]"]
         # Burn captions during final encoding so the hook stays independent.
         run("ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
             "-i", fitted, *audio_inputs, "-vf", f"ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0", *audio_mapping,
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-threads", "2",
-            "-c:a", "aac", "-b:a", "128k", "-t", "30", "-movflags", "+faststart",
+            "-c:a", "aac", "-b:a", "128k", "-t", f"{duration:.6f}", "-movflags", "+faststart",
             output / "short.mp4")
