@@ -86,6 +86,33 @@ def visual_focus(line, brief, number):
     return ranked[-1][1]
 
 
+# Object-free anchors keep the six scenes visually related.
+ATMOSPHERE = {
+    "1": "warm cinematic analog", "2": "sleek nocturnal metallic",
+    "10": "moody crimson luminous", "15": "warm softly golden",
+    "17": "vivid daylight energetic", "19": "warm golden atmospheric",
+    "20": "abyssal turquoise cinematic", "22": "soft natural candid",
+    "23": "bright playful saturated", "24": "glamorous warm luminous",
+    "25": "neutral cool documentary", "26": "clean bright tactile",
+    "27": "clear soft daylight", "28": "sleek cyan luminous",
+    "29": "muted natural documentary",
+}
+
+SCENE_FRAMING = (
+    "wide establishing shot, expansive environment, environmental storytelling, deep perspective",
+    "dynamic extreme close-up, dramatic low angle, intense focal detail, shallow depth of field",
+)
+
+
+def assemble_scene_prompt(subject, position, category):
+    # Keep the subject first and avoid repeating shared object descriptions.
+    subject = " ".join(str(subject).split()[:22]).strip(" ,.")
+    anchor = ATMOSPHERE.get(str(category), "balanced cinematic natural")
+    return (f"{subject.upper()}, {SCENE_FRAMING[0 if position == 'before' else 1]}, "
+            f"{anchor}, cinematic vertical composition, layered depth, natural directional light, "
+            "high contrast, no lettering, no text, no watermark.")
+
+
 def plan_scene_images(source, title):
     from .plan import NARRATION, generate, usable_narration, fallback_narration, read_object
     from .timing import scene_segments
@@ -118,11 +145,8 @@ def plan_scene_images(source, title):
     contexts = [" ".join(sentence for start, end, sentence in spans
                          if start < segment["word_end"] and end > segment["word_start"])
                 or segment["text"] for segment in segments]
-    views = ("wide establishing view", "close action detail", "medium side view",
-             "close foreground action", "wide environmental view", "closing detail view")
     focuses = [visual_focus(context, brief, i) for i, context in enumerate(contexts)]
-    prompts = [f"{focus}, {views[i]}, cinematic lighting, detailed textures"
-               for i, focus in enumerate(focuses)]
+    subjects = list(focuses)
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
             string = {"type": "string"}
@@ -132,13 +156,15 @@ def plan_scene_images(source, title):
                                      "required": ["prompt"], "additionalProperties": False}}},
                 "required": ["scenes"], "additionalProperties": False}
             raw = generate(
-                "Return six scene objects in narration order. Each prompt is a standalone "
-                "image-generation prompt of 15–35 words. Start with the concrete visible "
-                "subject and its action in the matching segment. Add location, important "
-                "objects, framing and lighting. Use the full sentence to resolve fragments "
-                "and pronouns. Source details establish context. Depict a distinct visual "
-                "moment per segment. Avoid title cards, dates, lettering, logos and abstract "
-                "summaries. Illustrative details should remain consistent with the source.",
+                "Return six scene objects in narration order. Each prompt field must contain only "
+                "a concrete visible subject, action and setting in 8–22 words. Start with "
+                "the tangible subject and action. Translate abstract narration into a "
+                "visible physical moment consistent with the source. Resolve pronouns using "
+                "sentence context. For each before scene describe environment and scale; "
+                "for each after scene focus on a different detail or action of that moment. "
+                "Avoid repeated descriptions, invented factual claims, titles, logos, "
+                "dates, lettering, camera instructions and style tags. The renderer adds "
+                "framing and shared style.",
                 {"title": title, "description": brief, "scene_lines": lines,
                  "sentence_context": contexts, "visual_context": focuses},
                 900, response_schema=schema)
@@ -147,11 +173,14 @@ def plan_scene_images(source, title):
                 for i, value in enumerate(values):
                     prompt = value.get("prompt", "") if isinstance(value, dict) else ""
                     if isinstance(prompt, str) and len(prompt.split()) >= 6:
-                        prompts[i] = prompt.strip()
+                        subjects[i] = prompt.strip()
             else:
                 log("WARN | scene plan incomplete | using source-based visual prompts")
         except Exception as exc:
             log(f"WARN | scene prompts | {type(exc).__name__}")
+    prompts = [assemble_scene_prompt(subject, "before" if i % 2 == 0 else "after",
+                                     source.get("category_id"))
+               for i, subject in enumerate(subjects)]
     scenes = [{"number": i+1, "reference_capture": i//2+1,
                "position": "before" if i % 2 == 0 else "after",
                "narration": lines[i], "prompt": prompts[i]} for i in range(6)]
@@ -344,10 +373,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None):
                   "Strong central subject, full-frame composition, rich foreground and background, "
                   "crisp detail, cinematic depth. No floating captions, banners, borders or graphic overlays.")
     else:
-        # Put subject and action first within the encoder's short context window.
-        detail = " ".join(str(title).split()[:42]).strip(" ,.")
-        prompt = (f"{detail}, vertical cinematic still, clear subject, "
-                  "detailed textures, directional light, unmarked surfaces")
+        # Scene prompts already contain ordered framing and shared style tags.
+        prompt = str(title)
     options = {"torch_dtype": dtype, "use_safetensors": True}
     generator = torch.Generator(device=device).manual_seed(42 + int(scene))
     key = (model, device, original is not None)
