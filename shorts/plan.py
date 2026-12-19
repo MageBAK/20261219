@@ -4,7 +4,7 @@ import os
 import re
 from urllib.request import Request, urlopen
 
-from .progress import log, activity
+from .progress import log, activity, audit
 from .timing import scene_segments
 
 
@@ -91,9 +91,17 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"})
     label = "Visual plan" if structured or response_schema is not None else ("Narration" if "description" in data else "Title")
-    with activity(f"LLM / {label}"):
-        with urlopen(request, timeout=1800) as response:
-            choice = json.load(response)["choices"][0]
+    from uuid import uuid4
+    audit_id = uuid4().hex
+    audit("llm_request", id=audit_id, stage=label, payload=payload)
+    try:
+        with activity(f"LLM / {label}"):
+            with urlopen(request, timeout=1800) as response:
+                choice = json.load(response)["choices"][0]
+    except Exception as exc:
+        audit("llm_error", id=audit_id, stage=label, error=type(exc).__name__)
+        raise
+    audit("llm_response", id=audit_id, stage=label, choice=choice)
     if choice.get("finish_reason") == "length":
         log(f"WARNING | {label} reached token limit")
         if not partial:
