@@ -8,17 +8,32 @@ from .progress import log, activity, audit
 from .timing import scene_segments
 
 
-TITLE = """Rewrite the title as a catchy English Shorts title, 40–55 characters.
-Keep the main subject. Remove generic trailer or video labels. Output only the title."""
+TITLE = """Write one compelling English Shorts title, 45–58 characters.
+Put the core subject in the first three words and use a specific hook supported by the context.
+Avoid Trailer, Video, Reveal, Official, INSANE, SHOCKING and UNBELIEVABLE.
+Output only the title without quotes, hashtags or markdown."""
 
-NARRATION = """Write an energetic English Shorts voiceover based on the title and description.
-Aim for 11 short spoken sentences and about 150 words. Use natural contractions.
-Use only supplied facts. Output plain spoken prose without markdown, labels or lists."""
+NARRATION = """Write an energetic English Shorts voiceover in 11 complete sentences, targeting 150–170 words.
+Aim for 13–17 words per sentence. Follow these slots using only supplied facts.
+1: Hook the viewer with the core subject.
+2: Explain the context and why it matters.
+3: Introduce the first concrete detail.
+4: Explain its practical or sensory impact.
+5: Introduce a second detail.
+6: Explain how it changes the situation.
+7: Introduce a third detail or setting.
+8: Describe what happens next if supported.
+9: Connect the details with a supported takeaway.
+10: Build toward the payoff.
+11: Close with a memorable line.
+Use conversational English and natural contractions. Avoid invented claims and repetition.
+Output one plain paragraph without labels, markdown or line breaks."""
 
-SCENE_GEN_PROMPT = """Return JSON with a scenes array of six objects, each with one prompt field.
-Write 10–14 words per prompt describing a concrete visible subject, action and setting.
-Scenes 1, 3, 5 show wide views. Scenes 2, 4, 6 show close details.
-Follow scene_lines in order. Avoid lettering, logos and invented factual claims."""
+SCENE_GEN_PROMPT = """Return JSON with a scenes array of six objects, each containing a prompt string.
+Write 18–22 words per prompt in compact visual phrases. Describe the subject and action, surface,
+visible motion, foreground and background lighting in that order. Match scene_lines in order.
+Scenes 1, 3 and 5 emphasize wide views. Scenes 2, 4 and 6 emphasize close details.
+Use materials and motion appropriate to the subject and category. Avoid text, logos and invented claims."""
 
 PLAN = """Create a visual plan from the supplied title and six ordered scene_lines.
 Return one valid JSON object with top_hook, visual_bible, speaker_label, highlight_words and scenes.
@@ -39,12 +54,12 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
         "model": "qwen3-4b-instruct-2507",
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
-        "temperature": 0.7,
-        "top_p": 0.95, "top_k": 40, "min_p": 0.08, "presence_penalty": 0.0,
-        "repeat_penalty": 1.03, "max_tokens": max_tokens, "stream": False}
+        "temperature": 0.6,
+        "top_p": 0.80, "top_k": 20, "min_p": 0.0, "presence_penalty": 0.0,
+        "repeat_penalty": 1.05, "max_tokens": max_tokens, "stream": False}
     if not structured and response_schema is None:
-        payload["temperature"] = 0.65 if "description" in data else 0.35
-        payload["repeat_penalty"] = 1.03
+        payload["temperature"] = 0.65 if "description" in data else 0.4
+        payload["repeat_penalty"] = 1.05
         if "description" not in data:
             payload["stop"] = ["\n"]
     if structured:
@@ -64,8 +79,8 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
         payload["response_format"] = {"type": "json_schema",
                                       "json_schema": {"name": "visual_plan", "schema": schema}}
     if response_schema is not None:
-        payload["temperature"] = 0.4
-        payload["repeat_penalty"] = 1.03
+        payload["temperature"] = 0.65
+        payload["repeat_penalty"] = 1.05
         payload["response_format"] = {"type": "json_schema",
                                       "json_schema": {"name": "scene_prompts", "schema": response_schema}}
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
