@@ -224,26 +224,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Package model cache
-        id: package-cache
-        continue-on-error: true
-        run: |
-          echo "Packaging model assets"
-          tar -cf model-cache.tar models/gemma.gguf \
-            -C "$HOME" .cache/huggingface/hub/models--stabilityai--sd-turbo .cache/shorts-english-fonts-v1 \
-            -C "$GITHUB_WORKSPACE" llama.cpp
-          ls -lh model-cache.tar
-
-      - name: Upload model cache
-        if: steps.package-cache.outcome == 'success'
-        uses: actions/upload-artifact@v6
-        with:
-          name: model-cache-${{ github.run_id }}
-          path: model-cache.tar
-          compression-level: 0
-          retention-days: 7
-          if-no-files-found: error
-
       - name: Upload partial output on failure
         if: failure()
         uses: actions/upload-artifact@v6
