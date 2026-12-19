@@ -12,6 +12,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-image.txt
       - name: Install system packages
         run: |
           sudo apt-get update
@@ -20,13 +24,21 @@ jobs:
         run: |
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -r requirements-image.txt
-      - name: Build llama.cpp
+      - name: Checkout llama.cpp
+        id: llama
         uses: actions/checkout@v4
         with:
           repository: ggml-org/llama.cpp
           path: llama.cpp
           ref: ${{ vars.LLAMA_REF || 'master' }}
+      - name: Cache llama server build
+        id: llama-cache
+        uses: actions/cache@v4
+        with:
+          path: llama-build
+          key: llama-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.llama.outputs.commit }}
       - name: Compile server
+        if: steps.llama-cache.outputs.cache-hit != 'true'
         run: |
           cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF
           cmake --build llama-build --target llama-server -j 2
@@ -42,12 +54,18 @@ jobs:
           else
             curl --fail --location --retry 3 "$MODEL_URL" -o models/gemma.gguf
           fi
+      - name: Cache public SD-Turbo weights
+        if: vars.CACHE_PUBLIC_SD_MODEL == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
+          key: sd-turbo-${{ runner.os }}-${{ vars.SD_CACHE_VERSION || 'v1' }}
       - name: Test
         run: python -m unittest discover -s tests -v
       - name: Generate
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
           OMP_NUM_THREADS: '2'
         run: |
           ./llama-build/bin/llama-server -m models/gemma.gguf --host 127.0.0.1 --port 8080 -c 8192 -t 2 > /tmp/llama.log 2>&1 &
