@@ -1,17 +1,54 @@
 {
   "category_id": 17,
-  "scene_subject": "A referee holding a red card beside a wet football pitch",
+  "language": "en",
+  "subtitle_mode": "speaker_word_rapid",
+  "font": "Barlow Condensed ExtraBold",
   "thumbnail_text": "BAD CALL",
-  "top_hook": "One Call Changed Everything",
-  "hook_tag": "",
+  "top_hook": "ONE WHISTLE FLIPPED THE GAME",
   "hook_timing": {
     "start": 0,
     "end": 2,
     "persist": false
   },
-  "subtitle": "The referee hesitates",
-  "highlight_word": "referee",
-  "thumbnail_prompt": "9:16 stadium macro of a referee holding a red card beside a wet football pitch, red scoreboard \"BAD CALL\", turf bokeh.",
-  "caption_bg_prompt": "9:16 stadium action of a referee holding a red card beside a wet football pitch, dark lower third, no text.",
-  "note": "Fictional layout example. Production uses a blank prop and composites lettering."
+  "speaker": {
+    "label": "COMMENTATOR",
+    "color": "#FF3B30",
+    "y_ratio": 0.6
+  },
+  "word_stream": {
+    "y_ratio": 0.645,
+    "case": "upper",
+    "merge_short_function_words": true,
+    "transition": "pop",
+    "pop_scale": 1.12,
+    "pop_duration_sec": 0.09,
+    "tokens": [
+      {
+        "text": "ONE",
+        "start": 0,
+        "end": 0.22,
+        "highlight": false
+      },
+      {
+        "text": "WHISTLE",
+        "start": 0.22,
+        "end": 0.56,
+        "highlight": true
+      },
+      {
+        "text": "CHANGED",
+        "start": 0.56,
+        "end": 0.9,
+        "highlight": false
+      },
+      {
+        "text": "THE GAME",
+        "start": 0.9,
+        "end": 1.32,
+        "highlight": true
+      }
+    ]
+  },
+  "thumbnail_prompt": "9:16 stadium macro of referee whistle and red card on wet turf, red scoreboard \"BAD CALL\", turf bokeh.",
+  "caption_bg_prompt": "9:16 stadium action of referee whistle and red card on wet turf, dark lower half, no text."
 }
