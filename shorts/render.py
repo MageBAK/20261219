@@ -13,7 +13,7 @@ from .music import create_bed
 from .musicgen import generate_music
 from .styles import (WIDTH, HEIGHT, FPS, HOOK_Y, CAPTION_Y, CAPTION_BOUNDS,
                      SPEAKER_Y, BASE_FONT_SIZE, CAPTION_STYLE, HOOK_DESIGN, speaker_color, style)
-from .timing import synthesize, word_times, merge_functions, normalized
+from .timing import synthesize, word_times, merge_functions, normalized, scene_segments, scene_frame_counts
 
 
 def run(*args):
@@ -221,25 +221,29 @@ def render(narration, plan, images, output, category=24):
         audio_filter = ",".join(f"atempo={x:.6f}" for x in factors) + ",apad,atrim=duration=30"
         fitted = tmp / "fitted.wav"
         run("ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", audio_filter, fitted)
+        frame_counts = scene_frame_counts(narration, words, duration, FPS)
+        segments = scene_segments(narration)
         clips = []
-        for i in range(6):
-            log(f"VIDEO | scene {i+1}/6 | Ken Burns 100–108%")
+        for i, frame_count in enumerate(frame_counts):
+            log(f"VIDEO | scene {i+1}/6 | {frame_count/FPS:.2f}s | {segments[i]['text']}")
             clip = tmp / f"clip{i}.mp4"
             # Each scene starts at exactly 100% or 108%, then moves toward the other bound.
-            z = "min(1.08,1+0.08*on/119)" if i % 2 == 0 else "max(1,1.08-0.08*on/119)"
+            progress = max(1, frame_count - 1)
+            z = (f"min(1.08,1+0.08*on/{progress})" if i % 2 == 0
+                 else f"max(1,1.08-0.08*on/{progress})")
             hook_enable = "1" if spec["hook"] == "persistent" else ("lt(t,2)" if spec["hook"] == "first_2s" and i == 0 else "0")
             hook_filter = "null"
             if spec["hook"] == "first_2s" and i == 0:
                 hook_filter = (f"format=rgba,fade=t=out:st={HOOK_DESIGN['fade_out_start']}:"
                                f"d={HOOK_DESIGN['fade_out_duration']}:alpha=1")
             filters = (f"[0:v]scale=1440:2560,zoompan=z='{z}':x='iw/2-iw/zoom/2':"
-                       f"y='ih/2-ih/zoom/2':d=120:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1[base];"
+                       f"y='ih/2-ih/zoom/2':d={frame_count}:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1[base];"
                        "[base][1:v]overlay=eof_action=repeat[plate];"
                        f"[2:v]{hook_filter}[hook_layer];"
                        f"[plate][hook_layer]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
             run("ffmpeg", "-y", "-loglevel", "error", "-i", images / f"{i+1:02d}.png",
                 "-i", plate, "-loop", "1", "-framerate", str(FPS), "-i", hook, "-filter_complex_threads", "1", "-filter_complex", filters,
-                "-map", "[out]", "-frames:v", "120", "-an", "-c:v", "libx264",
+                "-map", "[out]", "-frames:v", str(frame_count), "-an", "-c:v", "libx264",
                 "-preset", "ultrafast", "-crf", "23", "-threads", "2", clip)
             clips.append(clip)
         listing = tmp / "clips.txt"
@@ -262,6 +266,13 @@ def render(narration, plan, images, output, category=24):
                     "highlight_color": spec["color"] if rapid else None,
                     "pop_scale": 1.12 if rapid else 1.0, "pop_duration_sec": 0.09 if rapid else 0.0,
                     "tokens": stream}}
+        cursor = 0
+        manifest["scene_timeline"] = []
+        for segment, frames in zip(segments, frame_counts):
+            manifest["scene_timeline"].append({
+                "start": round(cursor/FPS, 3), "end": round((cursor+frames)/FPS, 3),
+                "narration": segment["text"]})
+            cursor += frames
         (output / "word_stream.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         log(f"CAPTIONS | {len(stream)} timed blocks | {spec['mode']}")
         log("VIDEO | final encode | 1080x1920 / 24 fps / 30s")
