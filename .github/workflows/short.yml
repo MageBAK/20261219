@@ -38,23 +38,10 @@ jobs:
       - name: Prepare cache directories
         run: mkdir -p models ~/.cache/huggingface/hub
 
-      - name: Restore Gemma
-        id: gemma-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: models/gemma.gguf
-          key: gemma-4-e2b-iq1-s-gguf-v1
-          restore-keys: |
-            gemma-4-e2b-iq1-s-gguf-
-
-      - name: Restore SD-Turbo
-        id: sd-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
-          key: sd-turbo-stabilityai-diffusers-v2
-          restore-keys: |
-            sd-turbo-stabilityai-diffusers-
+      - name: Install system tools
+        run: |
+          python -m shorts.ops run "System package index" -- sudo apt-get update
+          python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng libespeak-ng1 fonts-dejavu-core cmake build-essential
 
       - name: Restore llama.cpp source
         id: llama-source-cache
@@ -102,14 +89,27 @@ jobs:
           path: llama-build
           key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v1
 
-      - name: Restore English fonts
-        id: font-cache
+      - name: Build llama-server
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        run: |
+          python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DCMAKE_BUILD_TYPE=Release
+          python -m shorts.ops run "Compile llama-server" -- cmake --build llama-build --target llama-server -j 2
+
+      - name: Save llama-server build cache
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: llama-build
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+
+      - name: Restore Gemma
+        id: gemma-cache
         uses: actions/cache/restore@v5
         with:
-          path: ~/.cache/shorts-english-fonts-v1
-          key: shorts-fonts-${{ runner.os }}-${{ hashFiles('shorts/fonts.py') }}
+          path: models/gemma.gguf
+          key: gemma-4-e2b-iq1-s-gguf-v1
           restore-keys: |
-            shorts-fonts-${{ runner.os }}-
+            gemma-4-e2b-iq1-s-gguf-
 
       - name: Download Gemma
         if: steps.gemma-cache.outputs.cache-hit != 'true'
@@ -129,15 +129,22 @@ jobs:
           path: models/gemma.gguf
           key: ${{ steps.gemma-cache.outputs.cache-primary-key }}
 
-      - name: Install system tools
-        run: |
-          python -m shorts.ops run "System package index" -- sudo apt-get update
-          python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng libespeak-ng1 fonts-dejavu-core cmake build-essential
+      - name: Generate narration and scene plan
+        run: python -u -m shorts.ops plan
 
       - name: Install Python dependencies
         run: |
           python -m shorts.ops run "CPU PyTorch" -- python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
           python -m shorts.ops run "Python image dependencies" -- python -m pip install --disable-pip-version-check '.[image]'
+
+      - name: Restore SD-Turbo
+        id: sd-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
+          key: sd-turbo-stabilityai-diffusers-v2
+          restore-keys: |
+            sd-turbo-stabilityai-diffusers-
 
       - name: Download SD-Turbo
         if: steps.sd-cache.outputs.cache-hit != 'true'
@@ -151,18 +158,19 @@ jobs:
           path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
           key: ${{ steps.sd-cache.outputs.cache-primary-key }}
 
-      - name: Build llama-server
-        if: steps.build-cache.outputs.cache-hit != 'true'
-        run: |
-          python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DCMAKE_BUILD_TYPE=Release
-          python -m shorts.ops run "Compile llama-server" -- cmake --build llama-build --target llama-server -j 2
+      - name: Generate thumbnail and scene images
+        env:
+          HF_HUB_OFFLINE: '1'
+        run: python -u -m shorts images
 
-      - name: Save llama-server build cache
-        if: steps.build-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+      - name: Restore English fonts
+        id: font-cache
+        uses: actions/cache/restore@v5
         with:
-          path: llama-build
-          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+          path: ~/.cache/shorts-english-fonts-v1
+          key: shorts-fonts-${{ runner.os }}-${{ hashFiles('shorts/fonts.py') }}
+          restore-keys: |
+            shorts-fonts-${{ runner.os }}-
 
       - name: Prepare English fonts
         if: steps.font-cache.outputs.cache-hit != 'true'
@@ -186,14 +194,6 @@ jobs:
         run: |
           echo "Cache hits | Gemma=${GEMMA_HIT:-false} SD=${SD_HIT:-false} llama-build=${BUILD_HIT:-false} fonts=${FONT_HIT:-false}"
           du -sh models/gemma.gguf ~/.cache/huggingface/hub/models--stabilityai--sd-turbo llama-build ~/.cache/shorts-english-fonts-v1
-
-      - name: Generate narration and scene plan
-        run: python -u -m shorts.ops plan
-
-      - name: Generate thumbnail and scene images
-        env:
-          HF_HUB_OFFLINE: '1'
-        run: python -u -m shorts images
 
       - name: Render speech, captions and video
         run: python -u -m shorts video
