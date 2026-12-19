@@ -33,7 +33,7 @@ def generate_images(plan, directory, category=None):
     directory.mkdir(parents=True, exist_ok=True)
     try:
         import torch
-        from diffusers import AutoPipelineForText2Image
+        from diffusers import StableDiffusionPipeline
 
         from PIL import Image
 
@@ -45,7 +45,7 @@ def generate_images(plan, directory, category=None):
         image_height = int(os.environ.get("SD_HEIGHT", "1024"))
         steps = int(os.environ.get("SD_STEPS", "2"))
         log(f"MODEL | SD-Turbo | device={device} | native={image_width}x{image_height} | output={WIDTH}x{HEIGHT} | steps={steps}")
-        pipeline = AutoPipelineForText2Image.from_pretrained(model, torch_dtype=dtype, **config).to(device)
+        pipeline = StableDiffusionPipeline.from_pretrained(model, torch_dtype=dtype, **config).to(device)
         pipeline.set_progress_bar_config(disable=True)
         pipeline.enable_attention_slicing()
         pipeline.enable_vae_tiling()
