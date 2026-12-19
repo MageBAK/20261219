@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .fonts import FONT_DIR, font_path
 from .styles import (WIDTH, HEIGHT, FPS, HOOK_Y, CAPTION_Y, THUMB_Y, CAPTION_BOUNDS,
-                     SPEAKER_Y, BASE_FONT_SIZE, CAPTION_STYLE, speaker_color, style)
+                     SPEAKER_Y, BASE_FONT_SIZE, CAPTION_STYLE, HOOK_DESIGN, speaker_color, style)
 from .timing import synthesize, word_times, merge_functions, normalized
 
 
@@ -61,6 +61,42 @@ def banner(text, path, category, thumbnail=False):
         draw.rounded_rectangle((162, y-35, 918, y+35),
                                radius=12, fill=(15, 20, 30, 210))
         draw.text((WIDTH/2, y), text, font=font, anchor="mm", fill="#FFE36B")
+    canvas.save(path)
+
+
+def hook_banner(text, path, category):
+    spec = style(category)
+    canvas = Image.new("RGBA", (WIDTH, HEIGHT))
+    draw = ImageDraw.Draw(canvas)
+    y = HOOK_Y
+    if spec["hook"] == "first_2s":
+        text = text.upper()
+        font, _ = fit_font(text, category, 48, 730, 48)
+        width = draw.textlength(text, font=font)
+        left, right = round(WIDTH/2-width/2-22), round(WIDTH/2+width/2+22)
+        # Brush edges remain inside the hook safe area.
+        draw.polygon([(left+8,y-32),(right-5,y-32),(right,y-24),(right-8,y-12),
+                      (right-2,y-3),(right-12,y+10),(right-5,y+20),(right-15,y+32),
+                      (left-8,y+32),(left+1,y+22),(left-5,y+12),(left+5,y-2),
+                      (left-2,y-14)], fill="#FFD60A")
+        x = WIDTH/2-width/2
+        words = text.split()
+        for i, word in enumerate(words):
+            draw.text((x,y), word, font=font, anchor="lm",
+                      fill="#FF3B30" if i == len(words)-1 else "#101010")
+            x += draw.textlength(word+" ", font=font)
+    elif spec["hook"] == "persistent":
+        label = spec["tag"]
+        text = text.upper()
+        font, _ = fit_font(label + " | " + text, category, 42, 750, 46)
+        lw = draw.textlength(label, font=font) + 30
+        tw = draw.textlength(text, font=font) + 30
+        left = (WIDTH-lw-tw)/2
+        right = left+lw+tw
+        draw.rounded_rectangle((left,y-30,right,y+30), radius=9, fill="#FFFFFF")
+        draw.rounded_rectangle((left,y-30,left+lw,y+30), radius=9, fill="#FF3B30")
+        draw.text((left+lw/2,y), label, font=font, anchor="mm", fill="#FFFFFF")
+        draw.text((left+lw+tw/2,y), text, font=font, anchor="mm", fill="#101010")
     canvas.save(path)
 
 
@@ -182,7 +218,7 @@ def render(narration, plan, images, output, category=24):
         hook_text = ((spec["tag"] + " | ") if spec["hook"] in ("persistent", "fixed") else "") + plan["top_hook"]
         if spec["mode"] == "speaker_word_rapid":
             hook_text = hook_text.upper()
-        banner(hook_text, hook, category)
+        hook_banner(plan["top_hook"], hook, category)
         plate = tmp / "backplate.png"
         label = backplate(plate, plan, category)
         thumb_overlay = tmp / "thumb_overlay.png"
@@ -209,12 +245,17 @@ def render(narration, plan, images, output, category=24):
             # Each scene starts at exactly 100% or 108%, then moves toward the other bound.
             z = "min(1.08,1+0.08*on/119)" if i % 2 == 0 else "max(1,1.08-0.08*on/119)"
             hook_enable = "1" if spec["hook"] == "persistent" else ("lt(t,2)" if spec["hook"] == "first_2s" and i == 0 else "0")
+            hook_filter = "null"
+            if spec["hook"] == "first_2s" and i == 0:
+                hook_filter = (f"format=rgba,fade=t=out:st={HOOK_DESIGN['fade_out_start']}:"
+                               f"d={HOOK_DESIGN['fade_out_duration']}:alpha=1")
             filters = (f"[0:v]scale=1440:2560,zoompan=z='{z}':x='iw/2-iw/zoom/2':"
                        f"y='ih/2-ih/zoom/2':d=120:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1[base];"
                        "[base][1:v]overlay=eof_action=repeat[plate];"
-                       f"[plate][2:v]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
+                       f"[2:v]{hook_filter}[hook_layer];"
+                       f"[plate][hook_layer]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
             run("ffmpeg", "-y", "-loglevel", "error", "-i", images / f"{i+1:02d}.png",
-                "-i", plate, "-i", hook, "-filter_complex_threads", "1", "-filter_complex", filters,
+                "-i", plate, "-loop", "1", "-framerate", str(FPS), "-i", hook, "-filter_complex_threads", "1", "-filter_complex", filters,
                 "-map", "[out]", "-frames:v", "120", "-an", "-c:v", "libx264",
                 "-preset", "ultrafast", "-crf", "23", "-threads", "2", clip)
             clips.append(clip)
@@ -224,10 +265,13 @@ def render(narration, plan, images, output, category=24):
         stream = captions(narration, subs, category, plan, words, duration)
         rapid = spec["mode"] == "speaker_word_rapid"
         manifest = {"category_id": category, "language": "en", "subtitle_mode": spec["mode"],
-                    "font": spec["font"], "thumbnail_text": plan["thumbnail"]["subtitle"],
+                    "subtitle_preset": "word_highlight", "font": spec["font"], "thumbnail_text": plan["thumbnail"]["subtitle"],
                     "top_hook": hook_text, "hook_timing": {"start": 0.0,
                     "end": 30.0 if spec["hook"] == "persistent" else 2.0 if spec["hook"] == "first_2s" else 0.0,
-                    "persist": spec["hook"] == "persistent"},
+                    "persist": spec["hook"] == "persistent",
+                    "design": "label_bar" if spec["hook"] == "persistent" else
+                              "yellow_brush" if spec["hook"] == "first_2s" else "none",
+                    "fade_out_duration": HOOK_DESIGN["fade_out_duration"] if spec["hook"] == "first_2s" else 0.0},
                     "speaker": {"label": label, **CAPTION_STYLE["speaker"]},
                     "bottom_scrim": CAPTION_STYLE["bottom_scrim"],
                     "word_stream": {**CAPTION_STYLE["word_stream"], "case": "upper" if rapid else "sentence",
