@@ -1,131 +1,61 @@
-name: Generate English Short
+name: Cache Models Only
 on:
   workflow_dispatch:
+
 permissions:
   contents: read
-jobs:
-  generate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-image.txt
 
-      # Restore model caches as early as possible to avoid downloading them again.
-      - name: Prepare model cache directories
-        run: |
-          mkdir -p models
-          mkdir -p ~/.cache/huggingface/hub
-      - name: Cache Gemma GGUF
+jobs:
+  cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Prepare cache directories
+        run: mkdir -p models ~/.cache/huggingface/hub
+
+      - name: Restore Gemma cache
         id: gemma-cache
         uses: actions/cache@v5
         with:
           path: models/gemma.gguf
           key: gemma-4-e2b-iq1-s-gguf-v1
-      - name: Cache Stable Diffusion Turbo weights
+
+      - name: Restore SD-Turbo cache
         id: sd-cache
         uses: actions/cache@v5
         with:
           path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
           key: sd-turbo-stabilityai-v1
 
-      - name: Download GGUF on cache miss
+      - name: Download Gemma on cache miss
         if: steps.gemma-cache.outputs.cache-hit != 'true'
         run: |
-          curl --fail --location --retry 3 'https://huggingface.co/Xylolabs/gemma-4-E2B-GGUF/resolve/main/gemma-4-E2B-IQ1_S.gguf' -o models/gemma.gguf
+          curl --fail --location --retry 3 \
+            'https://huggingface.co/Xylolabs/gemma-4-E2B-GGUF/resolve/main/gemma-4-E2B-IQ1_S.gguf' \
+            -o models/gemma.gguf.tmp
+          test "$(head -c 4 models/gemma.gguf.tmp)" = GGUF
+          mv models/gemma.gguf.tmp models/gemma.gguf
 
-      - name: Install system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg espeak-ng libespeak-ng1 fonts-dejavu-core cmake build-essential
-      - name: Install Python dependencies
-        run: |
-          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install -r requirements-image.txt
+      - name: Set up Python for SD-Turbo download
+        if: steps.sd-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
 
-      - name: Download Stable Diffusion Turbo weights on cache miss
+      - name: Download SD-Turbo on cache miss
         if: steps.sd-cache.outputs.cache-hit != 'true'
         env:
           HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
-          HF_HOME: ~/.cache/huggingface
         run: |
+          python -m pip install --quiet huggingface_hub
           python -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='stabilityai/sd-turbo')"
 
-      - name: Checkout llama.cpp
-        id: llama
-        uses: actions/checkout@v7
-        with:
-          repository: ggml-org/llama.cpp
-          path: llama.cpp
-          ref: ${{ vars.LLAMA_REF || 'master' }}
-      - name: Cache llama server build
-        id: llama-cache
-        uses: actions/cache@v5
-        with:
-          path: llama-build
-          key: llama-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.llama.outputs.commit }}
-          restore-keys: |
-            llama-v1-${{ runner.os }}-${{ runner.arch }}-
-      - name: Compile server
-        if: steps.llama-cache.outputs.cache-hit != 'true'
-        run: |
-          set -o pipefail
-          build_log="${RUNNER_TEMP}/llama-build.log"
-          if ! (cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF &&
-                cmake --build llama-build --target llama-server -j 2) > "$build_log" 2>&1; then
-            echo "::error::llama.cpp build failed; last 100 lines follow"
-            tail -n 100 "$build_log"
-            exit 1
-          fi
-          echo "llama.cpp build complete"
-          warnings=$(grep -ic 'warning:' "$build_log" || true)
-          echo "Compiler warning lines: $warnings"
-          if [ "$warnings" -gt 0 ]; then
-            echo "::group::Compiler warnings (first 20)"
-            grep -i 'warning:' "$build_log" | head -n 20 || true
-            echo "::endgroup::"
-          fi
-
-      - name: Install category fonts
-        run: python -m shorts.fonts
-      - name: Test
-        run: python -m unittest discover -s tests -v
-      - name: Generate
+      - name: Cache summary
         env:
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-          HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
-          HF_HOME: ~/.cache/huggingface
-          OMP_NUM_THREADS: '2'
+          GEMMA_HIT: ${{ steps.gemma-cache.outputs.cache-hit }}
+          SD_HIT: ${{ steps.sd-cache.outputs.cache-hit }}
         run: |
-          ./llama-build/bin/llama-server -m models/gemma.gguf --host 127.0.0.1 --port 8080 -c 4096 -np 1 -t 2 > /tmp/llama.log 2>&1 &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
-          ready=0
-          for i in $(seq 1 300); do
-            if curl -fsS http://127.0.0.1:8080/health >/dev/null; then ready=1; break; fi
-            if ! kill -0 "$server" 2>/dev/null; then break; fi
-            sleep 2
-          done
-          if [ "$ready" != 1 ]; then tail -n 80 /tmp/llama.log; exit 1; fi
-          python -u -m shorts plan
-          kill "$server"
-          wait "$server" || true
-          trap - EXIT
-      - name: Render images and video
-        env:
-          HF_HUB_OFFLINE: '1'
-          HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
-          HF_HOME: ~/.cache/huggingface
-          OMP_NUM_THREADS: '2'
-        run: python -u -m shorts render
-      - uses: actions/upload-artifact@v6
-        with:
-          name: english-short
-          path: output/
-          if-no-files-found: error
+          echo "Gemma cache hit: ${GEMMA_HIT:-false}"
+          echo "SD-Turbo cache hit: ${SD_HIT:-false}"
+          echo "Model files ready. GitHub Actions saves new caches after the job."
+          du -sh models/gemma.gguf ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
