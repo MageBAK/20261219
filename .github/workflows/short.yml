@@ -19,6 +19,8 @@ jobs:
         with:
           path: models/gemma.gguf
           key: gemma-4-e2b-iq1-s-gguf-v1
+          restore-keys: |
+            gemma-4-e2b-iq1-s-gguf-
 
       - name: Restore SD-Turbo cache
         id: sd-cache
@@ -26,6 +28,8 @@ jobs:
         with:
           path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
           key: sd-turbo-stabilityai-v1
+          restore-keys: |
+            sd-turbo-stabilityai-
 
       - name: Download Gemma on cache miss
         if: steps.gemma-cache.outputs.cache-hit != 'true'
