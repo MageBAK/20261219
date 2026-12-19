@@ -12,7 +12,7 @@ from urllib.request import urlopen
 from .progress import log, stage
 
 
-def tail(path, count=30):
+def tail(path, count=12):
     return "\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[-count:])
 
 
@@ -24,25 +24,21 @@ def run_quiet(label, command):
             process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
             try:
                 while process.poll() is None:
-                    time.sleep(5)
-                    elapsed = int(time.monotonic() - started)
-                    if elapsed // 60 > getattr(run_quiet, "_last_minute", 0):
-                        run_quiet._last_minute = elapsed // 60
-                        log(f"RUNNING | {label} | {elapsed}s")
+                    try:
+                        process.wait(timeout=60)
+                    except subprocess.TimeoutExpired:
+                        log(f"RUNNING | {label} | {time.monotonic()-started:.0f}s")
             finally:
                 if process.poll() is None:
                     process.terminate()
                     process.wait()
-                run_quiet._last_minute = 0
         if process.returncode:
             print(tail(path), flush=True)
             raise RuntimeError(f"{label} exited with code {process.returncode}")
         with path.open(encoding="utf-8", errors="replace") as output:
-            warnings = [line.strip()[:300] for line in output if "warning:" in line.lower()]
+            warnings = sum("warning:" in line.lower() for line in output)
         if warnings:
-            log(f"SYSTEM | {label} | {len(warnings)} warning lines")
-            for line in dict.fromkeys(warnings[:3]):
-                print(line, flush=True)
+            log(f"SYSTEM | {label} | {warnings} non-fatal warning lines suppressed")
 
 
 def stop(process):
