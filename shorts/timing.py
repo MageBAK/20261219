@@ -2,6 +2,8 @@
 import bisect
 import ctypes as C
 import ctypes.util
+import json
+from pathlib import Path
 import re
 import wave
 
@@ -177,3 +179,35 @@ def synthesize(text, output, category=None):
         audio.writeframes(pcm)
     duration = len(pcm) / (2 * rate)
     return word_times(text, events, duration), duration
+
+
+def prepare_speech(narration, output, category=None):
+    """Persist speech and word timestamps before image/video rendering."""
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    wav = output / "speech.wav"
+    timing = output / "speech_timing.json"
+    if wav.exists() and timing.exists():
+        try:
+            data = json.loads(timing.read_text(encoding="utf-8"))
+            if data["narration"] == narration and str(data["category"]) == str(category):
+                return wav, data["words"], float(data["duration"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    log("AUDIO | synthesizing brisk English speech")
+    try:
+        words, duration = synthesize(narration, wav, category)
+    except Exception as exc:
+        log(f"WARNING | eSpeak unavailable | {type(exc).__name__}; using silent timing")
+        duration = 60.0
+        with wave.open(str(wav), "wb") as audio:
+            audio.setnchannels(1)
+            audio.setsampwidth(2)
+            audio.setframerate(22050)
+            audio.writeframes(b"\x00\x00" * (22050 * int(duration)))
+        words = word_times(narration, [], duration)
+    timing.write_text(json.dumps({"narration": narration, "category": category,
+                                  "duration": duration, "words": words},
+                                 ensure_ascii=False, indent=2), encoding="utf-8")
+    log(f"AUDIO | ready | {duration:.2f}s | {len(words)} words")
+    return wav, words, duration
