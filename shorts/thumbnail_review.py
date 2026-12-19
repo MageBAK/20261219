@@ -159,7 +159,7 @@ def valid_visual_layers(value):
             return False
         words = re.findall(r"[A-Za-z]+", part.lower())
         content = [w for w in words if len(w) >= 3 and w not in VISUAL_STOP]
-        if len(content) < 2 or re.search(r"\\d", part):
+        if len(content) < 2 or re.search(r"\d", part):
             return False
     return True
 
@@ -175,7 +175,7 @@ def source_visual_anchors(brief, title):
             previous = tokens[start-1].lower()
             if previous in VISUAL_STOP or previous in VISUAL_HEADS:
                 break
-            if previous.endswith(("ing", "ed")) and previous not in {"sunken", "rusted", "cracked", "glowing"}:
+            if previous.endswith(("ing", "ed")) and previous not in {"sunken", "rusted", "cracked", "glowing", "diving", "gaming", "flying"}:
                 break
             start -= 1
         phrase = " ".join(tokens[start:i+1])
@@ -248,7 +248,8 @@ def plan_scene_images(source, title):
                          if start < segment["word_end"] and end > segment["word_start"])
                 or segment["text"] for segment in segments]
     focuses = [visual_focus(context, brief, i) for i, context in enumerate(contexts)]
-    subjects = source_scene_subjects(contexts, brief, title)\n    selection = ["source"] * 6
+    subjects = source_scene_subjects(contexts, brief, title)
+    selection = ["source"] * 6
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
             fields = {key: {"type": "string"} for key in LAYER_KEYS}
