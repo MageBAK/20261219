@@ -52,6 +52,8 @@ jobs:
         with:
           path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
           key: sd-turbo-${{ runner.os }}-${{ vars.SD_CACHE_VERSION || 'v1' }}
+      - name: Install category fonts
+        run: python -m shorts.fonts
       - name: Test
         run: python -m unittest discover -s tests -v
       - name: Generate
