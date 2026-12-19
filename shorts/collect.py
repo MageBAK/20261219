@@ -1,14 +1,16 @@
-"""Select the highest-ranked eligible US chart item."""
+"""Rank US chart candidates using view velocity, engagement, freshness and chart position."""
 import json
 import os
 import re
-import time
+from bisect import bisect_left, bisect_right
 from datetime import datetime, timedelta, timezone
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
 from .progress import log
+
+
+WEIGHTS = {"velocity": 0.60, "engagement": 0.20, "freshness": 0.15, "rank": 0.05}
 
 
 def duration_seconds(value):
@@ -28,23 +30,74 @@ def english(snippet):
                                               "to", "in", "and", "for", "with", "how", "why"})
 
 
-def select(items, now, start_rank=1):
-    cutoff = now - timedelta(hours=24)
-    for rank, item in enumerate(items, start_rank):
+def count(value):
+    try:
+        return max(0, int(value)) if value is not None else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def percentiles(values):
+    """Average ranks for ties; missing values and a single observation are neutral."""
+    ordered = sorted(v for v in values if v is not None)
+    if len(ordered) < 2:
+        return [0.5] * len(values)
+    return [
+        0.5 if v is None else
+        ((bisect_left(ordered, v) + bisect_right(ordered, v) - 1) / 2) / (len(ordered) - 1)
+        for v in values
+    ]
+
+
+def select(items, now, start_rank=1, eligible_only=True):
+    candidates = []
+    for position, item in enumerate(items):
+        rank = start_rank + position
         try:
             snippet = item["snippet"]
             published = datetime.fromisoformat(snippet["publishedAt"].replace("Z", "+00:00"))
+            age = (now - published).total_seconds() / 3600
             duration = duration_seconds(item["contentDetails"]["duration"])
-            if (cutoff <= published <= now and 0 < duration <= 60
-                    and snippet.get("liveBroadcastContent", "none") == "none" and english(snippet)):
-                return {"video_id": item["id"], "chart_rank": rank, "title": snippet["title"],
-                        "description": snippet.get("description", "")[:1000],
-                        "published_at": snippet["publishedAt"], "category_id": snippet.get("categoryId"),
-                        "duration_seconds": duration,
-                        "source_url": "https://www.youtube.com/watch?v=" + item["id"]}
-        except (KeyError, TypeError, ValueError):
+            eligible = (0 <= age <= 24 and 0 < duration <= 60
+                        and snippet.get("liveBroadcastContent", "none") == "none" and english(snippet))
+            if age < 0 or (eligible_only and not eligible):
+                continue
+            stats = item.get("statistics") or {}
+            views = count(stats.get("viewCount"))
+            likes = count(stats.get("likeCount"))
+            comments = count(stats.get("commentCount"))
+            velocity = views / max(age, 1.0) if views is not None else None
+            engagement = ((likes or 0) + 3 * (comments or 0) + 3) / (views + 100) \
+                if views is not None and (likes is not None or comments is not None) else None
+            candidates.append({
+                "video_id": item["id"], "chart_rank": rank, "title": snippet["title"],
+                "description": (snippet.get("description") or "")[:1000],
+                "published_at": snippet["publishedAt"], "category_id": snippet.get("categoryId"),
+                "duration_seconds": duration,
+                "source_url": "https://www.youtube.com/watch?v=" + item["id"],
+                "statistics": {"views": views, "likes": likes, "comments": comments},
+                "_velocity": velocity, "_engagement": engagement,
+                "_freshness": max(0.0, 1 - age / 24),
+                "_rank": max(0.0, 1 - position / max(len(items) - 1, 1)),
+            })
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
             log(f"SKIP | chart rank {rank} | incomplete metadata")
-    return None
+    if not candidates:
+        return None
+    velocity_scores = percentiles([c["_velocity"] for c in candidates])
+    engagement_scores = percentiles([c["_engagement"] for c in candidates])
+    for c, v, e in zip(candidates, velocity_scores, engagement_scores):
+        components = {"velocity": v, "engagement": e,
+                      "freshness": c["_freshness"], "rank": c["_rank"]}
+        c["weighted_score"] = round(100 * sum(WEIGHTS[k] * value for k, value in components.items()), 4)
+        c["score_components"] = {k: round(value, 6) for k, value in components.items()}
+    candidates.sort(key=lambda c: (-c["weighted_score"], -(c["statistics"]["views"] or 0), c["chart_rank"]))
+    for c in candidates[:5]:
+        log(f"RANK | chart {c['chart_rank']} | score {c['weighted_score']:.2f} | {c['title']}")
+    winner = candidates[0]
+    for key in ("_velocity", "_engagement", "_freshness", "_rank"):
+        winner.pop(key, None)
+    return winner
 
 
 def input_source():
@@ -58,7 +111,7 @@ def collect():
     if not key:
         log("WARNING | YouTube key missing; using input topic")
         return input_source()
-    params = {"part": "snippet,contentDetails", "chart": "mostPopular",
+    params = {"part": "snippet,contentDetails,statistics", "chart": "mostPopular",
               "regionCode": "US", "maxResults": 50, "key": key}
     try:
         with urlopen("https://www.googleapis.com/youtube/v3/videos?" + urlencode(params),
@@ -68,14 +121,11 @@ def collect():
         result = select(items, datetime.now(timezone.utc))
         if result:
             return result
-        log("WARNING | no chart entry met the target filters")
-        for rank, item in enumerate(items, 1):
-            snippet = item.get("snippet") or {}
-            if snippet.get("title"):
-                return {"video_id": item.get("id", ""), "chart_rank": rank,
-                        "title": snippet["title"], "description": snippet.get("description", "")[:1000],
-                        "category_id": snippet.get("categoryId"), "published_at": snippet.get("publishedAt"),
-                        "selection_reason": "chart fallback; target filters not met"}
+        log("WARNING | no chart entry met target filters; scoring available entries")
+        result = select(items, datetime.now(timezone.utc), eligible_only=False)
+        if result:
+            result["selection_reason"] = "weighted chart fallback; target filters not met"
+            return result
     except (OSError, ValueError, TypeError, KeyError) as exc:
         log(f"WARNING | YouTube request failed | {type(exc).__name__}; using input topic")
     log("WARNING | using input topic")
