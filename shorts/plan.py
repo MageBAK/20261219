@@ -28,6 +28,8 @@ without headings, markdown, lists or repeated fragments."""
 PLAN = """Create a visual plan from the supplied title and six ordered scene_lines.
 Scene 1 illustrates scene_lines[0], scene 2 illustrates scene_lines[1], and so on.
 Describe the specific visible subject and action in each matching line.
+Each scene_line may be a sentence fragment. Use the title for context and describe a distinct
+visual moment in 8–18 words. Repeat the main subject when useful. Never put written text in the scene.
 Return one compact valid JSON object, with no markdown or commentary.
 Keys: top_hook (3–5 English words), visual_bible (one short sentence),
 scenes (six objects each with a short concrete photographic prompt),
@@ -100,7 +102,10 @@ def usable_narration(raw):
     kept, seen = [], set()
     for sentence in sentences:
         if not re.search(r"[.!?]$", sentence):
-            break
+            if len(sentence.split()) >= 5:
+                sentence += "."
+            else:
+                continue
         words = re.findall(r"[a-z]+", sentence.lower())
         if len(words) < 3:
             continue
@@ -144,10 +149,15 @@ def fallback_plan(metadata, narration):
     segments = scene_segments(narration)
     keywords = re.findall(r"[A-Za-z][A-Za-z0-9]*", title)
     hook = " ".join(keywords[:4]).upper() or "A CLOSER LOOK"
+    subject = re.split(r"\s+[-–—]\s+", title)[0].strip() or title
+    stop = set("here closer look get ready let you your the a an and or to of in on at for with is are be into take coming".split())
+    def visual_focus(line):
+        words = re.findall(r"[A-Za-z0-9]+", line)
+        return " ".join(w for w in words if w.lower() not in stop)[:90].strip()
     return {
         "title": title, "top_hook": hook,
         "visual_bible": f"Consistent setting based on {title}, natural lighting",
-        "scenes": [{"prompt": f"{segment['text'] or title}, {view}, subject: {title}",
+        "scenes": [{"prompt": f"{subject}, {view}, visual focus on {visual_focus(segment['text']) or subject}, no signage",
                     "narration": segment["text"], "word_start": segment["word_start"],
                     "word_end": segment["word_end"]}
                    for view, segment in zip(views, segments)],
@@ -192,7 +202,6 @@ def normalize_plan(obj, metadata, narration):
             value = scene.get("prompt")
             line = plan["scenes"][i]["narration"]
             if (isinstance(value, str) and len(value.split()) >= 6
-                    and (related(value, metadata.get("title", "")) or related(value, line))
                     and value.strip().casefold() not in seen_prompts):
                 seen_prompts.add(value.strip().casefold())
                 plan["scenes"][i]["prompt"] = value.strip()
@@ -234,9 +243,15 @@ def make_plan(metadata):
             narration = usable_narration(raw)
         except Exception as exc:
             log(f"WARNING | narration request failed | {type(exc).__name__}")
-    if not narration or not 110 <= len(narration.split()) <= 190 or not related(narration, source_title):
+    fallback = fallback_narration(metadata)
+    if not narration or not related(narration, source_title):
         log("WARNING | using source-based narration")
-        narration = fallback_narration(metadata)
+        narration = fallback
+    elif len(narration.split()) < 110:
+        log(f"WARN | short model narration ({len(narration.split())} words); comparing source detail")
+        if len(fallback.split()) > len(narration.split()):
+            narration = fallback
+    log(f"NARRATION | selected {len(narration.split())} words")
     if not 155 <= len(narration.split()) <= 170:
         log("WARNING | narration outside target word count; continuing")
     obj = {}
