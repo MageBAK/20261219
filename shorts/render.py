@@ -15,7 +15,7 @@ from .music import create_bed
 from .musicgen import generate_music
 from .effects import create_effects
 from .styles import (WIDTH, HEIGHT, FPS, HOOK_Y, CAPTION_Y, CAPTION_BOUNDS,
-                     SPEAKER_Y, BASE_FONT_SIZE, CAPTION_STYLE, HOOK_DESIGN, speaker_color, style)
+                     SPEAKER_Y, BASE_FONT_SIZE, CAPTION_STYLE, HOOK_DESIGN, speaker_color, style, word_font_size)
 from .timing import prepare_speech, word_times, merge_functions, normalized, scene_segments, scene_frame_counts
 
 
@@ -150,7 +150,7 @@ def captions(narration, path, category=24, plan=None, words=None, duration=60):
         words = word_times(narration, [], duration)
     stream = make_stream(words, duration, category, plan)
     font = category_font(category, BASE_FONT_SIZE).getname()[0]
-    word_style = CAPTION_STYLE["word_stream"]
+    caption_size = word_font_size(narration, category_font(category, 100), uppercase=rapid)
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -166,8 +166,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     events = []
     for token in stream:
         text = token["text"].replace("\\", "").replace("{", "").replace("}", "")
-        _, size = fit_font(text, category, round(BASE_FONT_SIZE*word_style["font_scale"]),
-                           850, 105)
+        _, size = fit_font(text, category, caption_size, 900, 300)
         parts = text.split()
         if rapid and spec["color"]:
             parts = [r"{\c" + ass_color(spec["color"]) + "}" + w + r"{\c&HFFFFFF&}"
