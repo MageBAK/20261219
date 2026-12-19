@@ -1,0 +1,101 @@
+"""Manage external tools and the temporary language-model server."""
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.error import URLError
+from urllib.request import urlopen
+
+from .progress import log, stage
+
+
+def tail(path, count=30):
+    return "\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[-count:])
+
+
+def run_quiet(label, command):
+    with stage(label), tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "system.log"
+        started = time.monotonic()
+        with path.open("w", encoding="utf-8") as output:
+            process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
+            try:
+                while process.poll() is None:
+                    time.sleep(5)
+                    elapsed = int(time.monotonic() - started)
+                    if elapsed // 60 > getattr(run_quiet, "_last_minute", 0):
+                        run_quiet._last_minute = elapsed // 60
+                        log(f"RUNNING | {label} | {elapsed}s")
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait()
+                run_quiet._last_minute = 0
+        if process.returncode:
+            print(tail(path), flush=True)
+            raise RuntimeError(f"{label} exited with code {process.returncode}")
+        with path.open(encoding="utf-8", errors="replace") as output:
+            warnings = [line.strip()[:300] for line in output if "warning:" in line.lower()]
+        if warnings:
+            log(f"SYSTEM | {label} | {len(warnings)} warning lines")
+            for line in dict.fromkeys(warnings[:3]):
+                print(line, flush=True)
+
+
+def stop(process):
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def plan_with_server():
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "llama.log"
+        with path.open("w", encoding="utf-8") as output:
+            command = ["./llama-build/bin/llama-server", "-m", "models/gemma.gguf",
+                       "--host", "127.0.0.1", "--port", "8080", "-c", "4096",
+                       "-np", "1", "-t", "2"]
+            log("ENGINE | loading Gemma | 1 slot / 2 threads / 4096 context")
+            server = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
+            try:
+                deadline = time.monotonic() + 600
+                while time.monotonic() < deadline and server.poll() is None:
+                    try:
+                        with urlopen("http://127.0.0.1:8080/health", timeout=2) as response:
+                            if response.status == 200:
+                                break
+                    except (URLError, TimeoutError, OSError):
+                        pass
+                    time.sleep(2)
+                else:
+                    print(tail(path), flush=True)
+                    raise RuntimeError("Gemma server did not become ready")
+                log("ENGINE | Gemma ready")
+                subprocess.run([sys.executable, "-u", "-m", "shorts", "plan"], check=True)
+            finally:
+                stop(server)
+                log("ENGINE | Gemma stopped")
+
+
+def main():
+    def terminate(signum, frame):
+        raise SystemExit(128 + signum)
+    signal.signal(signal.SIGTERM, terminate)
+    if sys.argv[1:] == ["plan"]:
+        plan_with_server()
+    elif len(sys.argv) >= 5 and sys.argv[1] == "run" and sys.argv[3] == "--":
+        run_quiet(sys.argv[2], sys.argv[4:])
+    else:
+        raise SystemExit("Usage: python -m shorts.ops plan | run LABEL -- COMMAND ...")
+
+
+if __name__ == "__main__":
+    main()
