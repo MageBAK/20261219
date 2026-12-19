@@ -14,7 +14,7 @@ def create_effects(path, frame_counts, fps, duration, rate=22050):
     for index, frames in enumerate(frame_counts):
         start = round(cursor / fps * rate)
         cursor += frames
-        length = min(round(rate * (0.16 if index == 0 else 0.28)), count - start)
+        length = min(round(rate * (0.26 if index == 0 else 0.42)), count - start)
         low = 0.0
         for n in range(max(0, length)):
             t = n / rate
@@ -23,7 +23,7 @@ def create_effects(path, frame_counts, fps, duration, rate=22050):
             noise = randomizer.uniform(-1, 1)
             low += 0.14 * (noise - low)
             sweep = math.sin(2 * math.pi * (380 * t + 650 * t * t))
-            samples[start + n] += 0.22 * envelope * (0.65 * low + 0.25 * sweep)
+            samples[start + n] += 0.38 * envelope * (0.65 * low + 0.35 * sweep)
     pcm = array("h", (int(max(-1, min(1, value)) * 32767) for value in samples))
     if sys.byteorder != "little":
         pcm.byteswap()
