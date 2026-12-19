@@ -66,7 +66,7 @@ def plan_with_server():
             log("ENGINE | loading Gemma | 1 slot / 2 threads / 4096 context")
             server = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
             try:
-                deadline = time.monotonic() + 600
+                deadline = time.monotonic() + 900
                 while time.monotonic() < deadline and server.poll() is None:
                     try:
                         with urlopen("http://127.0.0.1:8080/health", timeout=2) as response:
@@ -79,7 +79,10 @@ def plan_with_server():
                     print(tail(path), flush=True)
                     raise RuntimeError("Gemma server did not become ready")
                 log("ENGINE | Gemma ready")
-                subprocess.run([sys.executable, "-u", "-m", "shorts", "plan"], check=True)
+                command = [sys.executable, "-u", "-m", "shorts", "plan"]
+                if Path("output/source.json").exists():
+                    command.extend(["--source", "output/source.json"])
+                subprocess.run(command, check=True)
             finally:
                 stop(server)
                 log("ENGINE | Gemma stopped")
