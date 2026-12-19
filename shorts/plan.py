@@ -152,11 +152,14 @@ def normalize_plan(obj, metadata, narration):
         scenes = []
     if len(scenes) != 6:
         log(f"WARNING | received {len(scenes)} scenes; filling the six-scene layout")
+    seen_prompts = set()
     for i, scene in enumerate(scenes[:6]):
         if isinstance(scene, dict):
             value = scene.get("prompt")
             if (isinstance(value, str) and len(value.split()) >= 6
-                    and related(value, metadata.get("title", ""))):
+                    and related(value, metadata.get("title", ""))
+                    and value.strip().casefold() not in seen_prompts):
+                seen_prompts.add(value.strip().casefold())
                 plan["scenes"][i]["prompt"] = value.strip()
             else:
                 log(f"WARNING | scene {i+1} | using subject-based prompt")
