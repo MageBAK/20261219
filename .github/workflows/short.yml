@@ -43,17 +43,9 @@ jobs:
           cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF
           cmake --build llama-build --target llama-server -j 2
       - name: Download GGUF
-        env:
-          MODEL_URL: ${{ secrets.GEMMA_GGUF_URL }}
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          test -n "$MODEL_URL" || { echo 'Set GEMMA_GGUF_URL'; exit 1; }
           mkdir -p models
-          if [ -n "$HF_TOKEN" ]; then
-            curl --fail --location --retry 3 -H "Authorization: Bearer $HF_TOKEN" "$MODEL_URL" -o models/gemma.gguf
-          else
-            curl --fail --location --retry 3 "$MODEL_URL" -o models/gemma.gguf
-          fi
+          curl --fail --location --retry 3 'https://huggingface.co/Xylolabs/gemma-4-E2B-GGUF/resolve/main/gemma-4-E2B-IQ1_S.gguf' -o models/gemma.gguf
       - name: Cache public SD-Turbo weights
         if: vars.CACHE_PUBLIC_SD_MODEL == 'true'
         uses: actions/cache@v4
@@ -68,7 +60,7 @@ jobs:
           HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
           OMP_NUM_THREADS: '2'
         run: |
-          ./llama-build/bin/llama-server -m models/gemma.gguf --host 127.0.0.1 --port 8080 -c 8192 -t 2 > /tmp/llama.log 2>&1 &
+          ./llama-build/bin/llama-server -m models/gemma.gguf --host 127.0.0.1 --port 8080 -c 4096 -t 2 > /tmp/llama.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           ready=0
