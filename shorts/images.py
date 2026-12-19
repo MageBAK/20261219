@@ -34,9 +34,12 @@ def generate_images(plan, directory, category=None):
     prompts.extend(template["background"].format(scene_subject=scene["prompt"]) +
                    ", " + bible + ", full bleed vertical photographic still"
                    for scene in plan["scenes"])
+    guidance = float(os.environ.get("SD_GUIDANCE_SCALE", "0"))
     for index, prompt in enumerate(prompts):
         generator = torch.Generator(device=device).manual_seed(42)
-        # SD-Turbo guidance_scale=0 disables classifier-free guidance and negative prompts.
+        prompt += ", clean image surface, no watermark, no logo, no UI, no extra subtitles"
+        # Negative conditioning is available only when classifier-free guidance is active.
+        options = {"negative_prompt": NEGATIVE} if guidance > 1 else {}
         image = pipeline(prompt=prompt, width=1080, height=1920, num_inference_steps=1,
-                         guidance_scale=0.0, generator=generator).images[0]
+                         guidance_scale=guidance, generator=generator, **options).images[0]
         image.save(directory / f"{index:02d}.png")
