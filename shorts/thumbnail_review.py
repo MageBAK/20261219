@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
-from .progress import log
+from .progress import log, audit
 
 OUT = Path("output")
 SIZE = (1080, 1920)
@@ -415,14 +415,29 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
                 model, requires_safety_checker=False, **options).to(device)
         PIPELINES[key].set_progress_bar_config(disable=True)
     pipeline = PIPELINES[key]
-    prompt = fit_clip_prompt(pipeline.tokenizer, prompt)
+    requested_prompt = prompt
+    prompt = fit_clip_prompt(pipeline.tokenizer, requested_prompt)
+    token_count = len(pipeline.tokenizer(prompt, add_special_tokens=True,
+                                        truncation=False, verbose=False)["input_ids"])
+    reference, has_text = None, False
     if original is not None:
         reference, has_text = prepare_reference(original, thumbnail=not scene)
-        result = pipeline(prompt=prompt, image=reference, strength=0.95 if has_text else 0.88,
-                          num_inference_steps=5,
-                          guidance_scale=0.0, generator=generator).images[0]
+    strength = (0.95 if has_text else 0.88) if reference is not None else None
+    steps = 5 if reference is not None else 1
+    stage = f"scene_{scene}" if scene else "thumbnail"
+    audit("sd_request", stage=stage, model=model, requested_prompt=requested_prompt,
+          effective_prompt=prompt, token_count=token_count,
+          token_limit=min(77, pipeline.tokenizer.model_max_length),
+          truncated=prompt != requested_prompt, reference_used=reference is not None,
+          reference_has_text=has_text, strength=strength, steps=steps,
+          guidance_scale=0.0, seed=42 + int(scene))
+    log(f"IMAGE INPUT | {stage} | {token_count} tokens")
+    if reference is not None:
+        result = pipeline(prompt=prompt, image=reference, strength=strength,
+                          num_inference_steps=steps, guidance_scale=0.0,
+                          generator=generator).images[0]
     else:
-        result = pipeline(prompt=prompt, width=576, height=1024, num_inference_steps=1,
+        result = pipeline(prompt=prompt, width=576, height=1024, num_inference_steps=steps,
                           guidance_scale=0.0, generator=generator).images[0]
     return ImageOps.fit(trim_letterbox(result), SIZE, method=Image.Resampling.LANCZOS)
 
@@ -507,7 +522,6 @@ def scene_sequence(original, captures, source, plan):
                     reference, actual_index = by_index[alternative], alternative
                     log(f"REFERENCE | scene {number} | capture {index} has text; using {alternative}")
                     break
-        log(f"SCENE PROMPT | {number}/6 | {scene['prompt'][:240]}")
         try:
             frame = generate_background(scene["prompt"], reference, scene=number)
             label = f"{number} / AI / REF {actual_index if actual_index is not None else 'ORIGINAL'}"
