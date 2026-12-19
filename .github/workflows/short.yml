@@ -43,7 +43,7 @@ jobs:
       - name: Install system packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core cmake build-essential
+          sudo apt-get install -y ffmpeg espeak-ng libespeak-ng1 fonts-dejavu-core cmake build-essential
       - name: Install Python dependencies
         run: |
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
