@@ -1,11 +1,16 @@
-"""Generate one thumbnail and six scene stills using Stable Diffusion Turbo."""
+"""Generate native-resolution thumbnail and scene backgrounds."""
 import os
 from pathlib import Path
 
-from .plan import image_prompt
-from .styles import style
+from .styles import NEGATIVE, style
 
-NEGATIVE = "nudity, sexual content, graphic injury, dangerous acts, illustration, cartoon, text, lettering"
+
+def thumbnail_prompt(subject, template, bible):
+    # Leave a blank prop for exact lettering in the compositor.
+    prompt = template["thumbnail"].replace('"{thumbnail_text}"', "blank unlettered surface")
+    return (prompt.format(scene_subject=subject) + ", " + bible +
+            ", blank sign centered at x 50%, y 48%, wide front-facing surface for later lettering, "
+            "no visible text, no watermark")
 
 
 def generate_images(plan, directory, category=None):
@@ -23,12 +28,15 @@ def generate_images(plan, directory, category=None):
     pipeline.enable_attention_slicing()
     pipeline.enable_vae_tiling()
     pipeline.enable_vae_slicing()
-    prompts = [plan["thumbnail"]["prompt"]] + [scene["prompt"] for scene in plan["scenes"]]
-    for index, scene in enumerate(prompts):
+    template = style(category)
+    bible = plan["visual_bible"]
+    prompts = [thumbnail_prompt(plan["thumbnail"]["prompt"], template, bible)]
+    prompts.extend(template["background"].format(scene_subject=scene["prompt"]) +
+                   ", " + bible + ", full bleed vertical photographic still"
+                   for scene in plan["scenes"])
+    for index, prompt in enumerate(prompts):
         generator = torch.Generator(device=device).manual_seed(42)
-        # SD-Turbo uses guidance_scale=0 to disable classifier-free guidance.
-        # Negative prompts therefore cannot be applied by this pipeline.
-        prompt = image_prompt(scene + ", " + style(category), plan["visual_bible"])
+        # SD-Turbo guidance_scale=0 disables classifier-free guidance and negative prompts.
         image = pipeline(prompt=prompt, width=1080, height=1920, num_inference_steps=1,
                          guidance_scale=0.0, generator=generator).images[0]
         image.save(directory / f"{index:02d}.png")
