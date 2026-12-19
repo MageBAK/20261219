@@ -26,9 +26,9 @@ The workflow downloads Gemma 4 E2B IQ1_S from Xylolabs (approximately 2.35 GB), 
 
 The 15 templates live in `shorts/styles.py`. They set background prompts, fonts, subtitle word counts, emphasis colors, animation and hook timing. Unknown categories use category 24. The model supplies candidate noun highlights from the narration. A block without a matching noun remains unhighlighted.
 
-The canvas is 1080×1920 at 24 FPS. Hook and caption centers are at 16% and 65% of height. Thumbnail lettering is composited at 48% over a requested blank prop. Generated prop placement can vary, so inspect thumbnails before publishing. SD-Turbo with guidance 0 cannot apply negative prompts. The common negative terms are recorded in the template module for use with compatible models.
+The canvas is 1080×1920 at 24 FPS. Hook and caption centers are at 16% and 65% of height. Thumbnail lettering is composited onto a controlled, category-colored plaque at 48% height. The generated background may also contain a sign. Caption text is sized within the project safe bounds, with a reserved margin for outlines. SD-Turbo with guidance 0 cannot apply negative conditioning. The prompt includes avoidance instructions. For a compatible model with classifier-free guidance, set SD_GUIDANCE_SCALE above 1 to enable the shared negative prompt.
 
-Run `python -m shorts.fonts` before local rendering to download the category fonts. Actions installs them automatically. The layout ratios are project settings and may need adjustment for device UI overlays.
+Run `python -m shorts.fonts` before local rendering to download and prepare the category fonts with distinct family names for accurate weight selection. Actions installs them automatically. The layout ratios are project settings and may need adjustment for device UI overlays.
 
 See `examples/sports.json` for a fictional category 17 example.
 
