@@ -424,12 +424,22 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     dtype = torch.float16 if device == "cuda" else torch.float32
     model = os.environ.get("SD_MODEL", SD_MODEL)
     if thumbnail_label:
-        subject = " ".join(str(title).split()[:18]).strip(" ,.")
+        subject = " ".join(str(title).split()[:14]).strip(" ,.")
         style = RENDER_STYLE.get(str(category), "cinematic photography")
         palette = anchor or ATMOSPHERE.get(str(category), "natural colors")
-        prompt = (f'{subject}, physical engraved sign reading "{thumbnail_label}", '
-                  f'{style}, layered composition, {palette}, volumetric light, '
-                  "intricate materials, realistic reflections, sharp focus, no overlay")
+        cues = (
+            (r"\\b(underwater|ocean|diving|submerged)\\b",
+             "refracted light, drifting bubbles, wet reflective surfaces"),
+            (r"\\b(car|vehicle|metal|engine|technology|circuit)\\b",
+             "specular reflections, textured metal, directional highlights"),
+            (r"\\b(animal|pet|cat|dog|wildlife)\\b",
+             "fine fur texture, soft rim light, natural movement"),
+        )
+        detail = next((value for pattern, value in cues if re.search(pattern, subject, re.I)),
+                      "tactile surfaces, subtle environmental motion, directional light")
+        prompt = (f'{subject}, engraved physical sign reading "{thumbnail_label}", '
+                  f'{detail}, foreground framing, layered background, {style}, {palette}, '
+                  "sharp focus, no floating captions")
     else:
         prompt = str(title)
     options = {"torch_dtype": dtype, "use_safetensors": True}
