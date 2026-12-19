@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "english-shorts"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "Pillow>=10,<14",
+  "fonttools>=4.50,<5",
+]
+
+[project.optional-dependencies]
+image = [
+  "torch>=2.2,<3",
+  "diffusers>=0.30,<1",
+  "transformers>=4.44,<5",
+  "accelerate>=0.33,<2",
+  "safetensors>=0.4",
+  "huggingface_hub>=0.23,<1",
+]
+cache = ["huggingface_hub>=0.23,<1"]
+
+[tool.setuptools]
+packages = ["shorts"]
