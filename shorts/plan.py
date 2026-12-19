@@ -36,9 +36,10 @@ invented factual claims and repeated descriptions. The renderer adds framing and
 def generate(system, data, max_tokens, structured=False, partial=False, response_schema=None):
     base = os.environ.get("LLM_URL", "http://127.0.0.1:8080").rstrip("/")
     payload = {
+        "model": "qwen3-4b-instruct-2507",
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
-        "chat_template_kwargs": {"enable_thinking": False}, "temperature": 0.7,
+        "temperature": 0.7,
         "top_p": 0.95, "top_k": 40, "min_p": 0.08, "presence_penalty": 0.0,
         "repeat_penalty": 1.03, "max_tokens": max_tokens, "stream": False}
     if not structured and response_schema is None:
