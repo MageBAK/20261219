@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .fonts import FONT_DIR, font_path
 from .styles import (WIDTH, HEIGHT, FPS, HOOK_Y, CAPTION_Y, THUMB_Y, CAPTION_BOUNDS,
-                     SPEAKER_Y, speaker_color, style)
+                     SPEAKER_Y, BASE_FONT_SIZE, CAPTION_STYLE, speaker_color, style)
 from .timing import synthesize, word_times, merge_functions, normalized
 
 
@@ -84,17 +84,30 @@ def speaker_label(plan, category):
 def backplate(path, plan, category):
     spec = style(category)
     label = speaker_label(plan, category)
+    settings = CAPTION_STYLE["speaker"]
+    scrim = CAPTION_STYLE["bottom_scrim"]
     canvas = Image.new("RGBA", (WIDTH, HEIGHT))
     draw = ImageDraw.Draw(canvas)
-    # The gradient is independent of the time-limited top hook.
-    for y in range(round(HEIGHT*.53), round(HEIGHT*.72)):
-        ratio = y / HEIGHT
-        opacity = max(0, min(1, (ratio-.53)/.035, (.72-ratio)/.04))
-        draw.line((0, y, WIDTH, y), fill=(5, 8, 14, round(165*opacity)))
-    font, _ = fit_font(label, category, 36, 650, 38)
-    draw.text((497, SPEAKER_Y), label, font=font, anchor="mm",
-              fill=speaker_color(label, spec), stroke_width=2, stroke_fill="#101010")
-    canvas.save(path)
+    start, end = scrim["y_start"], scrim["y_end"]
+    for y in range(round(HEIGHT*start), HEIGHT):
+        opacity = min(1, max(0, (y/HEIGHT-start)/(end-start))) * scrim["opacity_end"]
+        draw.line((0, y, WIDTH, y), fill=(0, 0, 0, round(255*opacity)))
+    badge = Image.new("RGBA", (WIDTH, HEIGHT))
+    bd = ImageDraw.Draw(badge)
+    font, size = fit_font(label, category, round(BASE_FONT_SIZE*settings["font_scale"]), 600, 32)
+    spacing = size * settings["letter_spacing_em"]
+    widths = [font.getlength(c) for c in label]
+    width = sum(widths) + max(0, len(label)-1)*spacing
+    x = 497-width/2
+    bd.rounded_rectangle((x-14, SPEAKER_Y-size*.75-5, x+width+14, SPEAKER_Y+size*.75+5),
+                         radius=12, fill=settings["badge_bg"])
+    lettering = Image.new("RGBA", (WIDTH, HEIGHT))
+    ld = ImageDraw.Draw(lettering)
+    for char, advance in zip(label, widths):
+        ld.text((x, SPEAKER_Y), char, font=font, anchor="lm", fill=settings["color"])
+        x += advance + spacing
+    canvas = Image.alpha_composite(canvas, badge)
+    Image.alpha_composite(canvas, lettering).save(path)
     return label
 
 
@@ -123,7 +136,8 @@ def captions(narration, path, category=24, plan=None, words=None, duration=30):
     if words is None:
         words = word_times(narration, [], 30)
     stream = make_stream(words, duration, category, plan)
-    font = category_font(category, 48).getname()[0]
+    font = category_font(category, BASE_FONT_SIZE).getname()[0]
+    word_style = CAPTION_STYLE["word_stream"]
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -131,7 +145,7 @@ PlayResY: 1920
 WrapStyle: 2
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font},48,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,0,0,0,0,100,100,0,0,1,3,1,5,108,194,0,1
+Style: Default,{font},48,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,0,0,0,0,100,100,0,0,1,0,0,5,108,194,0,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
@@ -139,14 +153,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     events = []
     for token in stream:
         text = token["text"].replace("\\", "").replace("{", "").replace("}", "")
-        _, size = fit_font(text, category, 48, 600 if rapid else 690, 42)
+        _, size = fit_font(text, category, round(BASE_FONT_SIZE*word_style["font_scale"]),
+                           740, 55)
         parts = text.split()
         if rapid and spec["color"]:
             parts = [r"{\c" + ass_color(spec["color"]) + "}" + w + r"{\c&HFFFFFF&}"
                      if normalized(w) in nouns else w for w in parts]
         transition = (r"\fscx112\fscy112\t(0,90,\fscx100\fscy100)" if rapid else r"\fad(140,140)")
         tags = r"{\q2\fs" + str(size) + r"\pos(497," + str(CAPTION_Y) + ")" + transition + "}"
-        events.append(f"Dialogue: 0,{ass_time(token['start'])},{ass_time(token['end'])},Default,,0,0,0,,{tags}{' '.join(parts)}\n")
+        # Separate shadow layer keeps the lettering sharp. ASS blur 8 approximates
+        # a 16px CSS blur radius at the 1080x1920 script resolution.
+        shadow_tags = (r"{\q2\fs" + str(size) + r"\pos(497," + str(CAPTION_Y+4) +
+                       r")\bord0\shad0\blur8\1c&H000000&\1a&H59&" + transition + "}")
+        timing = f"{ass_time(token['start'])},{ass_time(token['end'])}"
+        events.append(f"Dialogue: 0,{timing},Default,,0,0,0,,{shadow_tags}{text}\n")
+        events.append(f"Dialogue: 1,{timing},Default,,0,0,0,,{tags}{' '.join(parts)}\n")
     path.write_text(header + "".join(events), encoding="utf-8")
     return stream
 
@@ -207,9 +228,11 @@ def render(narration, plan, images, output, category=24):
                     "top_hook": hook_text, "hook_timing": {"start": 0.0,
                     "end": 30.0 if spec["hook"] == "persistent" else 2.0 if spec["hook"] == "first_2s" else 0.0,
                     "persist": spec["hook"] == "persistent"},
-                    "speaker": {"label": label, "color": speaker_color(label, spec), "y_ratio": 0.60},
-                    "word_stream": {"y_ratio": 0.645, "case": "upper" if rapid else "sentence",
+                    "speaker": {"label": label, **CAPTION_STYLE["speaker"]},
+                    "bottom_scrim": CAPTION_STYLE["bottom_scrim"],
+                    "word_stream": {**CAPTION_STYLE["word_stream"], "case": "upper" if rapid else "sentence",
                     "merge_short_function_words": rapid, "transition": "pop" if rapid else "fade",
+                    "highlight_color": spec["color"] if rapid else None,
                     "pop_scale": 1.12 if rapid else 1.0, "pop_duration_sec": 0.09 if rapid else 0.0,
                     "tokens": stream}}
         (output / "word_stream.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
