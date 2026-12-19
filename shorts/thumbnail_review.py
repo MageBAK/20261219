@@ -46,9 +46,77 @@ def title_stage():
     plan_thumbnail(source, title)
 
 
+FEEDBACK_PATH = Path("thumbnail-feedback/feedback.json")
+LAST_THUMBNAIL_PROMPT = ""
+
+
+def read_thumbnail_feedback(video_id):
+    if not video_id or not FEEDBACK_PATH.exists():
+        return {}
+    try:
+        data = json.loads(FEEDBACK_PATH.read_text(encoding="utf-8"))
+        return data if data.get("video_id") == video_id else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def refine_thumbnail_prompt(prompt, feedback):
+    """Retain the subject and replace redundant optional cues with weak ones."""
+    if not feedback:
+        return prompt
+    present = {str(x).casefold() for x in feedback.get("present", [])}
+    weak = [str(x) for x in feedback.get("weak", []) if str(x).casefold() not in present]
+    parts = [x.strip() for x in str(prompt).split(",") if x.strip()]
+    kept = parts[:1] + [x for x in parts[1:] if x.casefold() not in present]
+    result = ", ".join(dict.fromkeys(kept[:1] + weak[:3] + kept[1:]))
+    audit("thumbnail_prompt_refinement", previous=prompt, present=sorted(present),
+          weak=weak, refined=result)
+    return result
+
+
+def evaluate_thumbnail_feedback(image, video_id, effective_prompt):
+    """Estimate relative cue visibility with CLIP for the next matching video run."""
+    if not video_id or not effective_prompt:
+        return
+    try:
+        import gc
+        import torch
+        from transformers import CLIPModel, CLIPTokenizerFast, CLIPImageProcessor
+
+        phrases = [p.strip(" .") for p in effective_prompt.split(",")
+                   if len(p.strip().split()) >= 2 and p.strip().lower() != "no text"]
+        phrases = list(dict.fromkeys(phrases))[:12]
+        if len(phrases) < 3:
+            return
+        PIPELINES.clear()
+        gc.collect()
+        model_id = "openai/clip-vit-base-patch32"
+        model = CLIPModel.from_pretrained(model_id, local_files_only=True).eval()
+        tokenizer = CLIPTokenizerFast.from_pretrained(model_id, local_files_only=True)
+        processor = CLIPImageProcessor.from_pretrained(model_id, local_files_only=True)
+        inputs = tokenizer([f"a detailed image of {p}" for p in phrases],
+                           padding=True, truncation=True, return_tensors="pt")
+        pixels = processor(images=image, return_tensors="pt")["pixel_values"]
+        with torch.inference_mode():
+            scores = model(pixel_values=pixels, **inputs).logits_per_image[0].tolist()
+        ranked = sorted(zip(phrases, scores), key=lambda item: item[1], reverse=True)
+        count = max(1, len(ranked) // 3)
+        data = {"video_id": video_id, "method": "relative CLIP similarity",
+                "present": [p for p, _ in ranked[:count]],
+                "weak": [p for p, _ in ranked[-count:]],
+                "scores": {p: round(score, 3) for p, score in ranked}}
+        FEEDBACK_PATH.parent.mkdir(parents=True, exist_ok=True)
+        FEEDBACK_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        audit("thumbnail_visual_feedback", **data)
+        log("THUMBNAIL | visual feedback saved for next matching run")
+    except Exception as exc:
+        log(f"WARN | visual feedback | {type(exc).__name__}; thumbnail retained")
+
+
 def plan_thumbnail(source, title):
     from .plan import generate, read_object
     brief = visual_brief(source)
+    feedback = read_thumbnail_feedback(source.get("video_id"))
     prompt = brief[:500]
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
@@ -59,16 +127,21 @@ def plan_thumbnail(source, title):
                 "Describe a concrete central subject, distinctive materials, foreground and background, "
                 "directional lighting and a contrasting palette. Place a small blank inset nameplate "
                 "on a central structure in the lower middle. Use source-consistent details. "
-                "Avoid text, logos, overlays and generic filler.")
+                "Avoid text, logos, overlays and generic filler. "
+                "If feedback exists, omit redundant optional cues marked present, prioritize weak cues, "
+                "and add specific source-consistent visual details. Always retain the main subject.")
             raw = generate(system, {"thumbnail_title": title, "description": brief,
-                                    "category_id": source.get("category_id")}, 300, response_schema=schema)
+                                    "category_id": source.get("category_id"),
+                                    "visual_feedback": feedback}, 300, response_schema=schema)
             candidate = read_object(raw).get("prompt", "")
             if isinstance(candidate, str) and 8 <= len(candidate.split()) <= 65:
                 prompt = candidate.strip()
         except Exception as exc:
             log(f"WARN | thumbnail direction | {type(exc).__name__}; using source details")
+    prompt = refine_thumbnail_prompt(prompt, feedback)
     (OUT / "thumbnail_plan.json").write_text(json.dumps(
-        {"title": title, "source_brief": brief, "visual_prompt": prompt},
+        {"title": title, "source_brief": brief, "visual_prompt": prompt,
+         "visual_feedback": feedback},
         ensure_ascii=False, indent=2), encoding="utf-8")
     log("THUMBNAIL | art direction ready")
 
@@ -617,6 +690,9 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     pipeline = PIPELINES[key]
     requested_prompt = prompt
     prompt = fit_clip_prompt(pipeline.tokenizer, requested_prompt, preserve_layers=bool(scene) or bool(thumbnail_label))
+    if thumbnail_label:
+        global LAST_THUMBNAIL_PROMPT
+        LAST_THUMBNAIL_PROMPT = prompt
     token_count = len(pipeline.tokenizer(prompt, add_special_tokens=True,
                                         truncation=False, verbose=False)["input_ids"])
     reference, has_text = None, False
@@ -907,6 +983,7 @@ def render_stage():
     audit("thumbnail_generated", seed=seed, candidates=1)
     generated = engraved_nameplate(background, label)
     generated.save(OUT / "new_thumbnail.png")
+    evaluate_thumbnail_feedback(background, source.get("video_id"), LAST_THUMBNAIL_PROMPT)
     comparison(original, generated, titles, [])
     log(f"OUTPUT | new_thumbnail.png | seed={seed}")
 
