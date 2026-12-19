@@ -110,3 +110,21 @@ jobs:
           echo "English fonts cache hit: ${FONT_HIT:-false}"
           echo "Model files ready. GitHub Actions saves new caches after the job."
           du -sh models/gemma.gguf ~/.cache/huggingface/hub/models--stabilityai--sd-turbo llama.cpp ~/.cache/shorts-english-fonts-v1
+
+      - name: Package prepared assets
+        run: |
+          tar -cf model-cache.tar \
+            models/gemma.gguf \
+            -C "$HOME" .cache/huggingface/hub/models--stabilityai--sd-turbo \
+            .cache/shorts-english-fonts-v1 \
+            -C "$GITHUB_WORKSPACE" llama.cpp
+          ls -lh model-cache.tar
+
+      - name: Upload prepared assets
+        uses: actions/upload-artifact@v6
+        with:
+          name: model-cache-${{ github.run_id }}
+          path: model-cache.tar
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
