@@ -95,7 +95,7 @@ def evaluate_thumbnail_feedback(image, video_id, effective_prompt):
         tokenizer = CLIPTokenizerFast.from_pretrained(model_id, local_files_only=True)
         processor = CLIPImageProcessor.from_pretrained(model_id, local_files_only=True)
         inputs = tokenizer([f"a detailed image of {p}" for p in phrases],
-                           padding=True, truncation=True, return_tensors="pt")
+                           padding=True, truncation=True, return_token_type_ids=False, return_tensors="pt")
         pixels = processor(images=image, return_tensors="pt")["pixel_values"]
         with torch.inference_mode():
             scores = model(pixel_values=pixels, **inputs).logits_per_image[0].tolist()
@@ -110,42 +110,49 @@ def evaluate_thumbnail_feedback(image, video_id, effective_prompt):
         audit("thumbnail_visual_feedback", **data)
         log("THUMBNAIL | visual feedback saved for next matching run")
     except Exception as exc:
-        log(f"WARN | visual feedback | {type(exc).__name__}; thumbnail retained")
+        import traceback
+        audit("thumbnail_feedback_error", error=type(exc).__name__, traceback=traceback.format_exc())
+        log(f"WARN | visual feedback | {type(exc).__name__}; details in prompt audit")
+
+
+def thumbnail_subject_fallback(brief):
+    """Prefer a concrete source sentence over promotional title copy."""
+    sentences = [p.strip(" ,.!?") for p in re.split(r"[.!?]+\\s*", brief) if p.strip(" ,.!?")]
+    concrete = re.compile(r"\\b(bell|diver|ruins|arch|car|person|people|animal|cat|dog|device|"
+                          r"machine|phone|building|vehicle|food|player|athlete|instrument|forest|city)\\b", re.I)
+    chosen = next((p for p in sentences if concrete.search(p)), sentences[0] if sentences else brief)
+    chosen = re.sub(r"^(let|get ready to)\\s+", "", chosen, flags=re.I)
+    chosen = re.split(r"\\b(and take you|filled with untold|for more|subscribe)\\b", chosen, maxsplit=1, flags=re.I)[0]
+    return " ".join(chosen.split()[:22]).strip(" ,.")
 
 
 def plan_thumbnail(source, title):
-    from .plan import generate, read_object
+    from .plan import generate
     brief = visual_brief(source)
     feedback = read_thumbnail_feedback(source.get("video_id"))
-    prompt = brief[:500]
+    prompt = thumbnail_subject_fallback(brief)
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
-            schema = {"type": "object", "properties": {"prompt": {"type": "string"}},
-                      "required": ["prompt"], "additionalProperties": False}
             system = os.environ.get("SHORTS_THUMBNAIL_PROMPT") or (
-                "Art-direct one vertical thumbnail. Return JSON with a prompt string. "
-                "Describe a concrete central subject, distinctive materials, foreground and background, "
-                "believable proportions, depth, surface materials, coherent perspective and contact shadows "
-                "for solid objects; preserve natural anatomy for living subjects. "
-                "Use directional lighting and a contrasting palette. Place a small blank inset nameplate "
-                "on a central structure in the lower middle. Use source-consistent details. "
-                "Avoid text, logos, overlays and generic filler. "
-                "If feedback exists, omit redundant optional cues marked present, prioritize weak cues, "
-                "and add specific source-consistent visual details. Always retain the main subject.")
+                "Describe one source-consistent vertical thumbnail as one short English visual phrase. "
+                "Use 12 to 22 words: concrete subject, visible action, setting, distinctive material. "
+                "For objects use believable proportions and depth. Avoid title copy, abstract claims, "
+                "text and labels. Return only the phrase on one line, without JSON. "
+                "If feedback exists, retain the subject, reduce redundant cues and add missing details.")
             raw = generate(system, {"thumbnail_title": title, "description": brief,
-                                    "category_id": source.get("category_id"),
                                     "visual_feedback": {k: feedback.get(k, []) for k in ("present", "weak")}},
-                                   300, response_schema=schema)
-            candidate = read_object(raw).get("prompt", "")
-            if isinstance(candidate, str) and 8 <= len(candidate.split()) <= 65:
-                prompt = candidate.strip()
+                           100, partial=True)
+            candidate = raw.strip().splitlines()[0].strip(' "`') if raw.strip() else ""
+            candidate = re.split(r"[.!?](?:\\s|$)", candidate, maxsplit=1)[0]
+            candidate = re.sub(r"^(prompt|description)\\s*:\\s*", "", candidate, flags=re.I)
+            if 6 <= len(candidate.split()) <= 32 and re.search(r"[A-Za-z]{3}", candidate):
+                prompt = candidate
         except Exception as exc:
             log(f"WARN | thumbnail direction | {type(exc).__name__}; using source details")
     prompt = refine_thumbnail_prompt(prompt, feedback)
     (OUT / "thumbnail_plan.json").write_text(json.dumps(
         {"title": title, "source_brief": brief, "visual_prompt": prompt,
-         "visual_feedback": feedback},
-        ensure_ascii=False, indent=2), encoding="utf-8")
+         "visual_feedback": feedback}, ensure_ascii=False, indent=2), encoding="utf-8")
     log("THUMBNAIL | art direction ready")
 
 
@@ -653,6 +660,28 @@ def fit_clip_prompt(tokenizer, prompt, preserve_layers=False):
     return ""
 
 
+def fit_thumbnail_prompt(tokenizer, prompt):
+    """Keep complete visual clauses within the actual CLIP token budget."""
+    limit = min(77, tokenizer.model_max_length)
+    def fits(text):
+        return len(tokenizer(text, add_special_tokens=True, truncation=False,
+                             verbose=False)["input_ids"]) <= limit
+    clauses = [p.strip(" ,.") for p in prompt.split(",") if p.strip(" ,.")
+               and p.strip().lower() != "no text"]
+    kept = []
+    for clause in clauses:
+        candidate = ", ".join(kept + [clause, "no text"])
+        if fits(candidate):
+            kept.append(clause)
+        elif not kept:
+            words = clause.split()
+            while words and not fits(" ".join(words) + ", no text"):
+                words.pop()
+            if words:
+                kept.append(" ".join(words))
+    return ", ".join(kept + ["no text"])
+
+
 def thumbnail_palette(image):
     """Extract broad color names without transferring source lettering or shapes."""
     if image is None:
@@ -661,7 +690,8 @@ def thumbnail_palette(image):
     from collections import Counter
     colors = Counter()
     sample = image.convert("RGB").resize((64, 64), Image.Resampling.BOX)
-    for r, g, b in sample.getdata():
+    raw = sample.tobytes()
+    for r, g, b in zip(raw[0::3], raw[1::3], raw[2::3]):
         h, sat, value = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
         if sat < 0.22 or value < 0.12:
             continue
@@ -713,7 +743,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         PIPELINES[key].set_progress_bar_config(disable=True)
     pipeline = PIPELINES[key]
     requested_prompt = prompt
-    prompt = fit_clip_prompt(pipeline.tokenizer, requested_prompt, preserve_layers=bool(scene) or bool(thumbnail_label))
+    prompt = (fit_thumbnail_prompt(pipeline.tokenizer, requested_prompt) if thumbnail_label else
+              fit_clip_prompt(pipeline.tokenizer, requested_prompt, preserve_layers=bool(scene)))
     if thumbnail_label:
         global LAST_THUMBNAIL_PROMPT
         LAST_THUMBNAIL_PROMPT = prompt
