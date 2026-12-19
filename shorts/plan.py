@@ -111,7 +111,7 @@ def clean_prose(text):
     """Reject symbol loops and strip lightweight formatting before speech."""
     text = re.sub(r"\*\*|__|`", "", str(text or ""))
     text = re.sub(r"\[[^\]]{0,12}\]", " ", text)
-    text = re.sub(r"[^A-Za-z0-9\s.,!?':;–—-]", " ", text)
+    text = re.sub(r"[^A-Za-z0-9\s$€£.,!?':;–—-]", " ", text)
     text = " ".join(text.split())
     words = re.findall(r"[A-Za-z]+", text.lower())
     if len(words) < 4 or len(set(words)) < 4:
