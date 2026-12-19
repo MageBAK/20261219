@@ -305,7 +305,7 @@ def prepare_reference(image, thumbnail=False):
     return reference, has_text
 
 
-def generate_background(title, original, scene=0):
+def generate_background(title, original, scene=0, thumbnail_label=None):
     import torch
     from diffusers import StableDiffusionPipeline, StableDiffusionImg2ImgPipeline
     from .assets import SD_MODEL
@@ -313,9 +313,18 @@ def generate_background(title, original, scene=0):
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
     model = os.environ.get("SD_MODEL", SD_MODEL)
-    prompt = (f"Vertical cinematic {'scene' if scene else 'editorial image'} of {title}, "
-              "strong central subject, layered foreground and background, directional light, "
-              "crisp textures, cinematic depth, clean unmarked surfaces, no text or lettering")
+    if thumbnail_label:
+        # Lettering belongs to a physical object in the scene, with no overlay.
+        prompt = (f'Vertical cinematic photograph of {title}. '
+                  f'A prominent contextual physical sign or engraved nameplate reads "{thumbnail_label}". '
+                  "The lettering is part of the object, with realistic material texture, "
+                  "matching perspective, shadows, reflections and scene lighting. "
+                  "Strong central subject, full-frame composition, rich foreground and background, "
+                  "crisp detail, cinematic depth. No floating captions, banners, borders or graphic overlays.")
+    else:
+        prompt = (f"Vertical cinematic {'scene' if scene else 'editorial image'} of {title}, "
+                  "strong central subject, layered foreground and background, directional light, "
+                  "crisp textures, cinematic depth, clean unmarked surfaces, no text or lettering")
     options = {"torch_dtype": dtype, "use_safetensors": True}
     generator = torch.Generator(device=device).manual_seed(42 + int(scene))
     key = (model, device, original is not None)
@@ -455,15 +464,18 @@ def render_stage():
                "capture_timestamps": "YouTube-managed; exact times unknown"}
     (OUT / "thumbnail_sources.json").write_text(json.dumps(details, indent=2), encoding="utf-8")
     try:
-        background = generate_background(plan.get("thumbnail_visual") or visual_brief(source), original)
-        log("THUMBNAIL | SD-Turbo background ready")
+        label = thumbnail_text(titles["new_title"]).upper()
+        background = generate_background(plan.get("thumbnail_visual") or visual_brief(source),
+                                         original, thumbnail_label=label)
+        log("THUMBNAIL | integrated scene lettering requested")
     except Exception as exc:
         log(f"WARN | thumbnail AI unavailable | {type(exc).__name__}")
         if original is None:
             raise
         background = ImageOps.fit(trim_letterbox(original), SIZE, method=Image.Resampling.LANCZOS)
         log("WARN | using cropped original as background")
-    generated = add_title(background, titles["new_title"])
+    # Keep the image intact. A separate title overlay breaks scene integration.
+    generated = background
     generated.save(OUT / "new_thumbnail.png")
     comparison(original, generated, titles, captures)
     log("OUTPUT | new_thumbnail.png | thumbnail_comparison.png")
