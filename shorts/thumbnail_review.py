@@ -81,7 +81,7 @@ def evaluate_thumbnail_feedback(image, video_id, effective_prompt):
     try:
         import gc
         import torch
-        from transformers import CLIPModel, CLIPTokenizerFast, CLIPImageProcessor
+        from transformers import CLIPModel, CLIPTokenizerFast
 
         phrases = [p.strip(" .") for p in effective_prompt.split(",")
                    if len(p.strip().split()) >= 2 and p.strip().lower() != "no text"]
@@ -91,12 +91,17 @@ def evaluate_thumbnail_feedback(image, video_id, effective_prompt):
         PIPELINES.clear()
         gc.collect()
         model_id = "openai/clip-vit-base-patch32"
-        model = CLIPModel.from_pretrained(model_id, local_files_only=True).eval()
+        model = CLIPModel.from_pretrained(model_id, local_files_only=True, use_safetensors=False).eval()
         tokenizer = CLIPTokenizerFast.from_pretrained(model_id, local_files_only=True)
-        processor = CLIPImageProcessor.from_pretrained(model_id, local_files_only=True)
         inputs = tokenizer([f"a detailed image of {p}" for p in phrases],
                            padding=True, truncation=True, return_token_type_ids=False, return_tensors="pt")
-        pixels = processor(images=image, return_tensors="pt")["pixel_values"]
+        import numpy as np
+        # CLIP's RGB normalization after a centered square crop.
+        crop = ImageOps.fit(image.convert("RGB"), (224, 224), Image.Resampling.BICUBIC)
+        pixels = torch.from_numpy(np.array(crop, dtype=np.float32)).permute(2, 0, 1).unsqueeze(0) / 255.0
+        mean = torch.tensor([0.48145466, 0.4578275, 0.40821073]).view(1, 3, 1, 1)
+        std = torch.tensor([0.26862954, 0.26130258, 0.27577711]).view(1, 3, 1, 1)
+        pixels = (pixels - mean) / std
         with torch.inference_mode():
             scores = model(pixel_values=pixels, **inputs).logits_per_image[0].tolist()
         ranked = sorted(zip(phrases, scores), key=lambda item: item[1], reverse=True)
