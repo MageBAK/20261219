@@ -1,11 +1,9 @@
 name: Generate English Short
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
-    inputs:
-      include_model_cache:
-        description: Upload the prepared model cache as an additional artifact
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -31,6 +29,11 @@ jobs:
           python-version: '3.11'
           cache: pip
           cache-dependency-path: pyproject.toml
+
+      - name: Select US YouTube source
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: python -u -m shorts collect
 
       - name: Prepare cache directories
         run: mkdir -p models ~/.cache/huggingface/hub
@@ -147,8 +150,6 @@ jobs:
           du -sh models/gemma.gguf ~/.cache/huggingface/hub/models--stabilityai--sd-turbo llama-build ~/.cache/shorts-english-fonts-v1
 
       - name: Generate narration and scene plan
-        env:
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: python -u -m shorts.ops plan
 
       - name: Generate thumbnail and scene images
@@ -168,7 +169,6 @@ jobs:
           retention-days: 7
 
       - name: Package model cache
-        if: inputs.include_model_cache
         run: |
           echo "Packaging model assets"
           tar -cf model-cache.tar models/gemma.gguf \
@@ -177,7 +177,6 @@ jobs:
           ls -lh model-cache.tar
 
       - name: Upload model cache
-        if: inputs.include_model_cache
         uses: actions/upload-artifact@v6
         with:
           name: model-cache-${{ github.run_id }}
@@ -185,3 +184,12 @@ jobs:
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
+
+      - name: Upload partial output on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: partial-output-${{ github.run_id }}
+          path: output/
+          if-no-files-found: ignore
+          retention-days: 7
