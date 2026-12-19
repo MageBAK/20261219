@@ -60,7 +60,7 @@ jobs:
           HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
           OMP_NUM_THREADS: '2'
         run: |
-          ./llama-build/bin/llama-server -m models/gemma.gguf --host 127.0.0.1 --port 8080 -c 4096 -t 2 > /tmp/llama.log 2>&1 &
+          ./llama-build/bin/llama-server -m models/gemma.gguf --host 127.0.0.1 --port 8080 -c 4096 -np 1 -t 2 > /tmp/llama.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           ready=0
@@ -70,7 +70,15 @@ jobs:
             sleep 2
           done
           if [ "$ready" != 1 ]; then tail -n 80 /tmp/llama.log; exit 1; fi
-          python -u -m shorts
+          python -u -m shorts plan
+          kill "$server"
+          wait "$server" || true
+          trap - EXIT
+      - name: Render images and video
+        env:
+          HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+          OMP_NUM_THREADS: '2'
+        run: python -u -m shorts render
       - uses: actions/upload-artifact@v4
         with:
           name: english-short
