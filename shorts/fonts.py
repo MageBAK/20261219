@@ -2,7 +2,7 @@
 from pathlib import Path
 from urllib.request import urlretrieve
 
-FONT_DIR = Path.home() / ".cache" / "shorts-fonts"
+FONT_DIR = Path.home() / ".cache" / "shorts-fonts-v2"
 RAW = "https://raw.githubusercontent.com/"
 P = "orioncactus/pretendard/main/packages/pretendard/dist/public/static/"
 W = "wanteddev/wanted-sans/main/packages/wanted-sans/fonts/ttf/"
@@ -24,22 +24,40 @@ def font_path(name):
     return matches[0]
 
 
+def family_alias(name):
+    return "Shorts" + "".join(c for c in name if c.isalnum())
+
+
 def main():
+    from fontTools.ttLib import TTFont
+    from fontTools.varLib.instancer import instantiateVariableFont
+
     FONT_DIR.mkdir(parents=True, exist_ok=True)
     for name, url in URLS.items():
         suffix = ".otf" if url.endswith(".otf") else ".ttf"
         path = FONT_DIR / (name.replace(" ", "_") + suffix)
-        if not path.exists():
-            temp = path.with_suffix(suffix + ".tmp")
+        if path.exists():
+            continue
+        temp = path.with_suffix(suffix + ".tmp")
+        try:
             urlretrieve(RAW + url, temp)
+            font = TTFont(temp)
             if name == "Noto Serif KR SemiBold":
-                from fontTools.ttLib import TTFont
-                from fontTools.varLib.instancer import instantiateVariableFont
-                font = instantiateVariableFont(TTFont(temp), {"wght": 600}, inplace=True)
-                font.save(path)
-                temp.unlink()
-            else:
-                temp.replace(path)
+                font = instantiateVariableFont(font, {"wght": 600}, inplace=True)
+            # Give every selected weight a distinct family for libass/fontconfig.
+            alias = family_alias(name)
+            names = font["name"]
+            replacements = {1: alias, 2: "Regular", 4: alias, 6: alias,
+                            16: alias, 17: "Regular", 21: alias, 22: "Regular"}
+            for record in names.names:
+                if record.nameID in replacements:
+                    record.string = replacements[record.nameID].encode(record.getEncoding())
+            for name_id, value in replacements.items():
+                names.setName(value, name_id, 3, 1, 0x409)
+            font.save(path)
+            font.close()
+        finally:
+            temp.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
