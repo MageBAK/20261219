@@ -19,7 +19,7 @@ def prepare(output):
 def finish(output):
     data = json.loads((output / "plan.json").read_text(encoding="utf-8"))
     generate_images(data["plan"], output / "images", data["source"].get("category_id"))
-    render(data["narration"], data["plan"], output / "images", output)
+    render(data["narration"], data["plan"], output / "images", output, data["source"].get("category_id", 24))
     print("Created output/short.mp4 and output/thumbnail.png")
 
 
