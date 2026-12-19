@@ -3,6 +3,7 @@ import json
 import os
 import re
 
+from .progress import log
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -86,6 +87,7 @@ def make_plan(metadata):
     narration = None
     narration_errors = []
     for attempt, token_limit in enumerate((384, 512, 640), start=1):
+        log(f"LLM | narration | attempt {attempt}/3 | max tokens {token_limit}")
         try:
             candidate = generate(
                 NARRATION,
@@ -103,6 +105,7 @@ def make_plan(metadata):
 
     plan_errors = []
     for attempt, token_limit in enumerate((1800, 2200, 2600), start=1):
+        log(f"LLM | visual plan | attempt {attempt}/3 | max tokens {token_limit}")
         try:
             raw = generate(
                 PLAN,
