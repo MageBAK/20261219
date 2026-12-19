@@ -113,6 +113,11 @@ def make_plan(metadata):
         raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw)
         try:
             plan = validate_plan(json.loads(raw))
+            def normalized(word):
+                return "".join(c for c in word.casefold() if c.isalnum())
+            spoken = {normalized(word) for word in narration.split()}
+            plan["highlight_words"] = [word for word in plan["highlight_words"]
+                                       if normalized(word) in spoken]
             return narration, plan
         except (ValueError, TypeError, AttributeError) as exc:
             plan_errors.append(f"attempt {attempt}: {exc}")
