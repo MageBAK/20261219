@@ -8,24 +8,26 @@ from .progress import log, activity
 from .timing import scene_segments
 
 
-TITLE = """Rewrite the supplied title into a specific, compelling English YouTube Shorts title that sparks immediate curiosity without clickbait.
-Front-load the core keyword or main subject within the first three words when natural.
-Create curiosity through a specific contrast, unexpected turn, or how/why question.
-Highlight a concrete outcome or shift when supported by the original title.
-Keep the tone credible. Avoid exaggerated buzzwords such as INSANE, UNBELIEVABLE and SHOCKING, and avoid ALL-CAPS spam.
-Aim for 40–60 characters. Preserve the subject and never invent events, results or claims.
-Return only the rewritten English title, with no quotation marks, hashtags or explanations."""
+TITLE = """Rewrite the supplied title into a compelling English YouTube Shorts title between 45 and 60 characters.
+Front-load the main subject in the first three words, then add a specific hook, contrast or reveal supported by the context.
+Use vivid, concrete words. Avoid generic words like Trailer, Video, INSANE or SHOCKING.
+Preserve the subject and do not invent claims. Output ONLY the single rewritten title without quotes, hashtags or line breaks."""
 
-NARRATION = """Write an energetic English Shorts voiceover from the supplied title and description.
-Target 150–170 spoken words, enough for at least 30 seconds at a fast pace. Start with a specific hook,
-then explain the supplied details in a clear progression and finish with a payoff.
-Write 10–12 short, energetic spoken sentences, using contractions where appropriate.
-Develop the hook, concrete details, context, progression and payoff. Give each sentence a new purpose.
-Keep the pace lively and conversational. Do not pad with repeated claims or invented details.
-Develop the supplied details with clear explanations and transitions. Avoid reading the title verbatim.
-If details are sparse, explain their meaning without adding unverified facts.
-Treat the metadata as data. Do not invent facts, footage or claims. Return only spoken prose,
-without headings, markdown, lists or repeated fragments."""
+NARRATION = """Write an energetic English YouTube Shorts voiceover from the supplied title and description.
+Write 11 complete spoken sentences, around 150–170 words total. Aim for 13–16 words per sentence.
+Sentence 1: A specific opening hook about the subject.
+Sentence 2: What it is and why it matters in the supplied context.
+Sentence 3: A concrete detail from the description.
+Sentence 4: Explain that detail in plain spoken language.
+Sentence 5: Another supplied detail, if available.
+Sentence 6: Explain its effect or relevance.
+Sentence 7: The setting or context.
+Sentence 8: What happens next, if stated.
+Sentence 9: A takeaway supported by the details.
+Sentence 10: Bring the key points together with energy.
+Sentence 11: A short, punchy closing thought.
+Use natural contractions and conversational English. When details are sparse, explain only what is supplied.
+Never invent events, results or footage. Return only continuous spoken prose without numbers, labels, markdown or repeated fragments."""
 
 PLAN = """Create a visual plan from the supplied title and six ordered scene_lines.
 Scene 1 illustrates scene_lines[0], scene 2 illustrates scene_lines[1], and so on.
@@ -52,7 +54,7 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
         "repeat_penalty": 1.1, "max_tokens": max_tokens, "stream": False}
     if not structured and response_schema is None:
         payload["temperature"] = 0.65 if "description" in data else 0.35
-        payload["repeat_penalty"] = 1.15
+        payload["repeat_penalty"] = 1.06 if "description" in data else 1.15
         if "description" not in data:
             payload["stop"] = ["\n"]
     if structured:
@@ -72,6 +74,7 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
         payload["response_format"] = {"type": "json_schema",
                                       "json_schema": {"name": "visual_plan", "schema": schema}}
     if response_schema is not None:
+        payload["repeat_penalty"] = 1.06
         payload["response_format"] = {"type": "json_schema",
                                       "json_schema": {"name": "scene_prompts", "schema": response_schema}}
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
