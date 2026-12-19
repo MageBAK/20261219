@@ -2,25 +2,23 @@
 
 Generate one original 30-second vertical video from the US YouTube popular chart.
 
-## Pipeline
+## Local generation pipeline
 
 1. Read the first 50 US popular chart entries and select the highest-ranked English video published within 24 hours, with duration at most 60 seconds. YouTube Data API does not expose a definitive Shorts flag. This is a short-duration proxy and may include regular videos. Language uses declared audio or metadata language, then an ASCII title with common English words.
 2. Gemma via llama.cpp generates a 60–75 word narration, an original title, a thumbnail plan and six scenes. Invalid model output is retried up to three times.
 3. Stable Diffusion Turbo generates a thumbnail and six scene images. Images are generated directly at 1080×1920, matching the video frame size. Category templates control the thumbnail prop and caption background. Video remains 1080×1920 at 24 FPS.
 4. eSpeak NG produces English speech. FFmpeg fits it to 30 seconds and renders alternating centered 100–108% zooms, a title hook and timed captions.
-5. The workflow saves the MP4, thumbnail, plan and images as an Actions artifact. Nothing is posted to YouTube.
+5. Local generation writes the MP4, thumbnail, plan and images to output/. Nothing is posted to YouTube.
 
 ## GitHub Actions
 
-Set repository Actions secrets:
+The **Cache Models Only** workflow restores or downloads dependencies into GitHub Actions caches. It does not generate videos. Run it manually under Actions. Local generation requires a `YOUTUBE_API_KEY` environment variable.
 
-- `YOUTUBE_API_KEY` — YouTube Data API v3 key.
-
-Optionally set Actions variable `LLAMA_REF` to a compatible llama.cpp commit or tag. The default is upstream master. Run **Generate English Short** under Actions. CPU inference may take considerable time and consume substantial runner resources. If no eligible chart entry exists, the job fails without generating a substitute.
+Optionally set the Actions variable `LLAMA_REF` to a llama.cpp commit or tag. The default is upstream master. Prefer a commit for reproducible caching.
 
 ## Minimum-resource settings
 
-The workflow downloads Gemma 4 E2B IQ1_S from Xylolabs (approximately 2.35 GB), uses a 4096-token context, and runs SD-Turbo with one inference step and guidance scale 0 at 1080×1920. Native high-resolution generation can exceed the memory or time limits of hosted runners and may introduce visual artifacts. Extreme quantization may reduce narration and JSON reliability. Actions uses one llama slot and stops Gemma after planning, before loading SD-Turbo, to reduce peak memory. A compatible llama.cpp revision is required. The workflow does not use the former GEMMA_GGUF_URL secret.
+The local pipeline uses Gemma 4 E2B IQ1_S from Xylolabs (approximately 2.35 GB), uses a 4096-token context, and runs SD-Turbo with one inference step and guidance scale 0 at 1080×1920. Native high-resolution generation can exceed the memory or time limits of hosted runners and may introduce visual artifacts. Extreme quantization may reduce narration and JSON reliability. Stop the llama server after planning and before loading SD-Turbo to reduce peak memory. A compatible llama.cpp revision is required. The workflow does not use the former GEMMA_GGUF_URL secret.
 
 ## English category layouts
 
@@ -28,17 +26,17 @@ The 15 templates in `shorts/styles.py` use Word Highlight (`speaker_word_rapid`)
 
 Rapid captions use uppercase word groups, merging short function words with the following word. Pop starts at 112% and settles over 90 ms. All categories now use Word Highlight. Categories without a previous accent use yellow. Action hooks use a yellow brush banner with a red final word, fading over 1.8–2.0 seconds. Persistent hooks use a red label and white title bar. Categories configured with no hook remain hook-free. A gradient covers the speaker and caption area. Speaker and caption centers are at 59.5% and 64.8% of frame height. Speaker badges use 80% white text on a translucent black background with 0.08em tracking. Word text scales to 118% of the base size. A black scrim rises from zero at 54% to 55% opacity at the bottom. Text has a separate soft shadow layer.
 
-eSpeak NG word events supply timing for the synthesized audio. Times are scaled to the fitted 30-second track. Missing events are interpolated. The workflow writes `word_stream.json` alongside the video. `examples/sports.json` is an illustrative example with sample timestamps.
+eSpeak NG word events supply timing for the synthesized audio. Times are scaled to the fitted 30-second track. Missing events are interpolated. Local rendering writes `word_stream.json` alongside the video. `examples/sports.json` is an illustrative example with sample timestamps.
 
-Run `python -m shorts.fonts` before local rendering to prepare the English fonts. Actions installs them automatically. To export the 15 templates for a spreadsheet, run `python -m shorts.export_templates`. The checked-in CSV is at `examples/category_templates_en.csv`.
+Run `python -m shorts.fonts` before local rendering to prepare the English fonts. The cache-only workflow prepares and caches them. To export the 15 templates for a spreadsheet, run `python -m shorts.export_templates`. The checked-in CSV is at `examples/category_templates_en.csv`.
 
 The thumbnail text is composited onto a controlled plaque. SD-Turbo with guidance 0 cannot apply negative conditioning. For a compatible model, set SD_GUIDANCE_SCALE above 1 to enable the shared negative prompt.
 
 ## Actions caching
 
-Pip downloads and the compiled llama-server build are cached automatically. The build cache is keyed by the llama.cpp commit and runner platform.
+The cache-only workflow stores Gemma GGUF, SD-Turbo weights, llama.cpp source and prepared English fonts. Each has a restore prefix. Font keys include the hash of `shorts/fonts.py`. The llama.cpp key includes the runner OS and `LLAMA_REF`. If using master, bump the key version in the workflow to refresh it.
 
-To enable caching of the default public SD-Turbo weights, set the repository Actions variable `CACHE_PUBLIC_SD_MODEL` to `true`. Set `SD_CACHE_VERSION` to a new value to refresh that cache. Model downloads in the generation step disable implicit Hugging Face authentication. GGUF files, credentials and generated videos are never cached. The optional model cache uses GitHub Actions cache storage and may be evicted.
+On a prefix-only match the workflow downloads or prepares the current version. GitHub may evict caches. No llama-server build, Python environment, credentials or generated videos are cached.
 
 ## Local use
 
