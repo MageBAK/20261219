@@ -60,7 +60,8 @@ def generate(system, data, max_tokens, structured=False):
     with urlopen(request, timeout=1800) as response:
         choice = json.load(response)["choices"][0]
     if choice.get("finish_reason") == "length":
-        log(f"WARNING | LLM output reached {max_tokens} tokens")
+        log(f"WARNING | LLM output reached {max_tokens} tokens; using source fallback")
+        return ""
     content = choice.get("message", {}).get("content") or ""
     return content.strip() if isinstance(content, str) else ""
 
@@ -93,6 +94,8 @@ def fallback_narration(metadata):
     sentences = re.split(r"(?<=[.!?])\s+", description)
     lines = [f"Here is a closer look at {title}."]
     for sentence in sentences:
+        if re.search(r"\b(get .* here|subscribe|follow us|click|link in|buy now)\b", sentence, re.I):
+            continue
         if sentence and len((" ".join(lines) + " " + sentence).split()) <= 70:
             lines.append(sentence)
     return clean_prose(" ".join(lines)) or f"Here is a closer look at {title}."
