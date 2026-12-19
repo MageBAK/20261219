@@ -517,8 +517,8 @@ def prepare_reference(image, thumbnail=False):
     reference = ImageOps.fit(clean, (576, 1024), method=Image.Resampling.LANCZOS)
     if has_text:
         # Suppress source lettering while retaining broad thumbnail shapes.
-        reduced = (96, 170) if thumbnail else (24, 42)
-        blur = 24 if thumbnail else 12
+        reduced = (288, 512) if thumbnail else (24, 42)
+        blur = 4 if thumbnail else 12
         reference = reference.resize(reduced, Image.Resampling.BOX)
         reference = reference.resize((576, 1024), Image.Resampling.BICUBIC).filter(ImageFilter.GaussianBlur(blur))
     log(f"REFERENCE | {'palette' if has_text else 'full image'}")
@@ -572,11 +572,11 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         subject = " ".join(str(title).split()[:34]).strip(" ,.")
         style = RENDER_STYLE.get(str(category), "cinematic photography")
         palette = anchor or ATMOSPHERE.get(str(category), "natural colors")
-        rendering = ("volumetric god rays, UE5 octane render, crisp focus" if str(category) == "20"
-                     else "volumetric directional light, sharp focus")
-        prompt = (f"{subject}, blank inset metal nameplate embedded in lower central structure, "
-                  f"{material_cues(subject, category)}, foreground framing, layered background, "
-                  f"{palette}, {style}, intricate surface detail, {rendering}")
+        texture = material_cues(subject, category)
+        # Put the subject and its setting first so they survive CLIP truncation.
+        prompt = (f"{subject}, {texture}, intricate layered surroundings, "
+                  "foreground framing, deep focus, directional lighting, "
+                  f"{palette}, {style}, blank inset nameplate on central structure, no text")
     else:
         prompt = str(title)
     options = {"torch_dtype": dtype, "use_safetensors": True}
@@ -592,7 +592,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         PIPELINES[key].set_progress_bar_config(disable=True)
     pipeline = PIPELINES[key]
     requested_prompt = prompt
-    prompt = fit_clip_prompt(pipeline.tokenizer, requested_prompt, preserve_layers=bool(scene))
+    prompt = fit_clip_prompt(pipeline.tokenizer, requested_prompt, preserve_layers=bool(scene) or bool(thumbnail_label))
     token_count = len(pipeline.tokenizer(prompt, add_special_tokens=True,
                                         truncation=False, verbose=False)["input_ids"])
     reference, has_text = None, False
