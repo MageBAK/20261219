@@ -853,6 +853,8 @@ def prepare_thumbnail_structure(image):
                 padded = np.pad(edge, ((radius, radius), (0, 0)), mode="edge")
                 profiles.append(np.stack([np.convolve(padded[:, c], kernel, mode="valid")
                                           for c in range(3)], axis=1))
+            x_axis = np.arange(576, dtype=np.float32)
+            light_x = int(np.argmax(profiles[-1].mean(axis=1)))
             for d in range(length):
                 t = (d + 1) / length
                 position = min(3.999, t * 4)
@@ -862,6 +864,10 @@ def prepare_thumbnail_structure(image):
                 seam = np.exp(-(d + 1) / 12.0)
                 profile = edge * seam + profile * (1-seam)
                 profile *= 1 + (0.07 if upper else -0.06) * t
+                if upper:
+                    # One broad diffuse beam reaches the top edge without vertical bands.
+                    beam = np.exp(-0.5 * ((x_axis - (light_x - 24*t)) / (85 + 65*(1-t))) ** 2)
+                    profile += (10 * np.sin(t * np.pi / 2) * beam)[:, None]
                 row = 223-d if upper else 800+d
                 canvas[row] = profile
         return Image.fromarray(np.clip(canvas, 0, 255).astype("uint8"), "RGB")
