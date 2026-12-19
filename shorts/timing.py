@@ -5,6 +5,8 @@ import ctypes.util
 import re
 import wave
 
+from .progress import log
+
 FUNCTION_WORDS = frozenset("a an the to of in on at by for from with and or but as if is it".split())
 
 
@@ -72,7 +74,16 @@ def merge_functions(words):
     return result
 
 
-def synthesize(text, output):
+VOICE_BY_CATEGORY = {
+    "1": "en-us+f2", "2": "en-us+m2", "10": "en-us+f3",
+    "15": "en-us+f2", "17": "en-us+m3", "19": "en-us+f3",
+    "20": "en-us+m2", "22": "en-us+f2", "23": "en-us+m3",
+    "24": "en-us+f3", "25": "en-us+m2", "26": "en-us+f2",
+    "27": "en-us+m3", "28": "en-us+f3", "29": "en-us+f2",
+}
+
+
+def synthesize(text, output, category=None):
     library = C.util.find_library("espeak-ng")
     if not library:
         raise RuntimeError("libespeak-ng is required for timed speech")
@@ -102,8 +113,13 @@ def synthesize(text, output):
         return 0
 
     try:
-        if lib.espeak_SetVoiceByName(b"en-us") != 0:
-            raise RuntimeError("Could not select en-us")
+        voice = VOICE_BY_CATEGORY.get(str(category), "en-us")
+        if lib.espeak_SetVoiceByName(voice.encode("ascii")) != 0:
+            log(f"WARNING | voice {voice} unavailable | falling back to en-us")
+            voice = "en-us"
+            if lib.espeak_SetVoiceByName(b"en-us") != 0:
+                raise RuntimeError("Could not select en-us")
+        log(f"VOICE | eSpeak NG | category={category} | {voice} | 150 WPM")
         lib.espeak_SetParameter(1, 150, 0)
         lib.espeak_SetSynthCallback(receive)
         encoded = text.encode("utf-8")
