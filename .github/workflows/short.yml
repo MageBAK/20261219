@@ -1,4 +1,4 @@
-name: Thumbnail Review
+name: Thumbnail and Scene Review
 on:
   push:
     branches:
@@ -52,7 +52,7 @@ jobs:
         continue-on-error: true
         run: |
           python -m shorts.ops run "System package index" -- sudo apt-get update
-          python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends fonts-dejavu-core tesseract-ocr tesseract-ocr-eng cmake build-essential
+          python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends fonts-dejavu-core cmake build-essential
 
       - name: Restore llama.cpp source
         id: llama-source-cache
@@ -182,15 +182,15 @@ jobs:
           path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
           key: ${{ steps.sd-cache.outputs.cache-primary-key }}
 
-      - name: Generate and compare thumbnails
+      - name: Generate thumbnails and narration-guided scenes
         env:
           HF_HUB_OFFLINE: '1'
         run: python -u -m shorts.thumbnail_review render
 
-      - name: Upload thumbnail comparison
+      - name: Upload thumbnail and scene comparison
         uses: actions/upload-artifact@v6
         with:
-          name: thumbnail-review-${{ github.run_id }}
+          name: thumbnail-scene-review-${{ github.run_id }}
           path: output/
           if-no-files-found: error
           retention-days: 7
