@@ -653,7 +653,7 @@ def thumbnail_palette(image):
 
 
 def generate_background(title, original, scene=0, thumbnail_label=None, category=None, anchor=None,
-                        reference_prepared=False, reference_info=None, seed=None):
+                        reference_prepared=False, reference_info=None, seed=None, feedback=None):
     import torch
     from diffusers import StableDiffusionPipeline, StableDiffusionImg2ImgPipeline
     from .assets import SD_MODEL
@@ -674,6 +674,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
                   f"{palette}, {style}, blank inset nameplate on central structure, no text")
     else:
         prompt = str(title)
+    if thumbnail_label and feedback:
+        prompt = refine_thumbnail_prompt(prompt, feedback)
     options = {"torch_dtype": dtype, "use_safetensors": True}
     seed = 42 + int(scene) if seed is None else int(seed)
     generator = torch.Generator(device=device).manual_seed(seed)
@@ -979,10 +981,12 @@ def render_stage():
     seed = 42
     log("THUMBNAIL | generating one image")
     background = generate_background(visual, original, thumbnail_label=label,
-                                     category=category, anchor=anchor, seed=seed)
+                                     category=category, anchor=anchor, seed=seed,
+                                     feedback=plan.get("visual_feedback"))
     audit("thumbnail_generated", seed=seed, candidates=1)
     generated = engraved_nameplate(background, label)
     generated.save(OUT / "new_thumbnail.png")
+    FEEDBACK_PATH.unlink(missing_ok=True)
     evaluate_thumbnail_feedback(background, source.get("video_id"), LAST_THUMBNAIL_PROMPT)
     comparison(original, generated, titles, [])
     log(f"OUTPUT | new_thumbnail.png | seed={seed}")
