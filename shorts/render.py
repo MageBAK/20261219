@@ -282,7 +282,7 @@ def render(narration, plan, images, output, category=24):
         log(f"VIDEO | final encode | {WIDTH}x{HEIGHT} / {FPS} fps / {duration:.2f}s")
         music = tmp / "background.wav"
         audio_inputs = []
-        tracks = ["[1:a]anull[voice]"]
+        tracks = ["[1:a]aformat=sample_rates=48000:channel_layouts=mono,pan=stereo|c0=c0|c1=c0[voice]"]
         labels = ["[voice]"]
         try:
             try:
@@ -291,7 +291,8 @@ def render(narration, plan, images, output, category=24):
                 log(f"WARNING | MusicGen unavailable | {type(exc).__name__}: {str(exc)[:240]}; using synth bed")
                 create_bed(music, category, duration)
             audio_inputs.extend(["-i", music])
-            tracks.append("[2:a]volume=0.70[bed]")
+            tracks.append("[2:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.85[bed]")
+            log("MIX | music gain 0.85 | stereo output")
             labels.append("[bed]")
         except Exception as exc:
             log(f"WARNING | background music unavailable | {type(exc).__name__}")
@@ -300,7 +301,7 @@ def render(narration, plan, images, output, category=24):
             create_effects(effects, frame_counts, FPS, duration)
             index = 2 + len(audio_inputs) // 2
             audio_inputs.extend(["-i", effects])
-            tracks.append(f"[{index}:a]volume=0.50[fx]")
+            tracks.append(f"[{index}:a]aresample=48000,pan=stereo|c0=c0|c1=c0,volume=0.85[fx]")
             labels.append("[fx]")
             log(f"SFX | {len(frame_counts)} scene accents")
         except Exception as exc:
@@ -312,5 +313,5 @@ def render(narration, plan, images, output, category=24):
         run("ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
             "-i", fitted, *audio_inputs, "-vf", f"ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0", *audio_mapping,
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-threads", "2",
-            "-c:a", "aac", "-b:a", "128k", "-t", f"{duration:.6f}", "-movflags", "+faststart",
+            "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000", "-t", f"{duration:.6f}", "-movflags", "+faststart",
             output / "short.mp4")
