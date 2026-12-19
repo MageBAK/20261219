@@ -133,7 +133,7 @@ jobs:
       - name: Build llama-server
         if: steps.build-cache.outputs.cache-hit != 'true'
         run: |
-          python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DCMAKE_BUILD_TYPE=Release
+          python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DCMAKE_BUILD_TYPE=Release
           python -m shorts.ops run "Compile llama-server" -- cmake --build llama-build --target llama-server -j 2
 
       - name: Prepare English fonts
