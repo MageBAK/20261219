@@ -8,8 +8,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
           cache: pip
@@ -26,14 +26,14 @@ jobs:
           python -m pip install -r requirements-image.txt
       - name: Checkout llama.cpp
         id: llama
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ggml-org/llama.cpp
           path: llama.cpp
           ref: ${{ vars.LLAMA_REF || 'master' }}
       - name: Cache llama server build
         id: llama-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: llama-build
           key: llama-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.llama.outputs.commit }}
@@ -48,7 +48,7 @@ jobs:
           curl --fail --location --retry 3 'https://huggingface.co/Xylolabs/gemma-4-E2B-GGUF/resolve/main/gemma-4-E2B-IQ1_S.gguf' -o models/gemma.gguf
       - name: Cache public SD-Turbo weights
         if: vars.CACHE_PUBLIC_SD_MODEL == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
           key: sd-turbo-${{ runner.os }}-${{ vars.SD_CACHE_VERSION || 'v1' }}
