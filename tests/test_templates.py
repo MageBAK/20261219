@@ -16,8 +16,8 @@ class EnglishLayoutTests(unittest.TestCase):
         self.assertEqual(style(28)["color"], "#22D3EE")
 
     def test_positions(self):
-        self.assertAlmostEqual(SPEAKER_Y / 1920, .60, places=3)
-        self.assertAlmostEqual(CAPTION_Y / 1920, .645, places=3)
+        self.assertAlmostEqual(SPEAKER_Y / 1920, .595, places=3)
+        self.assertAlmostEqual(CAPTION_Y / 1920, .648, places=3)
 
     def test_events_and_merge(self):
         words = word_times("The call in seconds", [(1, 0), (5, .2), (10, .4), (13, .6)], 1)
@@ -48,6 +48,27 @@ class EnglishLayoutTests(unittest.TestCase):
             self.assertIn(r"\c&H303BFF&", text)
             captions("A quiet scene unfolds.", path, 1)
             self.assertIn(r"\fad(140,140)", path.read_text())
+
+
+    def test_contrast_settings(self):
+        from shorts.styles import CAPTION_STYLE, speaker_color
+        self.assertEqual(speaker_color("COMMENTATOR", style(17)), "#FFFFFFCC")
+        self.assertEqual(CAPTION_STYLE["speaker"]["badge_bg"], "#00000088")
+        self.assertEqual(CAPTION_STYLE["bottom_scrim"]["opacity_end"], .55)
+        self.assertEqual(CAPTION_STYLE["word_stream"]["font_scale"], 1.18)
+
+    def test_scrim_and_badge(self):
+        from PIL import Image, ImageFont
+        from shorts.render import backplate
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 22)
+        with TemporaryDirectory() as d, patch("shorts.render.category_font",
+                side_effect=lambda category, size: font.font_variant(size=size)):
+            path = Path(d) / "plate.png"
+            backplate(path, {"speaker_label": "COMMENTATOR"}, 17)
+            with Image.open(path) as image:
+                self.assertEqual(image.getpixel((0, 1000))[3], 0)
+                self.assertGreater(image.getpixel((0, 1900))[3], 130)
+                self.assertEqual(image.getpixel((0, 1900))[:3], (0, 0, 0))
 
 
 if __name__ == "__main__":
