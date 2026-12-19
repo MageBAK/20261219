@@ -1,24 +1,41 @@
-name: Cache Models Only
+name: Generate English Short
 on:
   workflow_dispatch:
+    inputs:
+      include_model_cache:
+        description: Upload the prepared model cache as an additional artifact
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
-  cache:
+  generate:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 360
+    env:
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      HF_HUB_DISABLE_PROGRESS_BARS: '1'
+      OMP_NUM_THREADS: '2'
+      PYTHONUNBUFFERED: '1'
     steps:
-      - name: Checkout repository for font definitions
+      - name: Checkout project
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
+      - name: Set up Python and pip cache
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
       - name: Prepare cache directories
         run: mkdir -p models ~/.cache/huggingface/hub
 
-      - name: Restore Gemma cache
+      - name: Restore Gemma
         id: gemma-cache
         uses: actions/cache@v5
         with:
@@ -27,7 +44,7 @@ jobs:
           restore-keys: |
             gemma-4-e2b-iq1-s-gguf-
 
-      - name: Restore SD-Turbo cache
+      - name: Restore SD-Turbo
         id: sd-cache
         uses: actions/cache@v5
         with:
@@ -36,16 +53,16 @@ jobs:
           restore-keys: |
             sd-turbo-stabilityai-
 
-      - name: Restore llama.cpp source cache
+      - name: Restore llama.cpp source
         id: llama-source-cache
         uses: actions/cache@v5
         with:
           path: llama.cpp
-          key: llama-cpp-source-${{ runner.os }}-${{ vars.LLAMA_REF || 'master' }}-v1
+          key: llama-cpp-source-${{ runner.os }}-${{ vars.LLAMA_REF || 'master' }}-v2
           restore-keys: |
             llama-cpp-source-${{ runner.os }}-
 
-      - name: Download llama.cpp source on cache miss
+      - name: Download llama.cpp source
         if: steps.llama-source-cache.outputs.cache-hit != 'true'
         uses: actions/checkout@v7
         with:
@@ -54,11 +71,25 @@ jobs:
           ref: ${{ vars.LLAMA_REF || 'master' }}
           persist-credentials: false
 
-      - name: Remove Git metadata from llama.cpp cache
-        if: steps.llama-source-cache.outputs.cache-hit != 'true'
-        run: rm -rf llama.cpp/.git
+      - name: Record llama.cpp revision
+        id: revision
+        run: |
+          if [ -d llama.cpp/.git ]; then
+            git -C llama.cpp rev-parse HEAD > llama.cpp/.source-revision
+            rm -rf llama.cpp/.git
+          fi
+          sha=$(cat llama.cpp/.source-revision)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "llama.cpp revision: $sha"
 
-      - name: Restore English fonts cache
+      - name: Restore llama-server build
+        id: build-cache
+        uses: actions/cache@v5
+        with:
+          path: llama-build
+          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v1
+
+      - name: Restore English fonts
         id: font-cache
         uses: actions/cache@v5
         with:
@@ -67,60 +98,86 @@ jobs:
           restore-keys: |
             shorts-fonts-${{ runner.os }}-
 
-      - name: Download Gemma on cache miss
+      - name: Download Gemma
         if: steps.gemma-cache.outputs.cache-hit != 'true'
         run: |
-          curl --fail --location --retry 3 \
+          echo "Downloading Gemma GGUF"
+          curl -fsSL --retry 3 \
             'https://huggingface.co/Xylolabs/gemma-4-E2B-GGUF/resolve/main/gemma-4-E2B-IQ1_S.gguf' \
             -o models/gemma.gguf.tmp
           test "$(head -c 4 models/gemma.gguf.tmp)" = GGUF
           mv models/gemma.gguf.tmp models/gemma.gguf
+          echo "Gemma ready"
 
-      - name: Set up Python for missing caches
-        if: steps.sd-cache.outputs.cache-hit != 'true' || steps.font-cache.outputs.cache-hit != 'true'
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
+      - name: Install system tools
+        run: |
+          python -m shorts.ops run "System package index" -- sudo apt-get update
+          python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng libespeak-ng1 fonts-dejavu-core cmake build-essential
 
-      - name: Download and prepare English fonts on cache miss
+      - name: Install Python dependencies
+        run: |
+          python -m shorts.ops run "CPU PyTorch" -- python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
+          python -m shorts.ops run "Python image dependencies" -- python -m pip install --disable-pip-version-check '.[image]'
+
+      - name: Download SD-Turbo
+        if: steps.sd-cache.outputs.cache-hit != 'true'
+        run: |
+          python -m shorts.ops run "SD-Turbo download" -- python -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='stabilityai/sd-turbo')"
+
+      - name: Build llama-server
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        run: |
+          python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DCMAKE_BUILD_TYPE=Release
+          python -m shorts.ops run "Compile llama-server" -- cmake --build llama-build --target llama-server -j 2
+
+      - name: Prepare English fonts
         if: steps.font-cache.outputs.cache-hit != 'true'
         run: |
-          python -m pip install --quiet .
           rm -rf ~/.cache/shorts-english-fonts-v1
           python -m shorts.fonts
-
-      - name: Download SD-Turbo on cache miss
-        if: steps.sd-cache.outputs.cache-hit != 'true'
-        env:
-          HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
-        run: |
-          python -m pip install --quiet '.[cache]'
-          python -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='stabilityai/sd-turbo')"
 
       - name: Cache summary
         env:
           GEMMA_HIT: ${{ steps.gemma-cache.outputs.cache-hit }}
           SD_HIT: ${{ steps.sd-cache.outputs.cache-hit }}
-          LLAMA_HIT: ${{ steps.llama-source-cache.outputs.cache-hit }}
+          BUILD_HIT: ${{ steps.build-cache.outputs.cache-hit }}
           FONT_HIT: ${{ steps.font-cache.outputs.cache-hit }}
         run: |
-          echo "Gemma cache hit: ${GEMMA_HIT:-false}"
-          echo "SD-Turbo cache hit: ${SD_HIT:-false}"
-          echo "llama.cpp source cache hit: ${LLAMA_HIT:-false}"
-          echo "English fonts cache hit: ${FONT_HIT:-false}"
-          echo "Model files ready. GitHub Actions saves new caches after the job."
-          du -sh models/gemma.gguf ~/.cache/huggingface/hub/models--stabilityai--sd-turbo llama.cpp ~/.cache/shorts-english-fonts-v1
+          echo "Cache hits | Gemma=${GEMMA_HIT:-false} SD=${SD_HIT:-false} llama-build=${BUILD_HIT:-false} fonts=${FONT_HIT:-false}"
+          du -sh models/gemma.gguf ~/.cache/huggingface/hub/models--stabilityai--sd-turbo llama-build ~/.cache/shorts-english-fonts-v1
 
-      - name: Package prepared assets
+      - name: Generate narration and scene plan
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: python -u -m shorts.ops plan
+
+      - name: Generate thumbnail and scene images
+        env:
+          HF_HUB_OFFLINE: '1'
+        run: python -u -m shorts images
+
+      - name: Render speech, captions and video
+        run: python -u -m shorts video
+
+      - name: Upload generated short
+        uses: actions/upload-artifact@v6
+        with:
+          name: english-short-${{ github.run_id }}
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Package model cache
+        if: inputs.include_model_cache
         run: |
-          tar -cf model-cache.tar \
-            models/gemma.gguf \
-            -C "$HOME" .cache/huggingface/hub/models--stabilityai--sd-turbo \
-            .cache/shorts-english-fonts-v1 \
+          echo "Packaging model assets"
+          tar -cf model-cache.tar models/gemma.gguf \
+            -C "$HOME" .cache/huggingface/hub/models--stabilityai--sd-turbo .cache/shorts-english-fonts-v1 \
             -C "$GITHUB_WORKSPACE" llama.cpp
           ls -lh model-cache.tar
 
-      - name: Upload prepared assets
+      - name: Upload model cache
+        if: inputs.include_model_cache
         uses: actions/upload-artifact@v6
         with:
           name: model-cache-${{ github.run_id }}
