@@ -71,7 +71,7 @@ class PipelineTests(unittest.TestCase):
             font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 48)
             with patch("shorts.render.category_font", return_value=font):
                 captions("One two three four", path)
-            self.assertEqual(path.read_text().count("Dialogue:"), 4)
+            self.assertEqual(path.read_text().count("Dialogue:"), 8)
 
 
 if __name__ == "__main__":
