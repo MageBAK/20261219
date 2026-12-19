@@ -5,6 +5,7 @@ import re
 from urllib.request import Request, urlopen
 
 from .progress import log
+from .timing import scene_segments
 
 
 TITLE = """Rewrite the supplied title into a specific, compelling English YouTube Shorts title that sparks immediate curiosity without clickbait.
@@ -20,7 +21,9 @@ Aim for 60–75 words with a hook, progression and payoff. Avoid unsupported cla
 or descriptions of unseen footage. Return only normal spoken English sentences. Use letters and standard punctuation.
 Never output markdown, symbols, placeholders, lists or repeated fragments."""
 
-PLAN = """Create a visual plan from the supplied title and narration.
+PLAN = """Create a visual plan from the supplied title and six ordered scene_lines.
+Scene 1 illustrates scene_lines[0], scene 2 illustrates scene_lines[1], and so on.
+Describe the specific visible subject and action in each matching line.
 Return one compact valid JSON object, with no markdown or commentary.
 Keys: top_hook (3–5 English words), visual_bible (one short sentence),
 scenes (six objects each with a short concrete photographic prompt),
@@ -105,13 +108,16 @@ def fallback_plan(metadata, narration):
     title = " ".join(str(metadata.get("title") or "Everyday Discovery").split()[:12])
     views = ("wide establishing view", "close-up detail", "side view",
              "overhead view", "medium view of the setting", "closing wide view")
-    context = " ".join(str(narration or "").split()[:55]).strip() or title
+    segments = scene_segments(narration)
     keywords = re.findall(r"[A-Za-z][A-Za-z0-9]*", title)
     hook = " ".join(keywords[:4]).upper() or "A CLOSER LOOK"
     return {
         "title": title, "top_hook": hook,
         "visual_bible": f"Consistent setting based on {title}, natural lighting",
-        "scenes": [{"prompt": f"{view} of {title}. Visual context: {context}"} for view in views],
+        "scenes": [{"prompt": f"{view} of {title}. Visual context: {segment['text'] or title}",
+                    "narration": segment["text"], "word_start": segment["word_start"],
+                    "word_end": segment["word_end"]}
+                   for view, segment in zip(views, segments)],
         "speaker_label": "HOST", "highlight_words": [],
     }
 
@@ -194,7 +200,8 @@ def make_plan(metadata):
         try:
             log("LLM | visual plan | request 1/1")
             raw = generate(os.environ.get("SHORTS_PLAN_PROMPT") or PLAN,
-                           {"title": title, "narration": narration}, 768, structured=True)
+                           {"title": title, "scene_lines": [s["text"] for s in scene_segments(narration)]},
+                           768, structured=True)
             obj = read_object(raw)
         except Exception as exc:
             log(f"WARNING | visual plan request failed | {type(exc).__name__}")
