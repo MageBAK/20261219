@@ -41,7 +41,11 @@ def title_stage():
         if base:
             official = f"{base} Expansion"
             if not title.casefold().startswith(official.casefold()):
-                title = f"{official} — What We Know"
+                context = str(source.get("description") or "")
+                details = [phrase for phrase in ("sunken ruins", "hidden puzzles", "new features", "new characters", "new levels")
+                           if phrase in context.casefold()]
+                hook = f"Exploring {details[0].title()}" if details else "What We Know"
+                title = f"{official} — {hook}"
                 log("TITLE | preserved official name and expansion focus")
     if re.sub(r"\W+", "", title.casefold()) == re.sub(r"\W+", "", original.casefold()):
         base = re.split(r"\s+[-–—]\s+", original, maxsplit=1)[0].strip() or original
