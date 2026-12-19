@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 from .styles import NEGATIVE, style
+from .progress import log
 
 
 def thumbnail_prompt(subject, template, bible):
@@ -21,6 +22,7 @@ def generate_images(plan, directory, category=None):
     directory.mkdir(parents=True, exist_ok=True)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
+    log(f"MODEL | SD-Turbo | device={device} | dtype={dtype} | size=1080x1920 | steps=1")
     pipeline = AutoPipelineForText2Image.from_pretrained(
         os.environ.get("SD_MODEL", "stabilityai/sd-turbo"), torch_dtype=dtype
     ).to(device)
@@ -36,6 +38,8 @@ def generate_images(plan, directory, category=None):
                    for scene in plan["scenes"])
     guidance = float(os.environ.get("SD_GUIDANCE_SCALE", "0"))
     for index, prompt in enumerate(prompts):
+        label = "thumbnail" if index == 0 else f"scene {index}"
+        log(f"IMAGE | {index+1}/{len(prompts)} | {label} | generating")
         generator = torch.Generator(device=device).manual_seed(42)
         prompt += ", clean image surface, no watermark, no logo, no UI, no extra subtitles"
         # Negative conditioning is available only when classifier-free guidance is active.
@@ -43,3 +47,5 @@ def generate_images(plan, directory, category=None):
         image = pipeline(prompt=prompt, width=1080, height=1920, num_inference_steps=1,
                          guidance_scale=guidance, generator=generator, **options).images[0]
         image.save(directory / f"{index:02d}.png")
+        image.close()
+        log(f"SAVED | images/{index:02d}.png")
