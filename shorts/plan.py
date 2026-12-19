@@ -86,6 +86,7 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
         payload["response_format"] = {"type": "json_schema",
                                       "json_schema": {"name": "visual_plan", "schema": schema}}
     if response_schema is not None:
+        payload["temperature"] = 0.4
         payload["repeat_penalty"] = 1.06
         payload["response_format"] = {"type": "json_schema",
                                       "json_schema": {"name": "scene_prompts", "schema": response_schema}}
