@@ -114,7 +114,7 @@ def scene_frame_counts(text, words, duration, fps, total_seconds=30, count=6):
     for i, segment in enumerate(segments[1:], 1):
         index = segment["word_start"]
         if duration > 0 and 0 < index < len(words):
-            frame = round(words[index]["start"] / duration * total)
+            frame = round(words[index]["start"] * fps)
         else:
             frame = round(total * i / count)
         cuts.append(max(cuts[-1] + 1, min(total - (count - i), frame)))
@@ -158,8 +158,8 @@ def synthesize(text, output, category=None):
             voice = "en-us"
             if lib.espeak_SetVoiceByName(b"en-us") != 0:
                 raise RuntimeError("Could not select en-us")
-        log(f"VOICE | eSpeak NG | category={category} | {voice} | 175 WPM / pitch 55")
-        lib.espeak_SetParameter(1, 175, 0)
+        log(f"VOICE | eSpeak NG | category={category} | {voice} | 195 WPM / pitch 55")
+        lib.espeak_SetParameter(1, 195, 0)
         lib.espeak_SetParameter(3, 55, 0)
         lib.espeak_SetParameter(4, 65, 0)
         lib.espeak_SetSynthCallback(receive)
@@ -190,7 +190,7 @@ def prepare_speech(narration, output, category=None):
     if wav.exists() and timing.exists():
         try:
             data = json.loads(timing.read_text(encoding="utf-8"))
-            if (data.get("voice_version") == "piper-v1" and data["narration"] == narration
+            if (data.get("voice_version") == "piper-v2-fast" and data["narration"] == narration
                     and str(data["category"]) == str(category)):
                 return wav, data["words"], float(data["duration"])
         except (OSError, ValueError, KeyError, TypeError):
@@ -215,7 +215,7 @@ def prepare_speech(narration, output, category=None):
                 audio.setframerate(22050)
                 audio.writeframes(b"\x00\x00" * (22050 * int(duration)))
             words = word_times(narration, [], duration)
-    timing.write_text(json.dumps({"voice_version": "piper-v1", "engine": engine, "narration": narration, "category": category,
+    timing.write_text(json.dumps({"voice_version": "piper-v2-fast", "engine": engine, "narration": narration, "category": category,
                                   "duration": duration, "words": words},
                                  ensure_ascii=False, indent=2), encoding="utf-8")
     log(f"AUDIO | ready | {duration:.2f}s | {len(words)} words")
