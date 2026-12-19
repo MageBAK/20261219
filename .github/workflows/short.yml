@@ -10,6 +10,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
+      - name: Checkout repository for font definitions
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - name: Prepare cache directories
         run: mkdir -p models ~/.cache/huggingface/hub
 
@@ -36,7 +41,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: llama.cpp
-          key: llama-cpp-source-${{ runner.os }}-v1
+          key: llama-cpp-source-${{ runner.os }}-${{ vars.LLAMA_REF || 'master' }}-v1
           restore-keys: |
             llama-cpp-source-${{ runner.os }}-
 
@@ -53,6 +58,15 @@ jobs:
         if: steps.llama-source-cache.outputs.cache-hit != 'true'
         run: rm -rf llama.cpp/.git
 
+      - name: Restore English fonts cache
+        id: font-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/shorts-english-fonts-v1
+          key: shorts-fonts-${{ runner.os }}-${{ hashFiles('shorts/fonts.py') }}
+          restore-keys: |
+            shorts-fonts-${{ runner.os }}-
+
       - name: Download Gemma on cache miss
         if: steps.gemma-cache.outputs.cache-hit != 'true'
         run: |
@@ -62,11 +76,18 @@ jobs:
           test "$(head -c 4 models/gemma.gguf.tmp)" = GGUF
           mv models/gemma.gguf.tmp models/gemma.gguf
 
-      - name: Set up Python for SD-Turbo download
-        if: steps.sd-cache.outputs.cache-hit != 'true'
+      - name: Set up Python for missing caches
+        if: steps.sd-cache.outputs.cache-hit != 'true' || steps.font-cache.outputs.cache-hit != 'true'
         uses: actions/setup-python@v7
         with:
           python-version: '3.11'
+
+      - name: Download and prepare English fonts on cache miss
+        if: steps.font-cache.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install --quiet 'fonttools>=4.50,<5'
+          rm -rf ~/.cache/shorts-english-fonts-v1
+          python -m shorts.fonts
 
       - name: Download SD-Turbo on cache miss
         if: steps.sd-cache.outputs.cache-hit != 'true'
@@ -81,9 +102,11 @@ jobs:
           GEMMA_HIT: ${{ steps.gemma-cache.outputs.cache-hit }}
           SD_HIT: ${{ steps.sd-cache.outputs.cache-hit }}
           LLAMA_HIT: ${{ steps.llama-source-cache.outputs.cache-hit }}
+          FONT_HIT: ${{ steps.font-cache.outputs.cache-hit }}
         run: |
           echo "Gemma cache hit: ${GEMMA_HIT:-false}"
           echo "SD-Turbo cache hit: ${SD_HIT:-false}"
           echo "llama.cpp source cache hit: ${LLAMA_HIT:-false}"
+          echo "English fonts cache hit: ${FONT_HIT:-false}"
           echo "Model files ready. GitHub Actions saves new caches after the job."
-          du -sh models/gemma.gguf ~/.cache/huggingface/hub/models--stabilityai--sd-turbo llama.cpp
+          du -sh models/gemma.gguf ~/.cache/huggingface/hub/models--stabilityai--sd-turbo llama.cpp ~/.cache/shorts-english-fonts-v1
