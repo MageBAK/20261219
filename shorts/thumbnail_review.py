@@ -5,9 +5,10 @@ from io import BytesIO
 from pathlib import Path
 import re
 import sys
+import subprocess
 from urllib.request import Request, urlopen
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from .progress import log
 
@@ -44,6 +45,25 @@ def title_stage():
     plan_scene_images(source, title)
 
 
+def valid_english(text, source):
+    from .plan import related
+    words = re.findall(r"[A-Za-z]+", text or "")
+    common = {"the", "a", "an", "and", "to", "of", "in", "is", "for", "with", "you", "that", "it"}
+    return (len(words) >= 30 and sum(len(w) >= 3 for w in words) / len(words) >= 0.70
+            and len(set(w.lower() for w in words)) / len(words) >= 0.40
+            and len(set(w.lower() for w in words) & common) >= 3
+            and related(text, source.get("title", "")))
+
+
+def visual_brief(source):
+    description = re.sub(r"https?://\S+", "", str(source.get("description") or ""))
+    description = " ".join(description.split())
+    sentences = re.split(r"(?<=[.!?])\s+", description)
+    sentences = [re.sub(r"^(Get ready to|Let)\s+", "", x, flags=re.I)
+                 for x in sentences if x and not re.match(r"^(Get .+ here|Subscribe|Follow)", x, re.I)]
+    return " ".join(sentences[:3])[:700] or str(source.get("title") or "a cinematic scene")
+
+
 def plan_scene_images(source, title):
     from .plan import NARRATION, generate, usable_narration, fallback_narration, read_object
     from .timing import scene_segments
@@ -57,31 +77,32 @@ def plan_scene_images(source, title):
         except Exception as exc:
             log(f"WARN | narration | {type(exc).__name__}")
     fallback = fallback_narration(source)
-    if not narration or len(narration.split()) < len(fallback.split()):
+    if not valid_english(narration, source) or len(narration.split()) < len(fallback.split()):
+        log("WARN | invalid or short narration; using source description")
         narration = fallback
     log(f"NARRATION | {len(narration.split())} words | target 150–170")
     if len(narration.split()) < 110:
         log("WARN | narration may be shorter than 30 seconds at fast TTS speed")
     lines = [segment["text"] for segment in scene_segments(narration, 6)]
-    prompts = [f"{title}. {line}. {'Before' if i % 2 == 0 else 'After'} the matching reference moment; "
-               "show a distinct cinematic action and framing, without lettering."
+    brief = visual_brief(source)
+    prompts = [f"{brief} Scene focus: {line}. Distinct cinematic composition, "
+               f"{'wide establishing view' if i % 2 == 0 else 'closer action view'}, "
+               "layered depth, natural directional light, no lettering."
                for i, line in enumerate(lines)]
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
             raw = generate(
                 "Return a JSON object with a scenes array of exactly six short visual prompts. "
-                "Follow the six narration lines in order. Scenes 1 and 2 occur before and after "
-                "reference capture 1, scenes 3 and 4 around capture 2, scenes 5 and 6 around capture 3. "
-                "Describe visible subjects, actions, setting and framing. Maintain visual continuity. "
-                "Use only supplied facts. No text, logos or captions.",
-                {"title": title, "description": narration[:3000], "scene_lines": lines}, 640)
-            obj = read_object(raw)
-            values = obj.get("scenes", [])
+                "Follow the six narration lines in order. Describe visible subjects, actions, "
+                "foreground, background and framing. Maintain visual continuity. "
+                "Use the supplied source description. Never request logos, text or captions.",
+                {"title": title, "description": brief, "scene_lines": lines}, 640)
+            values = read_object(raw).get("scenes", [])
             if isinstance(values, list) and len(values) == 6:
                 for i, value in enumerate(values):
                     if isinstance(value, dict):
                         value = value.get("prompt")
-                    if isinstance(value, str) and value.strip():
+                    if isinstance(value, str) and len(re.findall(r"[A-Za-z]{3,}", value)) >= 6:
                         prompts[i] = value.strip()
         except Exception as exc:
             log(f"WARN | scene prompts | {type(exc).__name__}")
@@ -89,8 +110,9 @@ def plan_scene_images(source, title):
                "position": "before" if i % 2 == 0 else "after",
                "narration": lines[i], "prompt": prompts[i]} for i in range(6)]
     (OUT / "scene_plan.json").write_text(json.dumps(
-        {"narration": narration, "scenes": scenes}, ensure_ascii=False, indent=2), encoding="utf-8")
-    log(f"SCENES | narration {len(narration.split())} words | six images planned")
+        {"narration": narration, "thumbnail_visual": brief, "scenes": scenes},
+        ensure_ascii=False, indent=2), encoding="utf-8")
+    log("SCENES | six images planned from source and narration")
 
 
 def fetch_thumbnail(url):
@@ -219,6 +241,43 @@ def add_title(background, title):
 
 
 PIPELINES = {}
+REFERENCE_CACHE = {}
+
+
+def prepare_reference(image, thumbnail=False):
+    """Keep the source palette while suppressing lettering on title cards."""
+    key = (id(image), thumbnail)
+    if key in REFERENCE_CACHE:
+        return REFERENCE_CACHE[key]
+    clean = trim_letterbox(image)
+    has_text = thumbnail
+    if not thumbnail:
+        try:
+            sample = ImageOps.contain(clean, (640, 640), Image.Resampling.LANCZOS)
+            data = BytesIO()
+            sample.save(data, format="PNG")
+            result = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "11", "tsv"],
+                                    input=data.getvalue(), capture_output=True, timeout=15, check=True)
+            words = []
+            for row in result.stdout.decode("utf-8", errors="replace").splitlines()[1:]:
+                fields = row.split("\t")
+                if len(fields) >= 12:
+                    try:
+                        if float(fields[10]) >= 50 and len(re.findall(r"[A-Za-z]", fields[11])) >= 3:
+                            words.append(fields[11])
+                    except ValueError:
+                        pass
+            has_text = bool(words)
+        except (OSError, subprocess.SubprocessError):
+            has_text = True
+    reference = ImageOps.fit(clean, (576, 1024), method=Image.Resampling.LANCZOS)
+    if has_text:
+        # Low-frequency color reference avoids reproducing logos and title cards.
+        reference = reference.resize((24, 42), Image.Resampling.BOX)
+        reference = reference.resize((576, 1024), Image.Resampling.BICUBIC).filter(ImageFilter.GaussianBlur(12))
+    log(f"REFERENCE | {'palette' if has_text else 'full image'}")
+    REFERENCE_CACHE[key] = (reference, has_text)
+    return reference, has_text
 
 
 def generate_background(title, original, scene=0):
@@ -230,8 +289,8 @@ def generate_background(title, original, scene=0):
     dtype = torch.float16 if device == "cuda" else torch.float32
     model = os.environ.get("SD_MODEL", SD_MODEL)
     prompt = (f"Vertical cinematic {'scene' if scene else 'editorial image'} of {title}, "
-              "clear central subject, dramatic lighting, detailed environment, "
-              "clean unmarked surfaces, no text or lettering")
+              "strong central subject, layered foreground and background, directional light, "
+              "crisp textures, cinematic depth, clean unmarked surfaces, no text or lettering")
     options = {"torch_dtype": dtype, "use_safetensors": True}
     generator = torch.Generator(device=device).manual_seed(42 + int(scene))
     key = (model, device, original is not None)
@@ -244,8 +303,9 @@ def generate_background(title, original, scene=0):
         PIPELINES[key].set_progress_bar_config(disable=True)
     pipeline = PIPELINES[key]
     if original is not None:
-        reference = ImageOps.fit(trim_letterbox(original), (576, 1024), method=Image.Resampling.LANCZOS)
-        result = pipeline(prompt=prompt, image=reference, strength=0.75, num_inference_steps=4,
+        reference, has_text = prepare_reference(original, thumbnail=not scene)
+        result = pipeline(prompt=prompt, image=reference, strength=0.95 if has_text else 0.75,
+                          num_inference_steps=5 if has_text else 4,
                           guidance_scale=0.0, generator=generator).images[0]
     else:
         result = pipeline(prompt=prompt, width=576, height=1024, num_inference_steps=1,
@@ -325,7 +385,7 @@ def render_stage():
                "capture_timestamps": "YouTube-managed; exact times unknown"}
     (OUT / "thumbnail_sources.json").write_text(json.dumps(details, indent=2), encoding="utf-8")
     try:
-        background = generate_background(titles["new_title"], original)
+        background = generate_background(plan.get("thumbnail_visual") or visual_brief(source), original)
         log("THUMBNAIL | SD-Turbo background ready")
     except Exception as exc:
         log(f"WARN | thumbnail AI unavailable | {type(exc).__name__}")
