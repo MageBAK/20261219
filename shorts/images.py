@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .assets import SD_MODEL
 from .styles import NEGATIVE, style, WIDTH, HEIGHT
-from .progress import log
+from .progress import log, activity
 
 
 def fallback_images(directory, plan):
@@ -45,7 +45,8 @@ def generate_images(plan, directory, category=None):
         image_height = int(os.environ.get("SD_HEIGHT", "1024"))
         steps = int(os.environ.get("SD_STEPS", "1"))
         log(f"MODEL | SD-Turbo | device={device} | native={image_width}x{image_height} | output={WIDTH}x{HEIGHT} | steps={steps}")
-        pipeline = StableDiffusionPipeline.from_pretrained(model, torch_dtype=dtype, **config).to(device)
+        with activity("SD-Turbo / loading model"):
+            pipeline = StableDiffusionPipeline.from_pretrained(model, torch_dtype=dtype, **config).to(device)
         pipeline.set_progress_bar_config(disable=True)
         pipeline.enable_attention_slicing()
         pipeline.enable_vae_tiling()
@@ -68,10 +69,10 @@ def generate_images(plan, directory, category=None):
             continuity = " ".join(str(plan.get("visual_bible", "")).split()[:12])
             prompt = f"{subject}{context}, {continuity}, {lighting}, vertical composition, no lettering"
             options = {"negative_prompt": NEGATIVE} if guidance > 1 else {}
-            log(f"IMAGE | scene {i}/{len(plan['scenes'])}")
-            image = pipeline(prompt=prompt, width=image_width, height=image_height, num_inference_steps=steps,
-                             guidance_scale=guidance, generator=torch.Generator(device=device).manual_seed(42 + i - 1),
-                             **options).images[0]
+            with activity(f"Image / scene {i}/{len(plan['scenes'])}"):
+                image = pipeline(prompt=prompt, width=image_width, height=image_height, num_inference_steps=steps,
+                                 guidance_scale=guidance, generator=torch.Generator(device=device).manual_seed(42 + i - 1),
+                                 **options).images[0]
             with image.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS) as full_size:
                 full_size.save(directory / f"{i:02d}.png")
             image.close()
