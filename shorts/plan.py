@@ -17,7 +17,7 @@ Aim for 40–60 characters. Preserve the subject and never invent events, result
 Return only the rewritten English title, with no quotation marks, hashtags or explanations."""
 
 NARRATION = """Write an original English Shorts voiceover using only the supplied title.
-Aim for 60–75 words with a hook, progression and payoff. Avoid unsupported claims
+Aim for 75–85 words with a hook, progression and payoff. Use short, energetic sentences. Avoid unsupported claims
 or descriptions of unseen footage. Return only normal spoken English sentences. Use letters and standard punctuation.
 Never output markdown, symbols, placeholders, lists or repeated fragments."""
 
@@ -196,7 +196,7 @@ def make_plan(metadata):
     if not narration or not 45 <= len(narration.split()) <= 90 or not related(narration, source_title):
         log("WARNING | using source-based narration")
         narration = fallback_narration(metadata)
-    if not 60 <= len(narration.split()) <= 75:
+    if not 75 <= len(narration.split()) <= 85:
         log("WARNING | narration outside target word count; continuing")
     obj = {}
     if not offline:
