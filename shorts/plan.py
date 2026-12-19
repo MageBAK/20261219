@@ -8,42 +8,17 @@ from .progress import log, activity, audit
 from .timing import scene_segments
 
 
-TITLE = """Rewrite the supplied title into a compelling English YouTube Shorts title between 45 and 60 characters.
-Front-load the main subject in the first three words, then add a specific hook, contrast or reveal supported by the context.
-Use vivid, concrete words. Avoid generic words like Trailer, Video, INSANE or SHOCKING.
-Preserve the subject and do not invent claims. Output ONLY the single rewritten title without quotes, hashtags or line breaks."""
+TITLE = """Rewrite the title as a catchy English Shorts title, 40–55 characters.
+Keep the main subject. Remove generic trailer or video labels. Output only the title."""
 
-NARRATION = """Write a continuous English YouTube Shorts voiceover based on the supplied title and description.
-Aim for exactly 11 complete spoken sentences, 150–170 words total, around 13–16 words per sentence.
-Slot 1: A specific opening hook about the main subject.
-Slot 2: Immediate context about what it is and why it matters.
-Slot 3: The first concrete detail from the description.
-Slot 4: Explain the practical or sensory impact of that detail.
-Slot 5: A second supplied element, mechanism or development.
-Slot 6: Explain how that element changes the situation.
-Slot 7: A third supplied detail or setting.
-Slot 8: Describe what happens next when the source states it.
-Slot 9: Connect the details with a supported takeaway.
-Slot 10: Bring the key points together with energy.
-Slot 11: A memorable closing thought.
-Use energetic conversational English and natural contractions. Develop the supplied details without inventing facts, footage or outcomes.
-Return only one spoken paragraph without numbers, labels, markdown or line breaks."""
+NARRATION = """Write an energetic English Shorts voiceover based on the title and description.
+Aim for 11 short spoken sentences and about 150 words. Use natural contractions.
+Use only supplied facts. Output plain spoken prose without markdown, labels or lists."""
 
-SCENE_GEN_PROMPT = """Generate six visual scene objects matching scene_lines in order.
-Return JSON with a scenes array. Each scene has five short fields:
-subject_action: specific visible subject and physical action
-surface: relevant material and tactile texture
-motion: visible environmental interaction such as rain, steam, dust or moving fabric
-foreground: a nearby framing element
-setting_light: background setting, scale and directional lighting
-Use 2–6 meaningful words in every field, totaling around 18–24 words per scene.
-Each field must describe something visible. Never output isolated numbers, fragments of words,
-pronouns, generic instructions or words copied from the schema. Reuse the source subject when appropriate.
-Resolve pronouns using sentence_context. Use visible details consistent with the source.
-Scenes 1, 3 and 5 emphasize environmental scale. Scenes 2, 4 and 6 emphasize tactile action.
-Choose motion, surfaces and lighting appropriate to the category. A quiet scene can have subtle motion.
-Avoid invented factual claims, lettering, logos, title cards, repeated subjects and camera jargon.
-The renderer adds framing and shared color style."""
+SCENE_GEN_PROMPT = """Return JSON with a scenes array of six objects, each with one prompt field.
+Write 10–14 words per prompt describing a concrete visible subject, action and setting.
+Scenes 1, 3, 5 show wide views. Scenes 2, 4, 6 show close details.
+Follow scene_lines in order. Avoid lettering, logos and invented factual claims."""
 
 PLAN = """Create a visual plan from the supplied title and six ordered scene_lines.
 Return one valid JSON object with top_hook, visual_bible, speaker_label, highlight_words and scenes.
@@ -64,11 +39,11 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
         "chat_template_kwargs": {"enable_thinking": False}, "temperature": 0.7,
-        "top_p": 0.95, "top_k": 40, "min_p": 0.05, "presence_penalty": 0.0,
-        "repeat_penalty": 1.1, "max_tokens": max_tokens, "stream": False}
+        "top_p": 0.95, "top_k": 40, "min_p": 0.08, "presence_penalty": 0.0,
+        "repeat_penalty": 1.03, "max_tokens": max_tokens, "stream": False}
     if not structured and response_schema is None:
         payload["temperature"] = 0.65 if "description" in data else 0.35
-        payload["repeat_penalty"] = 1.06 if "description" in data else 1.15
+        payload["repeat_penalty"] = 1.03
         if "description" not in data:
             payload["stop"] = ["\n"]
     if structured:
@@ -89,7 +64,7 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
                                       "json_schema": {"name": "visual_plan", "schema": schema}}
     if response_schema is not None:
         payload["temperature"] = 0.4
-        payload["repeat_penalty"] = 1.06
+        payload["repeat_penalty"] = 1.03
         payload["response_format"] = {"type": "json_schema",
                                       "json_schema": {"name": "scene_prompts", "schema": response_schema}}
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
