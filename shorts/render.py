@@ -8,13 +8,17 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from .fonts import FONT_DIR, font_path
+from .progress import log
 from .styles import (WIDTH, HEIGHT, FPS, HOOK_Y, CAPTION_Y, THUMB_Y, CAPTION_BOUNDS,
                      SPEAKER_Y, BASE_FONT_SIZE, CAPTION_STYLE, HOOK_DESIGN, speaker_color, style)
 from .timing import synthesize, word_times, merge_functions, normalized
 
 
 def run(*args):
-    subprocess.run([str(arg) for arg in args], check=True)
+    try:
+        subprocess.run([str(arg) for arg in args], check=True)
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"{Path(str(args[0])).name} failed (exit {exc.returncode}); see stderr above") from exc
 
 
 def category_font(category, size):
@@ -226,7 +230,9 @@ def render(narration, plan, images, output, category=24):
         with Image.open(images / "00.png") as base, Image.open(thumb_overlay) as overlay:
             Image.alpha_composite(base.convert("RGBA"), overlay.convert("RGBA")).convert("RGB").save(output / "thumbnail.png")
         wav = tmp / "speech.wav"
+        log("AUDIO | synthesizing English speech")
         words, duration = synthesize(narration, wav)
+        log(f"AUDIO | {duration:.1f}s source | {len(words)} words | target 30s")
         speed = duration / 30
         factors = []
         while speed > 2:
@@ -241,6 +247,7 @@ def render(narration, plan, images, output, category=24):
         run("ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", audio_filter, fitted)
         clips = []
         for i in range(6):
+            log(f"VIDEO | scene {i+1}/6 | Ken Burns 100–108%")
             clip = tmp / f"clip{i}.mp4"
             # Each scene starts at exactly 100% or 108%, then moves toward the other bound.
             z = "min(1.08,1+0.08*on/119)" if i % 2 == 0 else "max(1,1.08-0.08*on/119)"
@@ -280,6 +287,8 @@ def render(narration, plan, images, output, category=24):
                     "pop_scale": 1.12 if rapid else 1.0, "pop_duration_sec": 0.09 if rapid else 0.0,
                     "tokens": stream}}
         (output / "word_stream.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        log(f"CAPTIONS | {len(stream)} timed blocks | {spec['mode']}")
+        log("VIDEO | final encode | 1080x1920 / 24 fps / 30s")
         # Burn captions during final encoding so the hook stays independent.
         run("ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
             "-i", fitted, "-vf", f"ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0", "-map", "1:a:0",
