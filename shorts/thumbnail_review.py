@@ -875,26 +875,15 @@ def render_stage():
     category = source.get("category_id")
     visual = plan["visual_prompt"]
     anchor = shared_atmosphere(category, plan.get("source_brief", visual))
-    candidates = []
-    for seed in (42, 137, 271):
-        try:
-            frame = generate_background(visual, original, thumbnail_label=label,
-                                        category=category, anchor=anchor, seed=seed)
-            score = thumbnail_quality_score(frame)
-            candidates.append((score, seed, frame))
-            audit("thumbnail_candidate", seed=seed, score=score)
-            log(f"THUMBNAIL | candidate {len(candidates)}/3 | score={score:.2f}")
-        except Exception as exc:
-            log(f"WARN | thumbnail candidate | {type(exc).__name__}")
-    if not candidates:
-        raise RuntimeError("No AI thumbnail candidate was generated")
-    score, seed, background = max(candidates, key=lambda item: item[0])
-    audit("thumbnail_selection", seed=seed, score=score, candidates=len(candidates),
-          criterion="local sharpness and contrast")
+    seed = 42
+    log("THUMBNAIL | generating one image")
+    background = generate_background(visual, original, thumbnail_label=label,
+                                     category=category, anchor=anchor, seed=seed)
+    audit("thumbnail_generated", seed=seed, candidates=1)
     generated = engraved_nameplate(background, label)
     generated.save(OUT / "new_thumbnail.png")
     comparison(original, generated, titles, [])
-    log(f"OUTPUT | new_thumbnail.png | selected seed={seed}")
+    log(f"OUTPUT | new_thumbnail.png | seed={seed}")
 
 
 if __name__ == "__main__":
