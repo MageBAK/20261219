@@ -86,45 +86,53 @@ def visual_focus(line, brief, number):
     return ranked[-1][1]
 
 
-# Object-free anchors keep the six scenes visually related.
+# One palette per video, with category-appropriate rendering.
 ATMOSPHERE = {
-    "1": "warm cinematic analog", "2": "sleek nocturnal metallic",
-    "10": "moody crimson luminous", "15": "warm softly golden",
-    "17": "vivid daylight energetic", "19": "warm golden atmospheric",
-    "20": "dramatic stylized cinematic", "22": "soft natural candid",
-    "23": "bright playful saturated", "24": "glamorous warm luminous",
-    "25": "neutral cool documentary", "26": "clean bright tactile",
-    "27": "clear soft daylight", "28": "sleek cyan luminous",
-    "29": "muted natural documentary",
+    "1": "warm amber, muted indigo", "2": "cool blue, warm amber",
+    "10": "deep crimson, warm gold", "15": "warm golden, soft cream",
+    "17": "vivid green, warm sunlight", "19": "golden highlights, cool shadows",
+    "20": "cinematic contrast, balanced colors", "22": "soft daylight, warm neutrals",
+    "23": "bright primary colors, warm highlights", "24": "warm gold, deep violet",
+    "25": "neutral gray, cool blue", "26": "clean cream, soft blue",
+    "27": "clear daylight, neutral tones", "28": "cool cyan, warm amber",
+    "29": "muted green, warm daylight",
 }
-
+RENDER_STYLE = {
+    "1": "cinematic film still", "2": "automotive photography",
+    "10": "studio photography", "15": "natural animal photography",
+    "17": "sports editorial photography", "19": "travel photography",
+    "20": "cinematic game concept art", "22": "candid photography",
+    "23": "theatrical photography", "24": "backstage photography",
+    "25": "documentary photography", "26": "product photography",
+    "27": "clear editorial photography", "28": "technical macro photography",
+    "29": "documentary photography",
+}
 SCENE_FRAMING = (
-    "wide establishing shot, expansive environment, environmental storytelling, deep perspective",
-    "dynamic extreme close-up, dramatic low angle, intense focal detail, shallow depth of field",
+    "wide establishing shot, layered foreground, deep perspective",
+    "dynamic extreme close-up, dramatic low angle, shallow depth of field",
 )
 
 
 def shared_atmosphere(category, context):
-    # Choose one palette for the entire video from source context.
     palettes = (
-        (r"\b(underwater|ocean|submerged|diving|abyss)\b", "abyssal turquoise cinematic"),
-        (r"\b(sunset|golden hour|sunrise)\b", "warm golden luminous"),
-        (r"\b(neon|cyberpunk)\b", "sleek neon cinematic"),
-        (r"\b(snow|ice|winter)\b", "cool crystalline cinematic"),
-        (r"\b(night|nocturnal)\b", "moody nocturnal cinematic"),
+        (r"\b(underwater|ocean|submerged|diving|abyss)\b", "abyssal turquoise, warm amber"),
+        (r"\b(sunset|golden hour|sunrise)\b", "warm gold, cool blue"),
+        (r"\b(neon|cyberpunk)\b", "electric cyan, magenta"),
+        (r"\b(snow|ice|winter)\b", "icy blue, warm highlights"),
+        (r"\b(night|nocturnal)\b", "deep blue, warm amber"),
     )
     for pattern, anchor in palettes:
         if re.search(pattern, context, re.I):
             return anchor
-    return ATMOSPHERE.get(str(category), "balanced cinematic natural")
+    return ATMOSPHERE.get(str(category), "balanced natural colors")
 
 
-def assemble_scene_prompt(subject, position, anchor):
-    # Keep the subject first and avoid repeating shared object descriptions.
+def assemble_scene_prompt(subject, position, anchor, category=None):
+    # Subject and action stay first in the short CLIP context.
     subject = " ".join(str(subject).split()[:18]).strip(" ,.")
-    return (f"{subject.upper()}, {SCENE_FRAMING[0 if position == 'before' else 1]}, "
-            f"{anchor}, cinematic vertical composition, layered depth, natural directional light, "
-            "high contrast, no lettering, no text, no watermark.")
+    style = RENDER_STYLE.get(str(category), "cinematic photography")
+    return (f"{subject}, {SCENE_FRAMING[0 if position == 'before' else 1]}, "
+            f"{style}, {anchor}, directional light, detailed textures, no text")
 
 
 def plan_scene_images(source, title):
@@ -196,7 +204,8 @@ def plan_scene_images(source, title):
         except Exception as exc:
             log(f"WARN | scene prompts | {type(exc).__name__}")
     anchor = shared_atmosphere(source.get("category_id"), f"{title} {brief}")
-    prompts = [assemble_scene_prompt(subject, "before" if i % 2 == 0 else "after", anchor)
+    prompts = [assemble_scene_prompt(subject, "before" if i % 2 == 0 else "after", anchor,
+                                     source.get("category_id"))
                for i, subject in enumerate(subjects)]
     scenes = [{"number": i+1, "reference_capture": i//2+1,
                "position": "before" if i % 2 == 0 else "after",
@@ -373,7 +382,22 @@ def prepare_reference(image, thumbnail=False):
     return reference, has_text
 
 
-def generate_background(title, original, scene=0, thumbnail_label=None):
+def fit_clip_prompt(tokenizer, prompt):
+    # Reserve room for the final text exclusion instruction.
+    suffix = ", no text" if prompt.endswith(", no text") else ""
+    body = prompt[:-len(suffix)] if suffix else prompt
+    limit = min(77, tokenizer.model_max_length)
+    words = body.split()
+    while words:
+        candidate = " ".join(words).rstrip(" ,.") + suffix
+        ids = tokenizer(candidate, add_special_tokens=True, truncation=False, verbose=False)["input_ids"]
+        if len(ids) <= limit:
+            return candidate
+        words.pop()
+    return ""
+
+
+def generate_background(title, original, scene=0, thumbnail_label=None, category=None, anchor=None):
     import torch
     from diffusers import StableDiffusionPipeline, StableDiffusionImg2ImgPipeline
     from .assets import SD_MODEL
@@ -382,15 +406,13 @@ def generate_background(title, original, scene=0, thumbnail_label=None):
     dtype = torch.float16 if device == "cuda" else torch.float32
     model = os.environ.get("SD_MODEL", SD_MODEL)
     if thumbnail_label:
-        # Lettering belongs to a physical object in the scene, with no overlay.
-        prompt = (f'Vertical cinematic photograph of {title}. '
-                  f'A prominent contextual physical sign or engraved nameplate reads "{thumbnail_label}". '
-                  "The lettering is part of the object, with realistic material texture, "
-                  "matching perspective, shadows, reflections and scene lighting. "
-                  "Strong central subject, full-frame composition, rich foreground and background, "
-                  "crisp detail, cinematic depth. No floating captions, banners, borders or graphic overlays.")
+        subject = " ".join(str(title).split()[:18]).strip(" ,.")
+        style = RENDER_STYLE.get(str(category), "cinematic photography")
+        palette = anchor or ATMOSPHERE.get(str(category), "natural colors")
+        prompt = (f'{subject}, physical engraved sign reading "{thumbnail_label}", '
+                  f'{style}, layered composition, {palette}, directional light, '
+                  "detailed materials, realistic reflections, no overlay")
     else:
-        # Scene prompts already contain ordered framing and shared style tags.
         prompt = str(title)
     options = {"torch_dtype": dtype, "use_safetensors": True}
     generator = torch.Generator(device=device).manual_seed(42 + int(scene))
@@ -403,10 +425,11 @@ def generate_background(title, original, scene=0, thumbnail_label=None):
                 model, requires_safety_checker=False, **options).to(device)
         PIPELINES[key].set_progress_bar_config(disable=True)
     pipeline = PIPELINES[key]
+    prompt = fit_clip_prompt(pipeline.tokenizer, prompt)
     if original is not None:
         reference, has_text = prepare_reference(original, thumbnail=not scene)
-        result = pipeline(prompt=prompt, image=reference, strength=0.95 if scene or has_text else 0.75,
-                          num_inference_steps=5 if scene or has_text else 4,
+        result = pipeline(prompt=prompt, image=reference, strength=0.95 if has_text else 0.87,
+                          num_inference_steps=5,
                           guidance_scale=0.0, generator=generator).images[0]
     else:
         result = pipeline(prompt=prompt, width=576, height=1024, num_inference_steps=1,
@@ -533,8 +556,10 @@ def render_stage():
     (OUT / "thumbnail_sources.json").write_text(json.dumps(details, indent=2), encoding="utf-8")
     try:
         label = thumbnail_text(titles["new_title"]).upper()
-        background = generate_background(plan.get("thumbnail_visual") or visual_brief(source),
-                                         original, thumbnail_label=label)
+        visual = plan.get("thumbnail_visual") or visual_brief(source)
+        category = source.get("category_id")
+        background = generate_background(visual, original, thumbnail_label=label, category=category,
+                                         anchor=shared_atmosphere(category, visual))
         log("THUMBNAIL | integrated scene lettering requested")
     except Exception as exc:
         log(f"WARN | thumbnail AI unavailable | {type(exc).__name__}")
