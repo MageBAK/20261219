@@ -22,15 +22,17 @@ Optionally set Actions variable `LLAMA_REF` to a compatible llama.cpp commit or 
 
 The workflow downloads Gemma 4 E2B IQ1_S from Xylolabs (approximately 2.35 GB), uses a 4096-token context, and runs SD-Turbo with one inference step and guidance scale 0 at 1080×1920. Native high-resolution generation can exceed the memory or time limits of hosted runners and may introduce visual artifacts. Extreme quantization may reduce narration and JSON reliability. Actions uses one llama slot and stops Gemma after planning, before loading SD-Turbo, to reduce peak memory. A compatible llama.cpp revision is required. The workflow does not use the former GEMMA_GGUF_URL secret.
 
-## Category layouts
+## English category layouts
 
-The 15 templates live in `shorts/styles.py`. They set background prompts, fonts, subtitle word counts, emphasis colors, animation and hook timing. Unknown categories use category 24. The model supplies candidate noun highlights from the narration. A block without a matching noun remains unhighlighted.
+The 15 templates in `shorts/styles.py` select `speaker_word_rapid` or `phrase_fade`, English fonts, thumbnail and background prompts, colors and hook timing. Unknown categories use category 24. The model proposes a fixed uppercase speaker role and candidate highlight nouns.
 
-The canvas is 1080×1920 at 24 FPS. Hook and caption centers are at 16% and 65% of height. Thumbnail lettering is composited onto a controlled, category-colored plaque at 48% height. The generated background may also contain a sign. Caption text is sized within the project safe bounds, with a reserved margin for outlines. SD-Turbo with guidance 0 cannot apply negative conditioning. The prompt includes avoidance instructions. For a compatible model with classifier-free guidance, set SD_GUIDANCE_SCALE above 1 to enable the shared negative prompt.
+Rapid captions use uppercase word groups, merging short function words with the following word. Pop starts at 112% and settles over 90 ms. Phrase captions preserve sentence case and fade without highlights. A gradient covers the speaker and caption area. Speaker and caption centers are at 60% and 64.5% of frame height.
 
-Run `python -m shorts.fonts` before local rendering to download and prepare the category fonts with distinct family names for accurate weight selection. Actions installs them automatically. The layout ratios are project settings and may need adjustment for device UI overlays.
+eSpeak NG word events supply timing for the synthesized audio. Times are scaled to the fitted 30-second track. Missing events are interpolated. The workflow writes `word_stream.json` alongside the video. `examples/sports.json` is an illustrative example with sample timestamps.
 
-See `examples/sports.json` for a fictional category 17 example.
+Run `python -m shorts.fonts` before local rendering to prepare the English fonts. Actions installs them automatically. To export the 15 templates for a spreadsheet, run `python -m shorts.export_templates`. The checked-in CSV is at `examples/category_templates_en.csv`.
+
+The thumbnail text is composited onto a controlled plaque. SD-Turbo with guidance 0 cannot apply negative conditioning. For a compatible model, set SD_GUIDANCE_SCALE above 1 to enable the shared negative prompt.
 
 ## Actions caching
 
@@ -40,10 +42,10 @@ To enable caching of the default public SD-Turbo weights, set the repository Act
 
 ## Local use
 
-Install Python 3.11, FFmpeg with libx264 and libass, eSpeak NG and DejaVu fonts. Install `requirements-image.txt`, start a compatible llama-server on port 8080 with your GGUF, set `YOUTUBE_API_KEY`, then run `python -m shorts plan`, stop llama-server, and run `python -m shorts render` to release model memory before image generation. The `python -m shorts` command runs both stages in one command and leaves the external server running. Set `LLM_URL` or `SD_MODEL` to override the local server or diffusion model.
+Install Python 3.11, FFmpeg with libx264 and libass, eSpeak NG with libespeak-ng and DejaVu fonts. Install `requirements-image.txt`, start a compatible llama-server on port 8080 with your GGUF, set `YOUTUBE_API_KEY`, then run `python -m shorts plan`, stop llama-server, and run `python -m shorts render` to release model memory before image generation. The `python -m shorts` command runs both stages in one command and leaves the external server running. Set `LLM_URL` or `SD_MODEL` to override the local server or diffusion model.
 
 Run tests with `python -m unittest discover -s tests -v`.
 
 ## Limitations
 
-Captions use proportional word timing, so they may drift from speech. SD-Turbo disables classifier-free guidance, so negative prompts cannot be applied by the default image pipeline. Review generated facts and imagery before publishing. The YouTube chart is a regional popularity chart and does not establish an absolute ranking of all US Shorts.
+Word timings depend on eSpeak word events and can be interpolated when events are missing. Pop and fade are sampled at 24 FPS. SD-Turbo disables classifier-free guidance, so negative prompts cannot be applied by the default image pipeline. Review generated facts and imagery before publishing. The YouTube chart is a regional popularity chart and does not establish an absolute ranking of all US Shorts.
