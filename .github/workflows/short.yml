@@ -117,9 +117,9 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: models/gemma.gguf
-          key: gemma-4-e2b-q4-k-m-gguf-v1
+          key: gemma-4-e2b-iq1-s-gguf-v1
           restore-keys: |
-            gemma-4-e2b-q4-k-m-gguf-
+            gemma-4-e2b-iq1-s-gguf-
 
       - name: Download Gemma
         id: download-gemma
@@ -128,7 +128,7 @@ jobs:
         run: |
           echo "Downloading Gemma GGUF"
           curl -fsSL \
-            'https://huggingface.co/Xylolabs/gemma-4-E2B-GGUF/resolve/main/gemma-4-E2B-Q4_K_M.gguf' \
+            'https://huggingface.co/Xylolabs/gemma-4-E2B-GGUF/resolve/main/gemma-4-E2B-IQ1_S.gguf' \
             -o models/gemma.gguf.tmp
           test "$(head -c 4 models/gemma.gguf.tmp)" = GGUF
           mv models/gemma.gguf.tmp models/gemma.gguf
