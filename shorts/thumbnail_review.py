@@ -117,12 +117,12 @@ def evaluate_thumbnail_feedback(image, video_id, effective_prompt):
 
 def thumbnail_subject_fallback(brief):
     """Prefer a concrete source sentence over promotional title copy."""
-    sentences = [p.strip(" ,.!?") for p in re.split(r"[.!?]+\\s*", brief) if p.strip(" ,.!?")]
-    concrete = re.compile(r"\\b(bell|diver|ruins|arch|car|person|people|animal|cat|dog|device|"
-                          r"machine|phone|building|vehicle|food|player|athlete|instrument|forest|city)\\b", re.I)
+    sentences = [p.strip(" ,.!?") for p in re.split(r"[.!?]+\s*", brief) if p.strip(" ,.!?")]
+    concrete = re.compile(r"\b(bell|diver|ruins|arch|car|person|people|animal|cat|dog|device|"
+                          r"machine|phone|building|vehicle|food|player|athlete|instrument|forest|city)\b", re.I)
     chosen = next((p for p in sentences if concrete.search(p)), sentences[0] if sentences else brief)
-    chosen = re.sub(r"^(let|get ready to)\\s+", "", chosen, flags=re.I)
-    chosen = re.split(r"\\b(and take you|filled with untold|for more|subscribe)\\b", chosen, maxsplit=1, flags=re.I)[0]
+    chosen = re.sub(r"^(let|get ready to)\s+", "", chosen, flags=re.I)
+    chosen = re.split(r"\b(and take you|filled with untold|for more|subscribe)\b", chosen, maxsplit=1, flags=re.I)[0]
     return " ".join(chosen.split()[:22]).strip(" ,.")
 
 
@@ -143,8 +143,8 @@ def plan_thumbnail(source, title):
                                     "visual_feedback": {k: feedback.get(k, []) for k in ("present", "weak")}},
                            100, partial=True)
             candidate = raw.strip().splitlines()[0].strip(' "`') if raw.strip() else ""
-            candidate = re.split(r"[.!?](?:\\s|$)", candidate, maxsplit=1)[0]
-            candidate = re.sub(r"^(prompt|description)\\s*:\\s*", "", candidate, flags=re.I)
+            candidate = re.split(r"[.!?](?:\s|$)", candidate, maxsplit=1)[0]
+            candidate = re.sub(r"^(prompt|description)\s*:\s*", "", candidate, flags=re.I)
             if 6 <= len(candidate.split()) <= 32 and re.search(r"[A-Za-z]{3}", candidate):
                 prompt = candidate
         except Exception as exc:
