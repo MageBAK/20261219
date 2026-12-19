@@ -2,8 +2,6 @@
 import os
 from pathlib import Path
 
-from PIL import Image
-
 from .plan import image_prompt
 from .styles import style
 
@@ -22,12 +20,15 @@ def generate_images(plan, directory, category=None):
         os.environ.get("SD_MODEL", "stabilityai/sd-turbo"), torch_dtype=dtype
     ).to(device)
     pipeline.set_progress_bar_config(disable=True)
+    pipeline.enable_attention_slicing()
+    pipeline.enable_vae_tiling()
+    pipeline.enable_vae_slicing()
     prompts = [plan["thumbnail"]["prompt"]] + [scene["prompt"] for scene in plan["scenes"]]
     for index, scene in enumerate(prompts):
         generator = torch.Generator(device=device).manual_seed(42)
         # SD-Turbo uses guidance_scale=0 to disable classifier-free guidance.
         # Negative prompts therefore cannot be applied by this pipeline.
         prompt = image_prompt(scene + ", " + style(category), plan["visual_bible"])
-        image = pipeline(prompt=prompt, width=288, height=512, num_inference_steps=1,
+        image = pipeline(prompt=prompt, width=1080, height=1920, num_inference_steps=1,
                          guidance_scale=0.0, generator=generator).images[0]
-        image.resize((1080, 1920), Image.Resampling.LANCZOS).save(directory / f"{index:02d}.png")
+        image.save(directory / f"{index:02d}.png")
