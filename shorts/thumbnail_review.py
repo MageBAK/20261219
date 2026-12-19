@@ -110,7 +110,8 @@ def plan_scene_images(source, title):
                "position": "before" if i % 2 == 0 else "after",
                "narration": lines[i], "prompt": prompts[i]} for i in range(6)]
     (OUT / "scene_plan.json").write_text(json.dumps(
-        {"narration": narration, "thumbnail_visual": brief, "scenes": scenes},
+        {"narration": narration, "thumbnail_visual": brief, "top_hook": thumbnail_text(title).upper(),
+         "scenes": scenes},
         ensure_ascii=False, indent=2), encoding="utf-8")
     log("SCENES | six images planned from source and narration")
 
@@ -341,9 +342,43 @@ def comparison(original, generated, titles, captures):
     board.save(OUT / "thumbnail_comparison.png")
 
 
+def scene_overlay(frame, narration, hook, font_size, color):
+    """Preview the persistent hook and one punctuation-free word."""
+    canvas = frame.convert("RGBA")
+    overlay = Image.new("RGBA", SIZE)
+    draw = ImageDraw.Draw(overlay)
+    hook = " ".join(hook.upper().split()[:5])
+    hook_size = 62
+    face = font(hook_size)
+    while draw.textlength(hook, font=face) > 900 and hook_size > 20:
+        hook_size -= 2
+        face = font(hook_size)
+    width = draw.textlength(hook, font=face)
+    y = round(SIZE[1] * 0.16)
+    draw.rounded_rectangle((540-width/2-22, y-hook_size*.68, 540+width/2+22, y+hook_size*.68),
+                           radius=12, fill="#FFD60A")
+    draw.text((540, y), hook, font=face, anchor="mm", fill="#111111")
+    words = ["".join(c for c in word if c.isalnum()) for word in str(narration).split()]
+    words = [word.upper() for word in words if word]
+    if words:
+        measure = font(100)
+        word = max(words, key=lambda w: measure.getlength(w))
+        face = font(font_size)
+        draw.text((497, round(SIZE[1]*0.648)), word, font=face, anchor="mm",
+                  fill=color, stroke_width=max(3, font_size//24), stroke_fill="#161616")
+    return Image.alpha_composite(canvas, overlay).convert("RGB")
+
+
 def scene_sequence(original, captures, source, plan):
     directory = OUT / "scene_images"
     directory.mkdir(exist_ok=True)
+    from .styles import word_font_size, style
+    captions = OUT / "captioned_scenes"
+    captions.mkdir(exist_ok=True)
+    size = word_font_size(plan.get("narration", ""), font(100))
+    hook = plan.get("top_hook") or thumbnail_text(source.get("title", "")).upper()
+    color = style(source.get("category_id", 24))["color"]
+    log(f"CAPTIONS | one word | size={size} | persistent hook={hook}")
     by_index = {c["index"]: c["image"] for c in captures}
     frames = []
     for scene in plan["scenes"]:
@@ -360,7 +395,9 @@ def scene_sequence(original, captures, source, plan):
             frame = ImageOps.fit(trim_letterbox(reference), SIZE, method=Image.Resampling.LANCZOS)
             label = f"{number} / REFERENCE FALLBACK"
         frame.save(directory / f"{number:02d}.png")
-        frames.append((label, frame))
+        preview = scene_overlay(frame, scene.get("narration", ""), hook, size, color)
+        preview.save(captions / f"{number:02d}.png")
+        frames.append((label, preview))
         log(f"SCENE | {number}/6 | {label}")
     board = Image.new("RGB", (len(frames)*330 + 20, 640), "#181B20")
     draw = ImageDraw.Draw(board)
