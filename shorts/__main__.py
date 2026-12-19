@@ -52,6 +52,13 @@ def warning_result(output, stage_name, exc):
         report.write(f"{stage_name}: {type(exc).__name__}: {exc}\n")
 
 
+def audio(output):
+    from .timing import prepare_speech
+    data = load_plan(output)
+    with stage("03 / English speech and word timing"):
+        prepare_speech(data["narration"], output, data["source"].get("category_id", 24))
+
+
 def images(output):
     from .images import generate_images
     data = load_plan(output)
@@ -78,7 +85,7 @@ def video(output):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=("collect", "plan", "images", "video", "render", "all"),
+    parser.add_argument("stage", choices=("collect", "plan", "audio", "images", "video", "render", "all"),
                         nargs="?", default="all")
     parser.add_argument("--source", help="Previously selected source JSON for planning")
     args = parser.parse_args()
@@ -87,6 +94,8 @@ def main():
         select_source(output)
     if args.stage in ("plan", "all"):
         prepare(output, args.source)
+    if args.stage in ("audio", "render", "all"):
+        audio(output)
     if args.stage in ("images", "render", "all"):
         images(output)
     if args.stage in ("video", "render", "all"):
