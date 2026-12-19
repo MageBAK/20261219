@@ -125,7 +125,9 @@ def plan_thumbnail(source, title):
             system = os.environ.get("SHORTS_THUMBNAIL_PROMPT") or (
                 "Art-direct one vertical thumbnail. Return JSON with a prompt string. "
                 "Describe a concrete central subject, distinctive materials, foreground and background, "
-                "directional lighting and a contrasting palette. Place a small blank inset nameplate "
+                "believable proportions, depth, surface materials, coherent perspective and contact shadows "
+                "for solid objects; preserve natural anatomy for living subjects. "
+                "Use directional lighting and a contrasting palette. Place a small blank inset nameplate "
                 "on a central structure in the lower middle. Use source-consistent details. "
                 "Avoid text, logos, overlays and generic filler. "
                 "If feedback exists, omit redundant optional cues marked present, prioritize weak cues, "
@@ -294,6 +296,23 @@ def source_scene_subjects(contexts, brief, title):
         used[chosen] += 1
         subjects.append(chosen)
     return subjects
+
+
+def object_render_cues(subject):
+    """Use physical rendering cues for recognizable solid objects."""
+    patterns = (
+        (r"\b(car|vehicle|truck|motorcycle|aircraft|train|boat)\b",
+         "curved bodywork, clear panel seams, environment reflections"),
+        (r"\b(machine|machinery|engine|robot|chip|circuit|device|phone|computer|bell|submersible|structure)\b",
+         "machined edges, visible bevels, material-specific reflections"),
+        (r"\b(tool|object|product|bottle|glass|metal|sculpture|artifact|furniture|camera)\b",
+         "solid geometry, material-specific reflections, fine surface texture"),
+    )
+    for pattern, cues in patterns:
+        if re.search(pattern, str(subject), re.I):
+            return ("physically based 3D rendering, " + cues +
+                    ", realistic light falloff, contact shadows where surfaces meet")
+    return ""
 
 
 def material_cues(subject, category):
@@ -667,12 +686,14 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         style = RENDER_STYLE.get(str(category), "cinematic photography")
         palette = anchor or ATMOSPHERE.get(str(category), "natural colors")
         texture = material_cues(subject, category)
+        geometry = object_render_cues(subject)
         source_palette = thumbnail_palette(original)
         palette = ", ".join(part for part in (source_palette, palette) if part)
         # Put the subject and its setting first so they survive CLIP truncation.
-        prompt = (f"{subject}, {texture}, intricate layered surroundings, "
+        prompt = (f"{subject}, {geometry}, {texture}, intricate layered surroundings, "
                   "foreground framing, deep focus, directional lighting, "
                   f"{palette}, {style}, blank inset nameplate on central structure, no text")
+        prompt = re.sub(r",\s*,", ",", prompt)
     else:
         prompt = str(title)
     if thumbnail_label and feedback:
