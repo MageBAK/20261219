@@ -781,23 +781,27 @@ def restore_logo_relief(image, original):
     border = np.concatenate((distance[:, :24], distance[:, -24:]), axis=1)
     threshold = max(28.0, float(np.percentile(border, 98)) + 8)
     alpha = np.clip((distance - threshold) / 24, 0, 1)
-    alpha[:, :28] = 0
-    alpha[:, -28:] = 0
+    # Keep illumination and the outer canvas outside the relief mask.
+    yy, xx = np.mgrid[0:576, 0:576]
+    bounds = (np.clip((xx - 35) / 24, 0, 1) * np.clip((541 - xx) / 24, 0, 1)
+              * np.clip((yy - 58) / 24, 0, 1) * np.clip((526 - yy) / 24, 0, 1))
+    alpha *= bounds
     mask = Image.fromarray((alpha * 255).astype("uint8"), "L").resize((1080, 1080), Image.Resampling.LANCZOS)
     source = source.resize((1080, 1080), Image.Resampling.LANCZOS).convert("RGBA")
     layer = Image.new("RGBA", SIZE)
     layer.paste(source, (0, 420))
     full = Image.new("L", SIZE)
     full.paste(mask, (0, 420))
-    # The diffusion output can shift the logo. Keep the source center intact
-    # and blend generated pixels only around its outer edges.
+    # Keep the source lighting continuous to the frame edges; diffusion may shift the logo.
     source_canvas = prepare_thumbnail_structure(original).resize(SIZE, Image.Resampling.LANCZOS).convert("RGBA")
-    canvas = image.convert("RGBA")
-    center_mask = Image.new("L", SIZE)
-    from PIL import ImageDraw
-    ImageDraw.Draw(center_mask).rectangle((0, 420, 1079, 1499), fill=255)
-    center_mask = center_mask.filter(ImageFilter.GaussianBlur(18))
-    canvas = Image.composite(source_canvas, canvas, center_mask)
+    canvas = source_canvas.copy()
+    # A small blend in the lower background retains generated texture without
+    # introducing a second logo or altering the upper light gradient.
+    blend_mask = Image.new("L", SIZE)
+    for row in range(1536, SIZE[1]):
+        opacity = round(28 * (row - 1536) / (SIZE[1] - 1536))
+        ImageDraw.Draw(blend_mask).line((0, row, SIZE[0], row), fill=opacity)
+    canvas = Image.composite(image.convert("RGBA"), canvas, blend_mask)
     for offset in range(12, 0, -1):
         shade = Image.new("RGBA", SIZE, (24, 45, 45, 255))
         shade.putalpha(ImageChops.offset(full, offset, offset))
@@ -828,23 +832,52 @@ def additional_thumbnail_phrase(title):
 
 
 def prepare_thumbnail_structure(image):
-    """Preserve the central source composition in a vertical reference canvas."""
+    """Preserve the source center and smoothly extend its lighting to the frame edges."""
     clean = trim_letterbox(image).convert("RGB")
     center = ImageOps.fit(clean, (576, 576), method=Image.Resampling.LANCZOS)
+    if is_logo_card(image):
+        import numpy as np
+        rgb = np.asarray(center, dtype=np.float32)
+        canvas = np.zeros((1024, 576, 3), dtype=np.float32)
+        canvas[224:800] = rgb
+        # Progressively smooth each boundary profile as it extends outward.
+        # No source strip is stretched vertically across the frame.
+        for upper, length in ((True, 224), (False, 224)):
+            edge = rgb[0 if upper else -1]
+            profiles = []
+            for sigma in (2, 8, 20, 40, 70):
+                radius = int(sigma * 3)
+                xx = np.arange(-radius, radius + 1, dtype=np.float32)
+                kernel = np.exp(-0.5 * (xx / sigma) ** 2)
+                kernel /= kernel.sum()
+                padded = np.pad(edge, ((radius, radius), (0, 0)), mode="edge")
+                profiles.append(np.stack([np.convolve(padded[:, c], kernel, mode="valid")
+                                          for c in range(3)], axis=1))
+            for d in range(length):
+                t = (d + 1) / length
+                position = min(3.999, t * 4)
+                lo = int(position)
+                mix = position - lo
+                profile = profiles[lo] * (1-mix) + profiles[lo+1] * mix
+                seam = np.exp(-(d + 1) / 12.0)
+                profile = edge * seam + profile * (1-seam)
+                profile *= 1 + (0.07 if upper else -0.06) * t
+                row = 223-d if upper else 800+d
+                canvas[row] = profile
+        return Image.fromarray(np.clip(canvas, 0, 255).astype("uint8"), "RGB")
     canvas = Image.new("RGB", (576, 1024))
-    # Extend the source's outer bands without repeating its central logo or subject.
     top = center.crop((0, 0, 576, 36)).resize((576, 250), Image.Resampling.BICUBIC)
     bottom = center.crop((0, 540, 576, 576)).resize((576, 250), Image.Resampling.BICUBIC)
     canvas.paste(top.filter(ImageFilter.GaussianBlur(12)), (0, 0))
     canvas.paste(bottom.filter(ImageFilter.GaussianBlur(12)), (0, 774))
     canvas.paste(center, (0, 224))
-    # Blend the horizontal joins while leaving the central subject intact.
     for start, end, band in ((224, 256, top), (768, 800, bottom)):
         for row in range(start, end):
             alpha = (row - start) / (end - start - 1)
             if start > 500:
                 alpha = 1.0 - alpha
-            band_row = band.crop((0, max(0, min(249, row - start)), 576, max(0, min(249, row - start)) + 1))
+            index = max(0, min(249, row - start))
+            band_row = band.crop((0, index, 576, index + 1))
             current = canvas.crop((0, row, 576, row + 1))
             canvas.paste(Image.blend(band_row, current, alpha), (0, row))
     return canvas
@@ -871,7 +904,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         if thumbnail_label and is_logo_card(original):
             prompt = ("original graphic logo, faithful original lettering and silhouette, "
                       "raised embossed letters, beveled edges, subtle metallic depth, "
-                      "soft directional lighting, dimensional shadow, clean background")
+                      "soft light entering from the top edge, continuous smooth light gradient, "
+                      "subtle dimensional shadow on lettering only, clean background")
         else:
             prompt = (f"{subject}, preserve source silhouette and composition, "
                   "dimensional sculpted surfaces, coherent perspective, realistic depth, "
