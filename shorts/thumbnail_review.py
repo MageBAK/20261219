@@ -100,11 +100,14 @@ def source_visual_anchor(source, brief):
 
 
 def anchor_thumbnail_subject(prompt, anchor, source_text):
-    if not anchor or re.search(r"\b" + re.escape(anchor) + r"\b", prompt, re.I):
+    if not anchor:
         return prompt
-    if anchor == "diving bell" and not re.search(r"\bdivers?\b", source_text, re.I):
-        return "large diving bell descending underwater, submerged ruins, riveted metal hull"
-    return f"large {anchor} in foreground, {prompt}"
+    # A single named object remains the focal point even when feedback favors another cue.
+    if anchor == "diving bell":
+        return "single large diving bell suspended by a cable underwater, riveted metal hull, glass portholes, sunken coral ruins"
+    if re.search(r"\b" + re.escape(anchor) + r"\b", prompt, re.I):
+        return prompt
+    return f"single large {anchor} in foreground, {prompt}"
 
 
 
@@ -766,9 +769,9 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         source_palette = thumbnail_palette(original)
         palette = ", ".join(part for part in (source_palette, palette) if part)
         # Put the subject and its setting first so they survive CLIP truncation.
-        prompt = (f"{subject}, large foreground subject, clear silhouette, {geometry}, {texture}, "
+        prompt = (f"{subject}, single dominant subject, clear silhouette, {texture}, {geometry}, "
                   "layered background, deep focus, directional lighting, "
-                  f"{palette}, {style}, blank inset nameplate on central structure, no text")
+                  f"{palette}, {style}, no text")
         prompt = re.sub(r",\s*,", ",", prompt)
     else:
         prompt = str(title)
@@ -824,86 +827,26 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
 
 
 def engraved_nameplate(image, label):
-    """Project a textured, beveled nameplate into the thumbnail plane."""
-    import numpy as np
-    import random
-
-    width, height = 880, 240
-    rng = np.random.default_rng(42)
-    y = np.linspace(0, 1, height)[:, None]
-    x = np.linspace(0, 1, width)[None, :]
-    light = 1.0 + 0.26 * np.cos((y - 0.18) * np.pi * 2) - 0.15 * x
-    grain = rng.normal(0, 5, (height, width)) + rng.normal(0, 2, (height, 1))
-    sample = ImageOps.fit(image.convert("L"), (width, height), method=Image.Resampling.LANCZOS)
-    sample = np.asarray(sample, dtype=np.float32)
-    grain += (sample - sample.mean()) * 0.12
-    base = np.array([65, 70, 65], dtype=np.float32)
-    pixels = np.clip(light[:, :, None] * base + grain[:, :, None], 0, 255).astype("uint8")
-    plate = Image.fromarray(pixels, "RGB").convert("RGBA")
-    mask = Image.new("L", (width, height))
-    ImageDraw.Draw(mask).rounded_rectangle((1, 1, width-2, height-2), radius=22, fill=255)
-    plate.putalpha(mask)
-    draw = ImageDraw.Draw(plate)
-    draw.rounded_rectangle((3, 3, width-4, height-4), 20, outline="#a5a38b", width=5)
-    draw.rounded_rectangle((11, 11, width-12, height-12), 15, outline="#292c29", width=4)
-    draw.rounded_rectangle((20, 20, width-21, height-21), 12, outline="#888775", width=2)
-    scratch = random.Random(42)
-    for _ in range(85):
-        sx, sy = scratch.randint(25, width-55), scratch.randint(25, height-25)
-        draw.line((sx, sy, sx + scratch.randint(3, 25), sy + scratch.choice((-1, 0, 1))),
-                  fill=scratch.choice(("#57594d", "#777765", "#474a40")), width=1)
-    for sx, sy in ((34, 34), (width-35, 34), (34, height-35), (width-35, height-35)):
-        draw.ellipse((sx-11, sy-10, sx+11, sy+12), fill="#20231f")
-        draw.ellipse((sx-9, sy-10, sx+8, sy+7), fill="#898b78", outline="#b0ad91", width=2)
-        draw.line((sx-5, sy+3, sx+5, sy-5), fill="#353931", width=3)
-
+    """Composite beveled lettering directly over the scene without a floating panel."""
+    canvas = image.convert("RGBA")
+    draw = ImageDraw.Draw(canvas)
     text = " ".join(str(label).upper().split()) or "UNTITLED"
-    for font_size in range(78, 15, -2):
-        face = font(font_size)
-        lines = wrap(draw, text, face, width-140)
-        if len(lines) <= 2 and all(draw.textlength(line, font=face) <= width-140 for line in lines):
+    for size in range(104, 35, -2):
+        face = font(size)
+        lines = wrap(draw, text, face, int(SIZE[0] * 0.76))
+        if len(lines) <= 2 and all(draw.textlength(line, font=face) <= SIZE[0] * 0.76 for line in lines):
             break
-    line_height = round(font_size * 1.12)
-    top = (height - line_height * len(lines)) / 2
-    for i, line in enumerate(lines):
-        ty = top + i * line_height + line_height / 2
-        draw.text((width/2+3, ty+4), line, font=face, anchor="mm", fill="#20231f",
-                  stroke_width=2, stroke_fill="#20231f")
-        draw.text((width/2-1, ty-2), line, font=face, anchor="mm", fill="#b8ad86")
-        draw.text((width/2, ty), line, font=face, anchor="mm", fill="#bda46c",
-                  stroke_width=1, stroke_fill="#77745b")
-
-    # Select a relatively flat central surface near the requested nameplate position.
-    from PIL import ImageStat
-    small = image.convert("L").resize((270, 480), Image.Resampling.LANCZOS)
-    edges = small.filter(ImageFilter.FIND_EDGES)
-    def surface_score(top):
-        box = (30, top, 240, top + 54)
-        interior = (36, top + 6, 234, top + 48)
-        border = ImageStat.Stat(edges.crop(box)).mean[0]
-        detail = ImageStat.Stat(edges.crop(interior)).mean[0]
-        return border - 0.65 * detail
-    top = max((240, 258, 276, 294), key=surface_score)
-    x0, y0 = SIZE[0] * 0.11, SIZE[1] * top / 480
-    plate_height = SIZE[1] * 54 / 480
-    quad = [(x0, y0+10), (SIZE[0]*0.89, y0-8),
-            (SIZE[0]*0.88, y0+plate_height-8), (x0+8, y0+plate_height+10)]
-    source = [(0, 0), (width-1, 0), (width-1, height-1), (0, height-1)]
-    rows, values = [], []
-    for (dx, dy), (sx, sy) in zip(quad, source):
-        rows.extend(([dx, dy, 1, 0, 0, 0, -sx*dx, -sx*dy],
-                     [0, 0, 0, dx, dy, 1, -sy*dx, -sy*dy]))
-        values.extend((sx, sy))
-    coeff = np.linalg.solve(np.asarray(rows), np.asarray(values)).tolist()
-    projected = plate.transform(SIZE, Image.Transform.PERSPECTIVE, coeff, Image.Resampling.BICUBIC)
-    shadow = Image.new("RGBA", SIZE, (12, 16, 13, 0))
-    shadow_alpha = Image.new("L", SIZE)
-    shadow_alpha.paste(projected.getchannel("A"), (3, 8))
-    shadow.putalpha(shadow_alpha.filter(ImageFilter.GaussianBlur(9)).point(lambda a: int(a * 0.65)))
-    canvas = Image.alpha_composite(image.convert("RGBA"), shadow)
-    canvas = Image.alpha_composite(canvas, projected)
-    audit("thumbnail_nameplate", label=text, quadrilateral=quad, material="brushed metal",
-          method="perspective textured bevel")
+    line_height = round(size * 1.08)
+    top = round(SIZE[1] * 0.64) - len(lines) * line_height // 2
+    for index, line in enumerate(lines):
+        x, y = SIZE[0] // 2, top + index * line_height
+        draw.text((x + 3, y + 5), line, font=face, anchor="mt", fill=(20, 23, 22, 230),
+                  stroke_width=4, stroke_fill=(20, 23, 22, 230))
+        draw.text((x, y - 2), line, font=face, anchor="mt", fill="#f3dca4",
+                  stroke_width=1, stroke_fill="#5d5039")
+        draw.text((x, y), line, font=face, anchor="mt", fill="#c9ad72",
+                  stroke_width=1, stroke_fill="#77633e")
+    audit("thumbnail_lettering", label=text, y_ratio=0.64, method="beveled scene lettering")
     return canvas.convert("RGB")
 
 
