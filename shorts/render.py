@@ -1,13 +1,16 @@
 """Render category-specific graphics and centered Ken Burns clips."""
+import json
+import re
 import subprocess
 import tempfile
-import wave
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
 from .fonts import FONT_DIR, font_path
-from .styles import WIDTH, HEIGHT, FPS, HOOK_Y, CAPTION_Y, THUMB_Y, CAPTION_BOUNDS, style
+from .styles import (WIDTH, HEIGHT, FPS, HOOK_Y, CAPTION_Y, THUMB_Y, CAPTION_BOUNDS,
+                     SPEAKER_Y, speaker_color, style)
+from .timing import synthesize, word_times, merge_functions, normalized
 
 
 def run(*args):
@@ -18,14 +21,14 @@ def category_font(category, size):
     return ImageFont.truetype(str(font_path(style(category)["font"])), size)
 
 
-def fit_font(text, category, size, max_width, max_height):
+def fit_font(text, category, size, width, height):
     while size >= 8:
         font = category_font(category, size)
-        left, top, right, bottom = font.getbbox(text)
-        if right - left <= max_width and bottom - top <= max_height:
+        l, t, r, b = font.getbbox(text)
+        if r-l <= width and b-t <= height:
             return font, size
         size -= 2
-    raise ValueError("Text cannot fit within the layout bounds")
+    raise ValueError("Text cannot fit within layout bounds")
 
 
 def banner(text, path, category, thumbnail=False):
@@ -66,24 +69,61 @@ def ass_time(seconds):
     return f"{centis//360000}:{centis//6000%60:02d}:{centis//100%60:02d}.{centis%100:02d}"
 
 
-def clean_word(word):
-    return "".join(c for c in word.casefold() if c.isalnum())
+def ass_color(hex_color):
+    h = hex_color.lstrip("#")
+    return "&H" + h[4:6] + h[2:4] + h[0:2] + "&"
 
 
-def captions(narration, path, category=24, plan=None):
+def speaker_label(plan, category):
+    label = (plan or {}).get("speaker_label", "")
+    if isinstance(label, str) and re.fullmatch(r"[A-Z]+(?: [A-Z]+)?", label) and len(label) <= 24:
+        return label
+    return "COMMENTATOR" if str(category) == "17" else "HOST"
+
+
+def backplate(path, plan, category):
     spec = style(category)
-    words = narration.split()
+    label = speaker_label(plan, category)
+    canvas = Image.new("RGBA", (WIDTH, HEIGHT))
+    draw = ImageDraw.Draw(canvas)
+    # The gradient is independent of the time-limited top hook.
+    for y in range(round(HEIGHT*.53), round(HEIGHT*.72)):
+        ratio = y / HEIGHT
+        opacity = max(0, min(1, (ratio-.53)/.035, (.72-ratio)/.04))
+        draw.line((0, y, WIDTH, y), fill=(5, 8, 14, round(165*opacity)))
+    font, _ = fit_font(label, category, 36, 650, 38)
+    draw.text((497, SPEAKER_Y), label, font=font, anchor="mm",
+              fill=speaker_color(label, spec), stroke_width=2, stroke_fill="#101010")
+    canvas.save(path)
+    return label
+
+
+def make_stream(words, duration, category, plan=None):
+    spec = style(category)
+    rapid = spec["mode"] == "speaker_word_rapid"
+    scaled = [{"text": w["text"], "start": 30*w["start"]/duration,
+               "end": 30*w["end"]/duration} for w in words] if duration > 0 else []
+    if rapid:
+        chunks = merge_functions(scaled)
+    else:
+        chunks = [{"text": " ".join(w["text"] for w in scaled[i:i+4]),
+                   "start": scaled[i]["start"], "end": scaled[min(i+4,len(scaled))-1]["end"]}
+                  for i in range(0, len(scaled), 4)]
+    nouns = {normalized(w) for w in (plan or {}).get("highlight_words", []) if isinstance(w, str)}
+    for chunk in chunks:
+        raw = chunk["text"]
+        chunk["highlight"] = rapid and any(normalized(w) in nouns for w in raw.split())
+        chunk["text"] = raw.upper() if rapid else raw
+    return chunks
+
+
+def captions(narration, path, category=24, plan=None, words=None, duration=30):
+    spec = style(category)
+    rapid = spec["mode"] == "speaker_word_rapid"
+    if words is None:
+        words = word_times(narration, [], 30)
+    stream = make_stream(words, duration, category, plan)
     font = category_font(category, 48).getname()[0]
-    nouns = {clean_word(w) for w in (plan or {}).get("highlight_words", []) if isinstance(w, str)}
-    color = {"레드": "&H004040FF&", "옐로": "&H006BEBFF&", "시안": "&H00FFFF00&"}.get(spec["highlight"])
-    # Each preset has its own outline, shadow and box treatment.
-    preset = {
-        "cinematic_minimal": (1, 2, 1, "&H00101010"),
-        "word_highlight": (1, 4, 1, "&H00101010"),
-        "film_caption": (3, 5, 0, "&H70101010"),
-        "editorial_box": (3, 8, 0, "&H601E140F"),
-    }[spec["preset"]]
-    border, outline_width, shadow, outline = preset
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -91,27 +131,24 @@ PlayResY: 1920
 WrapStyle: 2
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font},48,&H00FFFFFF,&H00FFFFFF,{outline},&H80000000,0,0,0,0,100,100,0,0,{border},{outline_width},{shadow},5,108,194,0,1
+Style: Default,{font},48,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,0,0,0,0,100,100,0,0,1,3,1,5,108,194,0,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
+    nouns = {normalized(w) for w in (plan or {}).get("highlight_words", []) if isinstance(w, str)}
     events = []
-    step = spec["words"]
-    for i in range(0, len(words), step):
-        start, end = 30*i/len(words), 30*min(i+step, len(words))/len(words)
-        chunk = [w.replace("\\", "").replace("{", "").replace("}", "") for w in words[i:i+step]]
-        # Reserve room for the background and ASS font metric differences.
-        left, top, right, bottom = CAPTION_BOUNDS
-        _, size = fit_font(" ".join(chunk), category, 48, right-left-88, bottom-top-22)
-        if color:
-            for j, w in enumerate(chunk):
-                if clean_word(w) in nouns:
-                    chunk[j] = r"{\c" + color + "}" + w + r"{\c&HFFFFFF&}"
-                    break
-        anim = {"fade": r"\fad(120,120)", "pop": r"\fscx90\fscy90\t(0,120,\fscx100\fscy100)"}.get(spec["animation"], "")
-        tags = r"{\q2\fs" + str(size) + r"\pos(" + str((left+right)//2) + "," + str(CAPTION_Y) + ")" + anim + "}"
-        events.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{tags}{' '.join(chunk)}\n")
+    for token in stream:
+        text = token["text"].replace("\\", "").replace("{", "").replace("}", "")
+        _, size = fit_font(text, category, 48, 600 if rapid else 690, 42)
+        parts = text.split()
+        if rapid and spec["color"]:
+            parts = [r"{\c" + ass_color(spec["color"]) + "}" + w + r"{\c&HFFFFFF&}"
+                     if normalized(w) in nouns else w for w in parts]
+        transition = (r"\fscx112\fscy112\t(0,90,\fscx100\fscy100)" if rapid else r"\fad(140,140)")
+        tags = r"{\q2\fs" + str(size) + r"\pos(497," + str(CAPTION_Y) + ")" + transition + "}"
+        events.append(f"Dialogue: 0,{ass_time(token['start'])},{ass_time(token['end'])},Default,,0,0,0,,{tags}{' '.join(parts)}\n")
     path.write_text(header + "".join(events), encoding="utf-8")
+    return stream
 
 
 def render(narration, plan, images, output, category=24):
@@ -121,18 +158,18 @@ def render(narration, plan, images, output, category=24):
     with tempfile.TemporaryDirectory() as temp:
         tmp = Path(temp)
         hook = tmp / "hook.png"
-        hook_text = ((spec["tag"] + " | ") if spec["hook"] in ("고정", "fixed") else "") + plan["top_hook"]
+        hook_text = ((spec["tag"] + " | ") if spec["hook"] in ("persistent", "fixed") else "") + plan["top_hook"]
+        if spec["mode"] == "speaker_word_rapid":
+            hook_text = hook_text.upper()
         banner(hook_text, hook, category)
+        plate = tmp / "backplate.png"
+        label = backplate(plate, plan, category)
         thumb_overlay = tmp / "thumb_overlay.png"
         banner(plan["thumbnail"]["subtitle"], thumb_overlay, category, True)
         with Image.open(images / "00.png") as base, Image.open(thumb_overlay) as overlay:
             Image.alpha_composite(base.convert("RGBA"), overlay.convert("RGBA")).convert("RGB").save(output / "thumbnail.png")
         wav = tmp / "speech.wav"
-        run("espeak-ng", "-v", "en-us", "-s", "150", "-w", wav, "--", narration)
-        with wave.open(str(wav)) as audio:
-            duration = audio.getnframes() / audio.getframerate()
-        if duration <= 0:
-            raise ValueError("Empty speech")
+        words, duration = synthesize(narration, wav)
         speed = duration / 30
         factors = []
         while speed > 2:
@@ -150,19 +187,32 @@ def render(narration, plan, images, output, category=24):
             clip = tmp / f"clip{i}.mp4"
             # Each scene starts at exactly 100% or 108%, then moves toward the other bound.
             z = "min(1.08,1+0.08*on/119)" if i % 2 == 0 else "max(1,1.08-0.08*on/119)"
-            hook_enable = "1" if spec["hook"] == "고정" else ("lt(t,2)" if spec["hook"] == "0~2초" and i == 0 else "0")
+            hook_enable = "1" if spec["hook"] == "persistent" else ("lt(t,2)" if spec["hook"] == "first_2s" and i == 0 else "0")
             filters = (f"[0:v]scale=1440:2560,zoompan=z='{z}':x='iw/2-iw/zoom/2':"
                        f"y='ih/2-ih/zoom/2':d=120:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1[base];"
-                       f"[base][1:v]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
+                       "[base][1:v]overlay=eof_action=repeat[plate];"
+                       f"[plate][2:v]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
             run("ffmpeg", "-y", "-loglevel", "error", "-i", images / f"{i+1:02d}.png",
-                "-i", hook, "-filter_complex_threads", "1", "-filter_complex", filters,
+                "-i", plate, "-i", hook, "-filter_complex_threads", "1", "-filter_complex", filters,
                 "-map", "[out]", "-frames:v", "120", "-an", "-c:v", "libx264",
                 "-preset", "ultrafast", "-crf", "23", "-threads", "2", clip)
             clips.append(clip)
         listing = tmp / "clips.txt"
         listing.write_text("".join(f"file '{p.name}'\n" for p in clips))
         subs = tmp / "captions.ass"
-        captions(narration, subs, category, plan)
+        stream = captions(narration, subs, category, plan, words, duration)
+        rapid = spec["mode"] == "speaker_word_rapid"
+        manifest = {"category_id": category, "language": "en", "subtitle_mode": spec["mode"],
+                    "font": spec["font"], "thumbnail_text": plan["thumbnail"]["subtitle"],
+                    "top_hook": hook_text, "hook_timing": {"start": 0.0,
+                    "end": 30.0 if spec["hook"] == "persistent" else 2.0 if spec["hook"] == "first_2s" else 0.0,
+                    "persist": spec["hook"] == "persistent"},
+                    "speaker": {"label": label, "color": speaker_color(label, spec), "y_ratio": 0.60},
+                    "word_stream": {"y_ratio": 0.645, "case": "upper" if rapid else "sentence",
+                    "merge_short_function_words": rapid, "transition": "pop" if rapid else "fade",
+                    "pop_scale": 1.12 if rapid else 1.0, "pop_duration_sec": 0.09 if rapid else 0.0,
+                    "tokens": stream}}
+        (output / "word_stream.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         # Burn captions during final encoding so the hook stays independent.
         run("ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
             "-i", fitted, "-vf", f"ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0", "-map", "1:a:0",
