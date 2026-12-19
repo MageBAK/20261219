@@ -1,4 +1,4 @@
-"""Compose graphics and six centered Ken Burns clips into a 30-second Short."""
+"""Render category-specific graphics and centered Ken Burns clips."""
 import subprocess
 import tempfile
 import wave
@@ -6,36 +6,37 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-FPS = 24
-WIDTH, HEIGHT = 1080, 1920
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+from .fonts import FONT_DIR, font_path
+from .styles import WIDTH, HEIGHT, FPS, HOOK_Y, CAPTION_Y, THUMB_Y, style
 
 
 def run(*args):
     subprocess.run([str(arg) for arg in args], check=True)
 
 
-def font(size):
-    return ImageFont.truetype(FONT, size)
+def category_font(category, size):
+    return ImageFont.truetype(str(font_path(style(category)["font"])), size)
 
 
-def fit_text(draw, text, max_width, size):
-    while size > 18 and draw.textlength(text, font=font(size)) > max_width:
-        size -= 2
-    return font(size)
-
-
-def banner(text, path, thumbnail=False):
+def banner(text, path, category, thumbnail=False):
     canvas = Image.new("RGBA", (WIDTH, HEIGHT))
     draw = ImageDraw.Draw(canvas)
-    y = 960 if thumbnail else 210
-    f = fit_text(draw, text, WIDTH - 130, 90 if thumbnail else 64)
-    box = draw.textbbox((0, 0), text, font=f)
-    w, h = box[2] - box[0], box[3] - box[1]
-    draw.rounded_rectangle((WIDTH/2-w/2-28, y-h/2-24, WIDTH/2+w/2+28, y+h/2+24),
-                           radius=18, fill=(15, 20, 30, 220))
-    draw.text((WIDTH/2, y), text, font=f, anchor="mm", fill="#FFE36B",
-              stroke_width=2, stroke_fill="#141414")
+    y = THUMB_Y if thumbnail else HOOK_Y
+    size = 72 if thumbnail else 48
+    f = category_font(category, size)
+    while size > 20 and draw.textlength(text, font=f) > WIDTH * .72:
+        size -= 2
+        f = category_font(category, size)
+    if thumbnail:
+        # Dark offset gives a shallow engraved appearance on the requested blank prop.
+        draw.text((WIDTH/2+2, y+2), text, font=f, anchor="mm", fill="#202020")
+        draw.text((WIDTH/2, y), text, font=f, anchor="mm", fill="#FFF1CC")
+    else:
+        box = draw.textbbox((0, 0), text, font=f)
+        w = box[2] - box[0]
+        draw.rounded_rectangle((WIDTH/2-w/2-14, y-35, WIDTH/2+w/2+14, y+35),
+                               radius=12, fill=(15, 20, 30, 210))
+        draw.text((WIDTH/2, y), text, font=f, anchor="mm", fill="#FFE36B")
     canvas.save(path)
 
 
@@ -44,36 +45,56 @@ def ass_time(seconds):
     return f"{centis//360000}:{centis//6000%60:02d}:{centis//100%60:02d}.{centis%100:02d}"
 
 
-def captions(narration, path):
+def clean_word(word):
+    return "".join(c for c in word.casefold() if c.isalnum())
+
+
+def captions(narration, path, category=24, plan=None):
+    spec = style(category)
     words = narration.split()
-    header = """[Script Info]
+    font = category_font(category, 48).getname()[0]
+    nouns = {clean_word(w) for w in (plan or {}).get("highlight_words", []) if isinstance(w, str)}
+    color = {"레드": "&H004040FF&", "옐로": "&H006BEBFF&", "시안": "&H00FFFF00&"}.get(spec["highlight"])
+    box = spec["preset"] == "editorial_box"
+    border = 3 if box else 1
+    outline = "&H801E140F" if box else "&H00101010"
+    header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
 PlayResY: 1920
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,62,&H00FFFFFF,&H00FFFFFF,&H00101010,&H00101010,-1,0,0,0,100,100,0,0,1,4,2,5,50,50,0,1
+Style: Default,{font},48,&H00FFFFFF,&H00FFFFFF,{outline},&H80000000,0,0,0,0,100,100,0,0,{border},4,0,5,70,70,0,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     events = []
-    for i in range(0, len(words), 3):
-        start, end = 30 * i / len(words), 30 * min(i+3, len(words)) / len(words)
-        # ASS control characters are escaped or removed.
-        text = " ".join(words[i:i+3]).replace("\\", "").replace("{", "").replace("}", "")
-        events.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{{\\pos(540,1260)}}{text}\n")
+    step = spec["words"]
+    for i in range(0, len(words), step):
+        start, end = 30*i/len(words), 30*min(i+step, len(words))/len(words)
+        chunk = [w.replace("\\", "").replace("{", "").replace("}", "") for w in words[i:i+step]]
+        if color:
+            for j, w in enumerate(chunk):
+                if clean_word(w) in nouns:
+                    chunk[j] = r"{\c" + color + "}" + w + r"{\c&HFFFFFF&}"
+                    break
+        anim = {"fade": r"\fad(120,120)", "pop": r"\fscx90\fscy90\t(0,120,\fscx100\fscy100)"}.get(spec["animation"], "")
+        tags = r"{\pos(540," + str(CAPTION_Y) + ")" + anim + "}"
+        events.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{tags}{' '.join(chunk)}\n")
     path.write_text(header + "".join(events), encoding="utf-8")
 
 
-def render(narration, plan, images, output):
+def render(narration, plan, images, output, category=24):
+    spec = style(category)
     images, output = Path(images).resolve(), Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
         tmp = Path(temp)
         hook = tmp / "hook.png"
-        banner(plan["top_hook"], hook)
+        hook_text = ((spec["tag"] + " | ") if spec["hook"] in ("고정", "fixed") else "") + plan["top_hook"]
+        banner(hook_text, hook, category)
         thumb_overlay = tmp / "thumb_overlay.png"
-        banner(plan["thumbnail"]["subtitle"], thumb_overlay, True)
+        banner(plan["thumbnail"]["subtitle"], thumb_overlay, category, True)
         with Image.open(images / "00.png") as base, Image.open(thumb_overlay) as overlay:
             Image.alpha_composite(base.convert("RGBA"), overlay.convert("RGBA")).convert("RGB").save(output / "thumbnail.png")
         wav = tmp / "speech.wav"
@@ -99,9 +120,10 @@ def render(narration, plan, images, output):
             clip = tmp / f"clip{i}.mp4"
             # Each scene starts at exactly 100% or 108%, then moves toward the other bound.
             z = "min(1.08,1+0.08*on/119)" if i % 2 == 0 else "max(1,1.08-0.08*on/119)"
+            hook_enable = "1" if spec["hook"] == "고정" else ("lt(t,2)" if spec["hook"] == "0~2초" and i == 0 else "0")
             filters = (f"[0:v]scale=1440:2560,zoompan=z='{z}':x='iw/2-iw/zoom/2':"
                        f"y='ih/2-ih/zoom/2':d=120:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1[base];"
-                       "[base][1:v]overlay=eof_action=repeat,format=yuv420p[out]")
+                       f"[base][1:v]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
             run("ffmpeg", "-y", "-loglevel", "error", "-i", images / f"{i+1:02d}.png",
                 "-i", hook, "-filter_complex_threads", "1", "-filter_complex", filters,
                 "-map", "[out]", "-frames:v", "120", "-an", "-c:v", "libx264",
@@ -110,10 +132,10 @@ def render(narration, plan, images, output):
         listing = tmp / "clips.txt"
         listing.write_text("".join(f"file '{p.name}'\n" for p in clips))
         subs = tmp / "captions.ass"
-        captions(narration, subs)
+        captions(narration, subs, category, plan)
         # Burn captions during final encoding so the hook stays independent.
         run("ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
-            "-i", fitted, "-vf", f"ass={subs}", "-map", "0:v:0", "-map", "1:a:0",
+            "-i", fitted, "-vf", f"ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0", "-map", "1:a:0",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-threads", "2",
             "-c:a", "aac", "-b:a", "128k", "-t", "30", "-movflags", "+faststart",
             output / "short.mp4")
