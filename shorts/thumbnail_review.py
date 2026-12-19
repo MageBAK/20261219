@@ -46,6 +46,7 @@ def title_stage():
 
 def plan_scene_images(source, title):
     from .plan import NARRATION, generate, usable_narration, fallback_narration, read_object
+    from .timing import scene_segments
     narration = ""
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
@@ -57,31 +58,35 @@ def plan_scene_images(source, title):
             log(f"WARN | narration | {type(exc).__name__}")
     if not narration:
         narration = fallback_narration(source)
-    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+", narration) if part.strip()]
-    opening = sentences[0] if sentences else title
-    closing = sentences[-1] if sentences else title
-    prompts = {"opening": f"Opening establishing shot of {title}. {opening}",
-               "closing": f"Closing visual payoff for {title}. {closing}"}
+    lines = [segment["text"] for segment in scene_segments(narration, 6)]
+    prompts = [f"{title}. {line}. {'Before' if i % 2 == 0 else 'After'} the matching reference moment; "
+               "show a distinct cinematic action and framing, without lettering."
+               for i, line in enumerate(lines)]
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
             raw = generate(
-                "Return a single JSON object with opening and closing string fields. "
-                "Describe two distinct cinematic still images for the beginning and end of the "
-                "supplied narration. Name visible subjects, action, setting and framing. "
-                "Keep the same world as the source thumbnail and middle captures. "
-                "Use only supplied facts. No written text, logos or captions in the images.",
-                {"title": title, "description": narration[:3000],
-                 "middle": "Three YouTube capture images will form the middle of the sequence."}, 320)
+                "Return a JSON object with a scenes array of exactly six short visual prompts. "
+                "Follow the six narration lines in order. Scenes 1 and 2 occur before and after "
+                "reference capture 1, scenes 3 and 4 around capture 2, scenes 5 and 6 around capture 3. "
+                "Describe visible subjects, actions, setting and framing. Maintain visual continuity. "
+                "Use only supplied facts. No text, logos or captions.",
+                {"title": title, "description": narration[:3000], "scene_lines": lines}, 640)
             obj = read_object(raw)
-            for key in prompts:
-                if isinstance(obj.get(key), str) and obj[key].strip():
-                    prompts[key] = obj[key].strip()
+            values = obj.get("scenes", [])
+            if isinstance(values, list) and len(values) == 6:
+                for i, value in enumerate(values):
+                    if isinstance(value, dict):
+                        value = value.get("prompt")
+                    if isinstance(value, str) and value.strip():
+                        prompts[i] = value.strip()
         except Exception as exc:
             log(f"WARN | scene prompts | {type(exc).__name__}")
+    scenes = [{"number": i+1, "reference_capture": i//2+1,
+               "position": "before" if i % 2 == 0 else "after",
+               "narration": lines[i], "prompt": prompts[i]} for i in range(6)]
     (OUT / "scene_plan.json").write_text(json.dumps(
-        {"narration": narration, "opening": prompts["opening"], "closing": prompts["closing"]},
-        ensure_ascii=False, indent=2), encoding="utf-8")
-    log(f"SCENES | narration {len(narration.split())} words | opening and closing planned")
+        {"narration": narration, "scenes": scenes}, ensure_ascii=False, indent=2), encoding="utf-8")
+    log(f"SCENES | narration {len(narration.split())} words | six images planned")
 
 
 def fetch_thumbnail(url):
@@ -189,8 +194,8 @@ def add_title(background, title):
     canvas = background.convert("RGBA")
     shade = Image.new("RGBA", SIZE)
     draw = ImageDraw.Draw(shade)
-    for y in range(950, 1920):
-        alpha = round(155 * min(1, (y - 950) / 340))
+    for y in range(1000, 1520):
+        alpha = round(90 * max(0, 1 - abs(y - 1260) / 260))
         draw.line((0, y, 1080, y), fill=(0, 0, 0, alpha))
     canvas = Image.alpha_composite(canvas, shade)
     draw = ImageDraw.Draw(canvas)
@@ -212,7 +217,7 @@ def add_title(background, title):
 PIPELINES = {}
 
 
-def generate_background(title, original, scene=False):
+def generate_background(title, original, scene=0):
     import torch
     from diffusers import StableDiffusionPipeline, StableDiffusionImg2ImgPipeline
     from .assets import SD_MODEL
@@ -224,7 +229,7 @@ def generate_background(title, original, scene=False):
               "clear central subject, dramatic lighting, detailed environment, "
               "clean unmarked surfaces, no text or lettering")
     options = {"torch_dtype": dtype, "use_safetensors": True}
-    generator = torch.Generator(device=device).manual_seed(43 if scene else 42)
+    generator = torch.Generator(device=device).manual_seed(42 + int(scene))
     key = (model, device, original is not None)
     if key not in PIPELINES:
         if original is not None:
@@ -241,7 +246,7 @@ def generate_background(title, original, scene=False):
     else:
         result = pipeline(prompt=prompt, width=576, height=1024, num_inference_steps=1,
                           guidance_scale=0.0, generator=generator).images[0]
-    return result.resize(SIZE, Image.Resampling.LANCZOS)
+    return ImageOps.fit(trim_letterbox(result), SIZE, method=Image.Resampling.LANCZOS)
 
 
 def comparison(original, generated, titles, captures):
@@ -275,43 +280,33 @@ def comparison(original, generated, titles, captures):
 def scene_sequence(original, captures, source, plan):
     directory = OUT / "scene_images"
     directory.mkdir(exist_ok=True)
-    middle = sorted(captures, key=lambda item: item["index"])
-    references = [c["image"] for c in middle]
-    first = references[0] if references else original
-    last = references[-1] if references else original
-    images = []
-    for prompt, ref in [(plan["opening"], first)]:
+    by_index = {c["index"]: c["image"] for c in captures}
+    frames = []
+    for scene in plan["scenes"]:
+        number = scene["number"]
+        index = scene["reference_capture"]
+        reference = by_index.get(index, original)
         try:
-            frame = generate_background(prompt, ref, scene=True)
+            frame = generate_background(scene["prompt"], reference, scene=number)
+            label = f"{number} / AI / REF {index if index in by_index else 'ORIGINAL'}"
         except Exception as exc:
-            log(f"WARN | opening image | {type(exc).__name__}")
-            if ref is None:
-                return
-            frame = ImageOps.fit(trim_letterbox(ref), SIZE, Image.Resampling.LANCZOS)
-        images.append(("OPENING", frame))
-    for index, image in enumerate(references, 1):
-        frame = ImageOps.fit(trim_letterbox(image), SIZE, Image.Resampling.LANCZOS)
-        images.append((f"CAPTURE {index}", frame))
-    try:
-        frame = generate_background(plan["closing"], last, scene=True)
-    except Exception as exc:
-        log(f"WARN | closing image | {type(exc).__name__}")
-        if last is None:
-            frame = None
-        else:
-            frame = ImageOps.fit(trim_letterbox(last), SIZE, Image.Resampling.LANCZOS)
-    if frame is not None:
-        images.append(("CLOSING", frame))
-    board = Image.new("RGB", (len(images)*330 + 20, 640), "#181B20")
+            log(f"WARN | scene {number} | {type(exc).__name__}; using reference")
+            if reference is None:
+                continue
+            frame = ImageOps.fit(trim_letterbox(reference), SIZE, method=Image.Resampling.LANCZOS)
+            label = f"{number} / REFERENCE FALLBACK"
+        frame.save(directory / f"{number:02d}.png")
+        frames.append((label, frame))
+        log(f"SCENE | {number}/6 | {label}")
+    board = Image.new("RGB", (len(frames)*330 + 20, 640), "#181B20")
     draw = ImageDraw.Draw(board)
-    for i, (label, image) in enumerate(images):
-        image.save(directory / f"{i+1:02d}.png")
+    for i, (label, image) in enumerate(frames):
         preview = ImageOps.contain(image, (310, 560), Image.Resampling.LANCZOS)
         x = 10 + i*330
         board.paste(preview, (x + (310-preview.width)//2, 12))
-        draw.text((x, 590), label, font=font(19), fill="#FFD60A")
+        draw.text((x, 590), label, font=font(16), fill="#FFD60A")
     board.save(OUT / "scene_sequence.png")
-    log(f"SCENES | {len(images)} images | scene_sequence.png")
+    log(f"SCENES | {len(frames)} images | scene_sequence.png")
 
 
 def render_stage():
