@@ -28,11 +28,15 @@ def title_stage():
                 "Use a specific curiosity angle supported by the supplied context. "
                 "Preserve the exact spelling of proper names and official expansion titles. "
                 "Never invent a new name for an expansion. Put the named subject first.")
-            raw = generate(prompt, {"title": original, "context": source.get("description", "")[:500]}, 80)
+            raw = generate(prompt, {"title": original, "context": visual_brief(source)}, 80)
             candidate = clean_prose(raw.splitlines()[0].strip('" ')) if raw else ""
             candidate = re.sub(r"\b([A-Za-z0-9]+) s\b", r"\1's", candidate)
             if candidate and related(candidate, original):
-                title = candidate
+                numbers = re.findall(r"[$£€]?\d+(?:[.,]\d+)*", original)
+                if all(number in candidate for number in numbers):
+                    title = candidate
+                else:
+                    log("TITLE | retained source numeric hooks")
         except Exception as exc:
             log(f"WARN | title generation | {type(exc).__name__}; using source title")
     if re.search(r"\bexpansion\b", original, re.I):
@@ -192,6 +196,7 @@ def plan_thumbnail(source, title):
                 "Describe one source-consistent vertical thumbnail as one short English visual phrase. "
                 "Use 12 to 22 words: one dominant foreground subject, visible action, setting, distinctive material. "
                 "Frame the main subject large and close with a clear silhouette; keep background secondary. "
+                 "Use only the title and relevant opening context. Ignore sponsorships and unrelated products. " +
                 "Use the explicitly named source object when provided. Do not invent people or creatures. "
                 "For objects use believable proportions and depth. Avoid title copy, abstract claims, "
                 "text and labels. Return only the phrase on one line, without JSON. "
@@ -227,21 +232,18 @@ def valid_english(text, source):
 
 
 def visual_brief(source):
-    """Extract visual details without promotional copy or title-card wording."""
-    description = re.sub(r"https?://\S+", "", str(source.get("description") or ""))
-    description = " ".join(description.split())
-    sentences = re.split(r"(?<=[.!?])\s+", description)
+    """Use the opening source context and exclude later sponsor and channel copy."""
+    title = str(source.get("title") or "").strip()
+    description = str(source.get("description") or "")
+    paragraphs = re.split(r"\n\s*\n", description)
     details = []
-    for sentence in sentences:
-        if re.search(r"\b(get .+ here|subscribe|follow us|coming (early|soon|in|on)|available (on|in))\b", sentence, re.I):
+    for paragraph in paragraphs[:2]:
+        if re.search(r"https?://|www\.|@|#|\bsponsor|\bmerch\b|\bsubscribe\b|\bdiscount\b|\bpartner\b|\bshop\b", paragraph, re.I):
             continue
-        sentence = re.sub(r"[‘“][^’”]*[’”]", "", sentence)
-        sentence = re.sub(r"^(Get ready to|Let)\s+", "", sentence, flags=re.I)
-        sentence = re.sub(r"\s+", " ", sentence).strip(" ,.!?")
-        if sentence:
-            details.append(sentence)
-    return ". ".join(details[:3])[:600] or str(source.get("title") or "a cinematic scene")
-
+        for sentence in re.split(r"(?<=[.!?])\s+", paragraph.strip()):
+            if sentence and not re.search(r"\b(buy|coupon|store|available at|find them at)\b", sentence, re.I):
+                details.append(" ".join(sentence.split()))
+    return ". ".join(details[:2]).strip(" .")[:400] or title or "a cinematic scene"
 
 def visual_focus(line, brief, number):
     """Pair fragments with the most relevant complete source detail."""
@@ -584,6 +586,9 @@ def trim_letterbox(image):
 
 def thumbnail_text(title):
     """Use a short subject phrase rather than clipping the opening of a sentence."""
+    money = re.search(r"[$£€]\d+(?:[.,]\d+)*\s+(?:every|per)\s+second\b", str(title), re.I)
+    if money:
+        return re.sub(r"\s+(?:every|per)\s+", " PER ", money.group(), flags=re.I).upper()
     words = re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", str(title))
     if not words:
         return "UNTITLED"
@@ -884,22 +889,9 @@ def prepare_thumbnail_structure(image):
                 row = 223-d if upper else 800+d
                 canvas[row] = profile
         return Image.fromarray(np.clip(canvas, 0, 255).astype("uint8"), "RGB")
-    canvas = Image.new("RGB", (576, 1024))
-    top = center.crop((0, 0, 576, 36)).resize((576, 250), Image.Resampling.BICUBIC)
-    bottom = center.crop((0, 540, 576, 576)).resize((576, 250), Image.Resampling.BICUBIC)
-    canvas.paste(top.filter(ImageFilter.GaussianBlur(12)), (0, 0))
-    canvas.paste(bottom.filter(ImageFilter.GaussianBlur(12)), (0, 774))
-    canvas.paste(center, (0, 224))
-    for start, end, band in ((224, 256, top), (768, 800, bottom)):
-        for row in range(start, end):
-            alpha = (row - start) / (end - start - 1)
-            if start > 500:
-                alpha = 1.0 - alpha
-            index = max(0, min(249, row - start))
-            band_row = band.crop((0, index, 576, index + 1))
-            current = canvas.crop((0, row, 576, row + 1))
-            canvas.paste(Image.blend(band_row, current, alpha), (0, row))
-    return canvas
+    # Full-bleed crop preserves the original scene's geometry and detail.
+    return ImageOps.fit(clean, (576, 1024), method=Image.Resampling.LANCZOS,
+                        centering=(0.5, 0.48))
 
 
 def generate_background(title, original, scene=0, thumbnail_label=None, category=None, anchor=None,
@@ -1239,7 +1231,7 @@ def render_stage():
     audit("thumbnail_generated", seed=seed, candidates=1)
     if logo_card:
         background = restore_logo_relief(background, original)
-    generated = engraved_nameplate(background, label, placement="top" if logo_card else "lower")
+    generated = engraved_nameplate(background, label, placement="top")
     generated.save(OUT / "new_thumbnail.png")
     FEEDBACK_PATH.unlink(missing_ok=True)
     evaluate_thumbnail_feedback(background, source.get("video_id"), LAST_THUMBNAIL_PROMPT)
