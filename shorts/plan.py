@@ -255,7 +255,7 @@ def make_plan(metadata):
     if not narration or not related(narration, source_title):
         log("WARNING | using source-based narration")
         narration = fallback
-    elif len(narration.split()) < 110:
+    elif len(narration.split()) < 95:
         log(f"WARN | short model narration ({len(narration.split())} words); comparing source detail")
         if len(fallback.split()) > len(narration.split()):
             narration = fallback
