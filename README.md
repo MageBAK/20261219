@@ -26,7 +26,7 @@ The workflow downloads Gemma 4 E2B IQ1_S from Xylolabs (approximately 2.35 GB), 
 
 The 15 templates in `shorts/styles.py` select `speaker_word_rapid` or `phrase_fade`, English fonts, thumbnail and background prompts, colors and hook timing. Unknown categories use category 24. The model proposes a fixed uppercase speaker role and candidate highlight nouns.
 
-Rapid captions use uppercase word groups, merging short function words with the following word. Pop starts at 112% and settles over 90 ms. Phrase captions preserve sentence case and fade without highlights. A gradient covers the speaker and caption area. Speaker and caption centers are at 60% and 64.5% of frame height.
+Rapid captions use uppercase word groups, merging short function words with the following word. Pop starts at 112% and settles over 90 ms. Phrase captions preserve sentence case and fade without highlights. A gradient covers the speaker and caption area. Speaker and caption centers are at 59.5% and 64.8% of frame height. Speaker badges use 80% white text on a translucent black background with 0.08em tracking. Word text scales to 118% of the base size. A black scrim rises from zero at 54% to 55% opacity at the bottom. Text has a separate soft shadow layer.
 
 eSpeak NG word events supply timing for the synthesized audio. Times are scaled to the fitted 30-second track. Missing events are interpolated. The workflow writes `word_stream.json` alongside the video. `examples/sports.json` is an illustrative example with sample timestamps.
 
@@ -48,4 +48,4 @@ Run tests with `python -m unittest discover -s tests -v`.
 
 ## Limitations
 
-Word timings depend on eSpeak word events and can be interpolated when events are missing. Pop and fade are sampled at 24 FPS. SD-Turbo disables classifier-free guidance, so negative prompts cannot be applied by the default image pipeline. Review generated facts and imagery before publishing. The YouTube chart is a regional popularity chart and does not establish an absolute ranking of all US Shorts.
+Word timings depend on eSpeak word events and can be interpolated when events are missing. Pop and fade are sampled at 24 FPS. The ASS shadow blur approximates the 16px CSS blur. SD-Turbo disables classifier-free guidance, so negative prompts cannot be applied by the default image pipeline. Review generated facts and imagery before publishing. The YouTube chart is a regional popularity chart and does not establish an absolute ranking of all US Shorts.
