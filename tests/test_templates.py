@@ -81,7 +81,7 @@ class EnglishLayoutTests(unittest.TestCase):
                 path = Path(d) / f"{category}.png"
                 hook_banner("One Call Changed Everything", path, category)
                 with Image.open(path) as image:
-                    self.assertIn(color, [pixel[:3] for pixel in image.getdata() if pixel[3]])
+                    self.assertIn((*color, 255), {pixel for _, pixel in image.getcolors(image.width * image.height)})
             path = Path(d) / "none.png"
             hook_banner("A Quiet Story", path, 1)
             with Image.open(path) as image:
