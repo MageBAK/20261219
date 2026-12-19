@@ -130,6 +130,77 @@ def shared_atmosphere(category, context):
 LAYER_KEYS = ("subject_action", "surface", "motion", "foreground", "setting_light")
 
 
+# Visual nouns used only for a source-grounded fallback when the model emits noise.
+VISUAL_HEADS = set("""
+person people woman man child player athlete referee runner cyclist dancer singer musician
+pet dog cat bird horse animal wildlife
+car cars vehicle vehicles truck bus train aircraft boat ship raft bell submersible
+phone smartphone computer laptop chip circuit screen camera microphone guitar piano drum
+food meal dish bread cake fruit vegetables coffee cup pan kitchen
+building buildings tower towers ruins gate gates bridge tunnel city street stadium stage
+water ocean sea forest mountain mountains beach desert snow ice sky clouds
+puzzle puzzles mechanism machine engine robot game controller console
+book books classroom board microscope telescope experiment laboratory
+document documents ballot podium flag gavel crowd protest
+""".split())
+VISUAL_STOP = set("""
+the a an and or of to from into with on in at for by through that this these those
+your you our their its is are was were be been being it take takes let get ready
+upcoming new next first second third untold hopeful perilous exciting amazing
+""".split())
+
+
+def valid_visual_layers(value):
+    if not isinstance(value, dict):
+        return False
+    for key in LAYER_KEYS:
+        part = value.get(key)
+        if not isinstance(part, str):
+            return False
+        words = re.findall(r"[A-Za-z]+", part.lower())
+        content = [w for w in words if len(w) >= 3 and w not in VISUAL_STOP]
+        if len(content) < 2 or re.search(r"\\d", part):
+            return False
+    return True
+
+
+def source_visual_anchors(brief, title):
+    tokens = re.findall(r"[A-Za-z]+(?:-[A-Za-z]+)?", f"{brief}. {title}")
+    anchors = []
+    for i, token in enumerate(tokens):
+        if token.lower() not in VISUAL_HEADS:
+            continue
+        start = i
+        while start > 0 and i - start < 2:
+            previous = tokens[start-1].lower()
+            if previous in VISUAL_STOP or previous in VISUAL_HEADS:
+                break
+            if previous.endswith(("ing", "ed")) and previous not in {"sunken", "rusted", "cracked", "glowing"}:
+                break
+            start -= 1
+        phrase = " ".join(tokens[start:i+1])
+        if phrase.casefold() not in {x.casefold() for x in anchors}:
+            anchors.append(phrase)
+    return anchors
+
+
+def source_scene_subjects(contexts, brief, title):
+    anchors = source_visual_anchors(brief, title)
+    if not anchors:
+        return [brief or title for _ in contexts]
+    used = {anchor: 0 for anchor in anchors}
+    subjects = []
+    for context in contexts:
+        query = set(re.findall(r"[a-z]+", context.lower())) - VISUAL_STOP
+        def score(anchor):
+            terms = set(re.findall(r"[a-z]+", anchor.lower()))
+            return 2 * len(query & terms) - 1.25 * used[anchor]
+        chosen = max(anchors, key=score)
+        used[chosen] += 1
+        subjects.append(chosen)
+    return subjects
+
+
 def assemble_scene_prompt(subject, position, anchor, category=None):
     # Preserve prepositions and relationships inside each visual layer.
     if isinstance(subject, dict):
@@ -177,7 +248,7 @@ def plan_scene_images(source, title):
                          if start < segment["word_end"] and end > segment["word_start"])
                 or segment["text"] for segment in segments]
     focuses = [visual_focus(context, brief, i) for i, context in enumerate(contexts)]
-    subjects = list(focuses)
+    subjects = source_scene_subjects(contexts, brief, title)\n    selection = ["source"] * 6
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
             fields = {key: {"type": "string"} for key in LAYER_KEYS}
@@ -194,10 +265,17 @@ def plan_scene_images(source, title):
             values = read_object(raw).get("scenes", [])
             if isinstance(values, list) and len(values) == 6:
                 for i, value in enumerate(values):
-                    if isinstance(value, dict) and all(
-                        isinstance(value.get(key), str) and value[key].strip() for key in LAYER_KEYS
-                    ):
-                        subjects[i] = {key: value[key].strip() for key in LAYER_KEYS}
+                    if valid_visual_layers(value):
+                        candidate = {key: value[key].strip() for key in LAYER_KEYS}
+                        signature = tuple(candidate[key].casefold() for key in LAYER_KEYS)
+                        existing = [tuple(item[key].casefold() for key in LAYER_KEYS)
+                                    for item in subjects if isinstance(item, dict)]
+                        if signature not in existing:
+                            subjects[i] = candidate
+                            selection[i] = "model"
+                rejected = selection.count("source")
+                if rejected:
+                    log(f"WARN | visual plan | {rejected}/6 invalid or repeated; using source cues")
             else:
                 log("WARN | scene plan incomplete | using source-based visual prompts")
         except Exception as exc:
@@ -209,7 +287,8 @@ def plan_scene_images(source, title):
     scenes = [{"number": i+1, "reference_capture": i//2+1,
                "position": "before" if i % 2 == 0 else "after",
                "narration": lines[i], "prompt": prompts[i],
-               "layers": subjects[i] if isinstance(subjects[i], dict) else None} for i in range(6)]
+               "layers": subjects[i] if isinstance(subjects[i], dict) else None,
+               "selection": selection[i]} for i in range(6)]
     (OUT / "scene_plan.json").write_text(json.dumps(
         {"narration": narration, "thumbnail_visual": brief, "top_hook": thumbnail_text(title).upper(),
          "scenes": scenes},
