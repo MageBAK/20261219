@@ -75,6 +75,9 @@ def select(items, now, start_rank=1, eligible_only=True):
                 "published_at": snippet["publishedAt"], "category_id": snippet.get("categoryId"),
                 "duration_seconds": duration,
                 "source_url": "https://www.youtube.com/watch?v=" + item["id"],
+                "thumbnail_url": max((snippet.get("thumbnails") or {}).values(),
+                    key=lambda t: (t.get("width") or 0) * (t.get("height") or 0), default={}).get("url")
+                    or f"https://i.ytimg.com/vi/{item['id']}/hqdefault.jpg",
                 "statistics": {"views": views, "likes": likes, "comments": comments},
                 "_velocity": velocity, "_engagement": engagement,
                 "_freshness": max(0.0, 1 - age / 24),
