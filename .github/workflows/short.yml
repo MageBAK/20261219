@@ -70,6 +70,8 @@ jobs:
         with:
           path: llama-build
           key: llama-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.llama.outputs.commit }}
+          restore-keys: |
+            llama-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Compile server
         if: steps.llama-cache.outputs.cache-hit != 'true'
         run: |
