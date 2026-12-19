@@ -20,6 +20,12 @@ Set repository Actions secrets:
 
 Optionally set Actions variable `LLAMA_REF` to a compatible llama.cpp commit or tag. The default is upstream master. Run **Generate English Short** under Actions. CPU inference may take considerable time and consume substantial runner resources. If no eligible chart entry exists, the job fails without generating a substitute.
 
+## Actions caching
+
+Pip downloads and the compiled llama-server build are cached automatically. The build cache is keyed by the llama.cpp commit and runner platform.
+
+To enable caching of the default public SD-Turbo weights, set the repository Actions variable `CACHE_PUBLIC_SD_MODEL` to `true`. Set `SD_CACHE_VERSION` to a new value to refresh that cache. Model downloads in the generation step disable implicit Hugging Face authentication. GGUF files, credentials and generated videos are never cached. The optional model cache uses GitHub Actions cache storage and may be evicted.
+
 ## Local use
 
 Install Python 3.11, FFmpeg with libx264 and libass, eSpeak NG and DejaVu fonts. Install `requirements-image.txt`, start a compatible llama-server on port 8080 with your GGUF, set `YOUTUBE_API_KEY`, then run `python -m shorts`. Set `LLM_URL` or `SD_MODEL` to override the local server or diffusion model.
