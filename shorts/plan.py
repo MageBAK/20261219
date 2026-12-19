@@ -71,7 +71,7 @@ def make_plan(metadata):
     else:
         raise RuntimeError("Could not generate a 60–75 word narration")
     for attempt in range(3):
-        raw = generate(PLAN, {"metadata": metadata, "narration": narration, "revision": attempt}, 3000)
+        raw = generate(PLAN, {"metadata": metadata, "narration": narration, "revision": attempt}, 1800)
         raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw)
         try:
             plan = validate_plan(json.loads(raw))
