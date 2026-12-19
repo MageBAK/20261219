@@ -751,6 +751,69 @@ def thumbnail_palette(image):
     return ", ".join(name for name, _ in colors.most_common(2))
 
 
+def is_logo_card(image):
+    """Identify a smooth border surrounding a concentrated central graphic."""
+    if image is None:
+        return False
+    sample = trim_letterbox(image).convert("L").resize((192, 108), Image.Resampling.BILINEAR)
+    edges = sample.filter(ImageFilter.FIND_EDGES)
+    from PIL import ImageStat
+    border = [edges.crop((3, 3, 22, 105)), edges.crop((170, 3, 189, 105))]
+    edge_level = sum(ImageStat.Stat(p).mean[0] for p in border) / 2
+    center_level = ImageStat.Stat(edges.crop((55, 14, 137, 94))).mean[0]
+    return edge_level < 8 and center_level > max(5, edge_level * 2.5)
+
+
+def restore_logo_relief(image, original):
+    """Retain the source graphic's contours and add a shallow embossed edge."""
+    import numpy as np
+    from PIL import ImageChops, ImageStat
+
+    source = ImageOps.fit(trim_letterbox(original).convert("RGB"), (576, 576),
+                          method=Image.Resampling.LANCZOS)
+    rgb = np.asarray(source, dtype=np.float32)
+    blend = np.linspace(0, 1, 576, dtype=np.float32)[None, :, None]
+    background = rgb[:, :8].mean(axis=1)[:, None, :] * (1-blend) + rgb[:, -8:].mean(axis=1)[:, None, :] * blend
+    distance = np.linalg.norm(rgb - background, axis=2)
+    border = np.concatenate((distance[:, :24], distance[:, -24:]), axis=1)
+    threshold = max(28.0, float(np.percentile(border, 98)) + 8)
+    alpha = np.clip((distance - threshold) / 24, 0, 1)
+    alpha[:, :28] = 0
+    alpha[:, -28:] = 0
+    mask = Image.fromarray((alpha * 255).astype("uint8"), "L").resize((1080, 1080), Image.Resampling.LANCZOS)
+    source = source.resize((1080, 1080), Image.Resampling.LANCZOS).convert("RGBA")
+    layer = Image.new("RGBA", SIZE)
+    layer.paste(source, (0, 420))
+    full = Image.new("L", SIZE)
+    full.paste(mask, (0, 420))
+    canvas = image.convert("RGBA")
+    for offset in range(12, 0, -1):
+        shade = Image.new("RGBA", SIZE, (24, 45, 45, 255))
+        shade.putalpha(ImageChops.offset(full, offset, offset))
+        canvas = Image.alpha_composite(canvas, shade)
+    layer.putalpha(full)
+    canvas = Image.alpha_composite(canvas, layer)
+    rim = ImageChops.subtract(full, ImageChops.offset(full, 2, 3))
+    highlight = Image.new("RGBA", SIZE, (255, 241, 203, 255))
+    highlight.putalpha(rim.point(lambda p: int(p * 0.65)))
+    canvas = Image.alpha_composite(canvas, highlight)
+    audit("thumbnail_logo_relief", threshold=round(threshold, 2), depth_px=12)
+    return canvas.convert("RGB")
+
+
+def additional_thumbnail_phrase(title):
+    """Prefer the headline's new hook when the source logo is already visible."""
+    match = re.search(r"\b(?:dives into|reveals|explores|uncovers|unlocks|shows)\s+(.+)", str(title), re.I)
+    if match:
+        words = re.findall(r"[A-Za-z0-9]+", match.group(1))
+        words = words[:3]
+        while words and words[-1].lower() in {"of", "the", "and", "in", "a"}:
+            words.pop()
+        if len(words) >= 2:
+            return " ".join(words)
+    return thumbnail_text(title)
+
+
 def prepare_thumbnail_structure(image):
     """Preserve the central source composition in a vertical reference canvas."""
     clean = trim_letterbox(image).convert("RGB")
@@ -792,7 +855,12 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         source_palette = thumbnail_palette(original)
         palette = ", ".join(part for part in (source_palette, palette) if part)
         # Preserve the source composition through img2img and reinforce its depth in the prompt.
-        prompt = (f"{subject}, preserve source silhouette and composition, "
+        if thumbnail_label and is_logo_card(original):
+            prompt = ("original graphic logo, faithful original lettering and silhouette, "
+                      "raised embossed letters, beveled edges, subtle metallic depth, "
+                      "soft directional lighting, dimensional shadow, clean background")
+        else:
+            prompt = (f"{subject}, preserve source silhouette and composition, "
                   "dimensional sculpted surfaces, coherent perspective, realistic depth, "
                   "directional light and contact shadows, "
                   f"{palette}, {style}, no text")
@@ -1077,7 +1145,9 @@ def render_stage():
     log("REFERENCE | thumbnail uses original structure")
     (OUT / "thumbnail_sources.json").write_text(json.dumps(
         {"original_url": original_url, "thumbnail_reference": "original_structure"}, indent=2), encoding="utf-8")
-    label = thumbnail_text(titles["new_title"]).upper()
+    logo_card = is_logo_card(original)
+    label = (additional_thumbnail_phrase(titles["new_title"]) if logo_card else
+             thumbnail_text(titles["new_title"])).upper()
     category = source.get("category_id")
     visual = plan["visual_prompt"]
     anchor = shared_atmosphere(category, plan.get("source_brief", visual))
@@ -1087,6 +1157,8 @@ def render_stage():
                                      category=category, anchor=anchor, seed=seed,
                                      feedback=plan.get("visual_feedback"))
     audit("thumbnail_generated", seed=seed, candidates=1)
+    if logo_card:
+        background = restore_logo_relief(background, original)
     generated = engraved_nameplate(background, label)
     generated.save(OUT / "new_thumbnail.png")
     FEEDBACK_PATH.unlink(missing_ok=True)
