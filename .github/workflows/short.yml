@@ -1,4 +1,4 @@
-name: Generate English Short
+name: Thumbnail Review
 on:
   push:
     branches:
@@ -52,7 +52,7 @@ jobs:
         continue-on-error: true
         run: |
           python -m shorts.ops run "System package index" -- sudo apt-get update
-          python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng libespeak-ng1 fonts-dejavu-core cmake build-essential
+          python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends fonts-dejavu-core cmake build-essential
 
       - name: Restore llama.cpp source
         id: llama-source-cache
@@ -146,36 +146,8 @@ jobs:
           path: models/gemma.gguf
           key: ${{ steps.gemma-cache.outputs.cache-primary-key }}
 
-      - name: Generate narration and scene plan
-        run: python -u -m shorts.ops plan
-
-      - name: Install Piper TTS
-        id: install-piper
-        continue-on-error: true
-        run: python -m shorts.ops run "Piper package" -- python -m pip install --quiet '.[tts]'
-
-      - name: Restore Piper voices
-        id: piper-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/.cache/shorts-piper-v1
-          key: piper-en-us-bryce-amy-${{ runner.os }}-v1
-
-      - name: Download Piper voices
-        id: download-piper
-        continue-on-error: true
-        if: steps.piper-cache.outputs.cache-hit != 'true'
-        run: python -m shorts.piper_voice download
-
-      - name: Save Piper voices
-        if: steps.piper-cache.outputs.cache-hit != 'true' && steps.download-piper.outcome == 'success'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.cache/shorts-piper-v1
-          key: ${{ steps.piper-cache.outputs.cache-primary-key }}
-
-      - name: Generate timed English TTS
-        run: python -u -m shorts audio
+      - name: Generate new title
+        run: python -u -m shorts.ops thumbnail-title
 
       - name: Install Python dependencies
         id: install-python
@@ -208,83 +180,15 @@ jobs:
           path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
           key: ${{ steps.sd-cache.outputs.cache-primary-key }}
 
-      - name: Generate thumbnail and scene images
+      - name: Generate and compare thumbnails
         env:
           HF_HUB_OFFLINE: '1'
-        run: python -u -m shorts images
+        run: python -u -m shorts.thumbnail_review render
 
-      - name: Restore English fonts
-        id: font-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/.cache/shorts-english-fonts-v1
-          key: shorts-fonts-${{ runner.os }}-${{ hashFiles('shorts/fonts.py') }}
-          restore-keys: |
-            shorts-fonts-${{ runner.os }}-
-
-      - name: Prepare English fonts
-        id: prepare-fonts
-        continue-on-error: true
-        if: steps.font-cache.outputs.cache-hit != 'true'
-        run: |
-          rm -rf ~/.cache/shorts-english-fonts-v1
-          python -m shorts.fonts
-
-      - name: Save English fonts cache
-        if: steps.font-cache.outputs.cache-hit != 'true' && steps.prepare-fonts.outcome == 'success'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.cache/shorts-english-fonts-v1
-          key: ${{ steps.font-cache.outputs.cache-primary-key }}
-
-      - name: Restore MusicGen Small
-        id: music-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--facebook--musicgen-small
-          key: musicgen-small-${{ runner.os }}-v1
-
-      - name: Download MusicGen Small
-        id: download-music
-        continue-on-error: true
-        if: steps.music-cache.outputs.cache-hit != 'true'
-        run: python -m shorts.musicgen download
-
-      - name: Save MusicGen Small cache
-        if: steps.music-cache.outputs.cache-hit != 'true' && steps.download-music.outcome == 'success'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--facebook--musicgen-small
-          key: ${{ steps.music-cache.outputs.cache-primary-key }}
-
-      - name: Cache summary
-        env:
-          GEMMA_HIT: ${{ steps.gemma-cache.outputs.cache-hit }}
-          SD_HIT: ${{ steps.sd-cache.outputs.cache-hit }}
-          BUILD_HIT: ${{ steps.build-cache.outputs.cache-hit }}
-          FONT_HIT: ${{ steps.font-cache.outputs.cache-hit }}
-          MUSIC_HIT: ${{ steps.music-cache.outputs.cache-hit }}
-          PIPER_HIT: ${{ steps.piper-cache.outputs.cache-hit }}
-        run: |
-          echo "Cache hits | Gemma=${GEMMA_HIT:-false} SD=${SD_HIT:-false} llama-build=${BUILD_HIT:-false} fonts=${FONT_HIT:-false} music=${MUSIC_HIT:-false} piper=${PIPER_HIT:-false}"
-          du -sh models/gemma.gguf ~/.cache/huggingface/hub/models--stabilityai--sd-turbo llama-build ~/.cache/shorts-english-fonts-v1 2>/dev/null || echo "::warning::Some cached assets are unavailable"
-
-      - name: Render speech, captions and video
-        run: python -u -m shorts video
-
-      - name: Upload available output
+      - name: Upload thumbnail comparison
         uses: actions/upload-artifact@v6
         with:
-          name: english-short-${{ github.run_id }}
+          name: thumbnail-review-${{ github.run_id }}
           path: output/
           if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload partial output on failure
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: partial-output-${{ github.run_id }}
-          path: output/
-          if-no-files-found: ignore
           retention-days: 7
