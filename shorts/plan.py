@@ -42,7 +42,7 @@ Example prompt: a wooden raft floating above submerged ruins, wide underwater vi
 Avoid generic single words, lettering and invented factual claims."""
 
 
-def generate(system, data, max_tokens, structured=False, partial=False):
+def generate(system, data, max_tokens, structured=False, partial=False, response_schema=None):
     base = os.environ.get("LLM_URL", "http://127.0.0.1:8080").rstrip("/")
     payload = {
         "messages": [{"role": "system", "content": system},
@@ -50,7 +50,7 @@ def generate(system, data, max_tokens, structured=False, partial=False):
         "chat_template_kwargs": {"enable_thinking": False}, "temperature": 0.7,
         "top_p": 0.95, "top_k": 40, "min_p": 0.05, "presence_penalty": 0.0,
         "repeat_penalty": 1.1, "max_tokens": max_tokens, "stream": False}
-    if not structured:
+    if not structured and response_schema is None:
         payload["temperature"] = 0.65 if "description" in data else 0.35
         payload["repeat_penalty"] = 1.15
         if "description" not in data:
@@ -71,9 +71,12 @@ def generate(system, data, max_tokens, structured=False, partial=False):
         }
         payload["response_format"] = {"type": "json_schema",
                                       "json_schema": {"name": "visual_plan", "schema": schema}}
+    if response_schema is not None:
+        payload["response_format"] = {"type": "json_schema",
+                                      "json_schema": {"name": "scene_prompts", "schema": response_schema}}
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"})
-    label = "Visual plan" if structured else ("Narration" if "description" in data else "Title")
+    label = "Visual plan" if structured or response_schema is not None else ("Narration" if "description" in data else "Title")
     with activity(f"LLM / {label}"):
         with urlopen(request, timeout=1800) as response:
             choice = json.load(response)["choices"][0]
