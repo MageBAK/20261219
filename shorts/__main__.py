@@ -63,7 +63,7 @@ def images(output):
     from .images import generate_images
     data = load_plan(output)
     try:
-        with stage("03 / Image generation"):
+        with stage("04 / Image generation"):
             generate_images(data["plan"], output / "images", data["source"].get("category_id", 24))
     except Exception as exc:
         warning_result(output, "image generation", exc)
@@ -75,7 +75,7 @@ def video(output):
         from .render import render
         from .images import fallback_images
         fallback_images(output / "images", data["plan"])
-        with stage("04 / Audio, captions and video"):
+        with stage("05 / Captions, audio mix and video"):
             render(data["narration"], data["plan"], output / "images", output,
                    data["source"].get("category_id", 24))
         log("OUTPUT | output/short.mp4 | output/word_stream.json")
