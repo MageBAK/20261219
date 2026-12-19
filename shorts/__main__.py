@@ -3,17 +3,24 @@ import json
 from pathlib import Path
 
 from .collect import collect
-from .images import generate_images
 from .plan import make_plan
 from .progress import log, stage
-from .render import render
 
 
-def prepare(output):
+def select_source(output):
     output.mkdir(parents=True, exist_ok=True)
     with stage("01 / YouTube selection"):
         metadata = collect()
-        log(f"Selected US chart rank {metadata['chart_rank']} | {metadata['video_id']}")
+        (output / "source.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2),
+                                            encoding="utf-8")
+        log(f"SELECTED | US chart rank {metadata['chart_rank']} | {metadata['video_id']}")
+    return metadata
+
+
+def prepare(output, source=None):
+    metadata = (json.loads(Path(source).read_text(encoding="utf-8"))
+                if source else select_source(output))
+    output.mkdir(parents=True, exist_ok=True)
     with stage("02 / English narration and visual plan"):
         narration, plan = make_plan(metadata)
         (output / "plan.json").write_text(json.dumps({"source": metadata, "narration": narration,
@@ -26,12 +33,14 @@ def load_plan(output):
 
 
 def images(output):
+    from .images import generate_images
     data = load_plan(output)
     with stage("03 / Image generation"):
         generate_images(data["plan"], output / "images", data["source"].get("category_id", 24))
 
 
 def video(output):
+    from .render import render
     data = load_plan(output)
     with stage("04 / Audio, captions and video"):
         render(data["narration"], data["plan"], output / "images", output,
@@ -41,15 +50,18 @@ def video(output):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=("plan", "images", "video", "render", "all"),
+    parser.add_argument("stage", choices=("collect", "plan", "images", "video", "render", "all"),
                         nargs="?", default="all")
-    stage_name = parser.parse_args().stage
+    parser.add_argument("--source", help="Previously selected source JSON for planning")
+    args = parser.parse_args()
     output = Path("output")
-    if stage_name in ("plan", "all"):
-        prepare(output)
-    if stage_name in ("images", "render", "all"):
+    if args.stage == "collect":
+        select_source(output)
+    if args.stage in ("plan", "all"):
+        prepare(output, args.source)
+    if args.stage in ("images", "render", "all"):
         images(output)
-    if stage_name in ("video", "render", "all"):
+    if args.stage in ("video", "render", "all"):
         video(output)
 
 
