@@ -12,7 +12,7 @@ class EnglishLayoutTests(unittest.TestCase):
     def test_categories(self):
         self.assertEqual(set(TEMPLATES), set(map(str, [1,2,10,15,17,19,20,22,23,24,25,26,27,28,29])))
         self.assertEqual(style(17)["font"], "Barlow Condensed ExtraBold")
-        self.assertEqual(style(29)["mode"], "phrase_fade")
+        self.assertEqual(style(29)["mode"], "speaker_word_rapid")
         self.assertEqual(style(28)["color"], "#22D3EE")
 
     def test_positions(self):
@@ -34,8 +34,8 @@ class EnglishLayoutTests(unittest.TestCase):
         self.assertFalse(rapid[0]["highlight"])
         self.assertAlmostEqual(rapid[-1]["end"], 30)
         phrase = make_stream(words, 2, 1, {"highlight_words": ["whistle"]})
-        self.assertFalse(any(w["highlight"] for w in phrase))
-        self.assertEqual(phrase[0]["text"], "One whistle changed the")
+        self.assertTrue(any(w["highlight"] for w in phrase))
+        self.assertEqual(phrase[0]["text"], "ONE")
 
     def test_caption_effects(self):
         from PIL import ImageFont
@@ -47,7 +47,7 @@ class EnglishLayoutTests(unittest.TestCase):
             self.assertIn(r"\fscx112\fscy112", text)
             self.assertIn(r"\c&H303BFF&", text)
             captions("A quiet scene unfolds.", path, 1)
-            self.assertIn(r"\fad(140,140)", path.read_text())
+            self.assertIn(r"\fscx112", path.read_text())
 
 
     def test_contrast_settings(self):
@@ -69,6 +69,23 @@ class EnglishLayoutTests(unittest.TestCase):
                 self.assertEqual(image.getpixel((0, 1000))[3], 0)
                 self.assertGreater(image.getpixel((0, 1900))[3], 130)
                 self.assertEqual(image.getpixel((0, 1900))[:3], (0, 0, 0))
+
+
+    def test_hook_variants(self):
+        from PIL import Image, ImageFont
+        from shorts.render import hook_banner
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 42)
+        with TemporaryDirectory() as d, patch("shorts.render.category_font",
+                side_effect=lambda category, size: font.font_variant(size=size)):
+            for category, color in ((17, (255, 214, 10)), (25, (255, 59, 48))):
+                path = Path(d) / f"{category}.png"
+                hook_banner("One Call Changed Everything", path, category)
+                with Image.open(path) as image:
+                    self.assertIn(color, [pixel[:3] for pixel in image.getdata() if pixel[3]])
+            path = Path(d) / "none.png"
+            hook_banner("A Quiet Story", path, 1)
+            with Image.open(path) as image:
+                self.assertIsNone(image.getbbox())
 
 
 if __name__ == "__main__":
