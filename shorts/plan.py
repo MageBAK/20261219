@@ -36,7 +36,9 @@ surface: relevant material and tactile texture
 motion: visible environmental interaction such as rain, steam, dust or moving fabric
 foreground: a nearby framing element
 setting_light: background setting, scale and directional lighting
-Use compact visual phrases totaling around 18–24 words per scene. Omit articles where natural.
+Use 2–6 meaningful words in every field, totaling around 18–24 words per scene.
+Each field must describe something visible. Never output isolated numbers, fragments of words,
+pronouns, generic instructions or words copied from the schema. Reuse the source subject when appropriate.
 Resolve pronouns using sentence_context. Use visible details consistent with the source.
 Scenes 1, 3 and 5 emphasize environmental scale. Scenes 2, 4 and 6 emphasize tactile action.
 Choose motion, surfaces and lighting appropriate to the category. A quiet scene can have subtle motion.
