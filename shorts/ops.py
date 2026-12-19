@@ -56,10 +56,10 @@ def plan_with_server(mode="plan"):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "llama.log"
         with path.open("w", encoding="utf-8") as output:
-            command = ["./llama-build/bin/llama-server", "-m", "models/gemma.gguf",
+            command = ["./llama-build/bin/llama-server", "-m", "models/qwen.gguf",
                        "--host", "127.0.0.1", "--port", "8080", "-c", "4096",
-                       "-np", "1", "-t", "2", "--reasoning", "off"]
-            log("ENGINE | loading Gemma | 1 slot / 2 threads / 4096 context")
+                       "-np", "1", "-t", "2", "--alias", "qwen3-4b-instruct-2507"]
+            log("ENGINE | loading Qwen | 1 slot / 2 threads / 4096 context")
             server = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
             try:
                 deadline = time.monotonic() + 900
@@ -73,8 +73,8 @@ def plan_with_server(mode="plan"):
                     time.sleep(2)
                 else:
                     print(tail(path), flush=True)
-                    raise RuntimeError("Gemma server did not become ready")
-                log("ENGINE | Gemma ready")
+                    raise RuntimeError("Qwen server did not become ready")
+                log("ENGINE | Qwen ready")
                 command = ([sys.executable, "-u", "-m", "shorts.thumbnail_review", "title"]
                            if mode == "thumbnail-title" else [sys.executable, "-u", "-m", "shorts", "plan"])
                 if mode == "plan" and Path("output/source.json").exists():
@@ -82,7 +82,7 @@ def plan_with_server(mode="plan"):
                 subprocess.run(command, check=True)
             finally:
                 stop(server)
-                log("ENGINE | Gemma stopped")
+                log("ENGINE | Qwen stopped")
 
 
 def main():
@@ -94,7 +94,7 @@ def main():
         try:
             plan_with_server(mode)
         except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
-            log(f"WARNING | Gemma unavailable | {type(exc).__name__}; using input-based plan")
+            log(f"WARNING | Qwen unavailable | {type(exc).__name__}; using input-based plan")
             command = ([sys.executable, "-u", "-m", "shorts.thumbnail_review", "title"]
                        if mode == "thumbnail-title" else [sys.executable, "-u", "-m", "shorts", "plan"])
             if mode == "plan" and Path("output/source.json").exists():
