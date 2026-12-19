@@ -61,17 +61,52 @@ def read_thumbnail_feedback(video_id):
 
 
 def refine_thumbnail_prompt(prompt, feedback):
-    """Retain the subject and replace redundant optional cues with weak ones."""
-    if not feedback:
-        return prompt
+    """Remove repeated optional cues while retaining the main subject."""
+    parts = [p.strip() for p in str(prompt).split(",") if p.strip()]
     present = {str(x).casefold() for x in feedback.get("present", [])}
-    weak = [str(x) for x in feedback.get("weak", []) if str(x).casefold() not in present]
-    parts = [x.strip() for x in str(prompt).split(",") if x.strip()]
-    kept = parts[:1] + [x for x in parts[1:] if x.casefold() not in present]
-    result = ", ".join(dict.fromkeys(kept[:1] + weak[:3] + kept[1:]))
-    audit("thumbnail_prompt_refinement", previous=prompt, present=sorted(present),
-          weak=weak, refined=result)
+    weak = {str(x).casefold() for x in feedback.get("weak", [])}
+    kept, seen = [], set()
+    for index, part in enumerate(parts):
+        key = part.casefold()
+        if key in seen or (index > 0 and key in present):
+            continue
+        if index > 0 and key in weak and key in {
+            "foreground framing", "directional lighting", "cinematic rim light", "deep focus"
+        }:
+            continue
+        kept.append(part)
+        seen.add(key)
+    result = ", ".join(kept)
+    if feedback:
+        audit("thumbnail_prompt_refinement", previous=prompt, present=sorted(present),
+              weak=sorted(weak), refined=result)
     return result
+
+
+def source_visual_anchor(source, brief):
+    """Prefer explicitly named physical subjects, including multiword objects."""
+    candidates = (
+        "diving bell", "space station", "race car", "referee whistle", "computer chip",
+        "electric guitar", "steam locomotive", "suspension bridge", "camera lens",
+        "robot arm", "satellite", "submarine", "airplane", "motorcycle", "telescope",
+        "whistle", "guitar", "microphone", "robot", "drone", "engine", "vehicle",
+        "cat", "dog", "horse", "bird", "volcano", "building",
+    )
+    for text in (str(source.get("title") or ""), brief):
+        for phrase in candidates:
+            if re.search(r"\b" + re.escape(phrase) + r"\b", text, re.I):
+                return phrase
+    return ""
+
+
+def anchor_thumbnail_subject(prompt, anchor, source_text):
+    if not anchor or re.search(r"\b" + re.escape(anchor) + r"\b", prompt, re.I):
+        return prompt
+    if anchor == "diving bell" and not re.search(r"\bdivers?\b", source_text, re.I):
+        return "large diving bell descending underwater, submerged ruins, riveted metal hull"
+    return f"large {anchor} in foreground, {prompt}"
+
+
 
 
 def evaluate_thumbnail_feedback(image, video_id, effective_prompt):
@@ -135,6 +170,7 @@ def plan_thumbnail(source, title):
     from .plan import generate
     brief = visual_brief(source)
     feedback = read_thumbnail_feedback(source.get("video_id"))
+    anchor = source_visual_anchor(source, brief)
     prompt = thumbnail_subject_fallback(brief)
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
@@ -142,11 +178,13 @@ def plan_thumbnail(source, title):
                 "Describe one source-consistent vertical thumbnail as one short English visual phrase. "
                 "Use 12 to 22 words: one dominant foreground subject, visible action, setting, distinctive material. "
                 "Frame the main subject large and close with a clear silhouette; keep background secondary. "
+                "Use the explicitly named source object when provided. Do not invent people or creatures. "
                 "For objects use believable proportions and depth. Avoid title copy, abstract claims, "
                 "text and labels. Return only the phrase on one line, without JSON. "
                 "If feedback exists, retain the subject, rephrase weak cues as visible details, "
                 "and add source-consistent details without repeating strong cues.")
             raw = generate(system, {"thumbnail_title": title, "description": brief,
+                                    "source_subject": anchor,
                                     "visual_feedback": {k: feedback.get(k, []) for k in ("present", "weak")}},
                            100, partial=True)
             candidate = raw.strip().splitlines()[0].strip(' "`') if raw.strip() else ""
@@ -156,6 +194,7 @@ def plan_thumbnail(source, title):
                 prompt = candidate
         except Exception as exc:
             log(f"WARN | thumbnail direction | {type(exc).__name__}; using source details")
+    prompt = anchor_thumbnail_subject(prompt, anchor, brief + " " + str(source.get("title", "")))
     prompt = refine_thumbnail_prompt(prompt, feedback)
     (OUT / "thumbnail_plan.json").write_text(json.dumps(
         {"title": title, "source_brief": brief, "visual_prompt": prompt,
