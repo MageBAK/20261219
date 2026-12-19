@@ -31,6 +31,28 @@ jobs:
           restore-keys: |
             sd-turbo-stabilityai-
 
+      - name: Restore llama.cpp source cache
+        id: llama-source-cache
+        uses: actions/cache@v5
+        with:
+          path: llama.cpp
+          key: llama-cpp-source-${{ runner.os }}-v1
+          restore-keys: |
+            llama-cpp-source-${{ runner.os }}-
+
+      - name: Download llama.cpp source on cache miss
+        if: steps.llama-source-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: ggml-org/llama.cpp
+          path: llama.cpp
+          ref: ${{ vars.LLAMA_REF || 'master' }}
+          persist-credentials: false
+
+      - name: Remove Git metadata from llama.cpp cache
+        if: steps.llama-source-cache.outputs.cache-hit != 'true'
+        run: rm -rf llama.cpp/.git
+
       - name: Download Gemma on cache miss
         if: steps.gemma-cache.outputs.cache-hit != 'true'
         run: |
@@ -58,8 +80,10 @@ jobs:
         env:
           GEMMA_HIT: ${{ steps.gemma-cache.outputs.cache-hit }}
           SD_HIT: ${{ steps.sd-cache.outputs.cache-hit }}
+          LLAMA_HIT: ${{ steps.llama-source-cache.outputs.cache-hit }}
         run: |
           echo "Gemma cache hit: ${GEMMA_HIT:-false}"
           echo "SD-Turbo cache hit: ${SD_HIT:-false}"
+          echo "llama.cpp source cache hit: ${LLAMA_HIT:-false}"
           echo "Model files ready. GitHub Actions saves new caches after the job."
-          du -sh models/gemma.gguf ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
+          du -sh models/gemma.gguf ~/.cache/huggingface/hub/models--stabilityai--sd-turbo llama.cpp
