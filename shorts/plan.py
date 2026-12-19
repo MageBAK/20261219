@@ -25,7 +25,10 @@ Return one compact valid JSON object, with no markdown or commentary.
 Keys: top_hook (3–5 English words), visual_bible (one short sentence),
 scenes (six objects each with a short concrete photographic prompt),
 speaker_label (one uppercase role), highlight_words (up to five nouns from narration).
-Keep scene subjects consistent. No lettering in images or invented factual claims."""
+Each prompt must describe visible subjects, location and framing in a complete phrase.
+Use the title and narration to name the actual subject in every scene.
+Example prompt: a wooden raft floating above submerged ruins, wide underwater view.
+Avoid generic single words, lettering and invented factual claims."""
 
 
 def generate(system, data, max_tokens, structured=False):
@@ -97,13 +100,15 @@ def fallback_narration(metadata):
 
 def fallback_plan(metadata, narration):
     title = " ".join(str(metadata.get("title") or "Everyday Discovery").split()[:12])
-    views = ("wide establishing view", "close-up of a relevant detail",
-             "side view of the subject", "overhead view of related objects",
-             "medium view showing the setting", "closing wide view")
+    views = ("wide establishing view", "close-up detail", "side view",
+             "overhead view", "medium view of the setting", "closing wide view")
+    context = " ".join(str(narration or "").split()[:55]).strip() or title
+    keywords = re.findall(r"[A-Za-z][A-Za-z0-9]*", title)
+    hook = " ".join(keywords[:4]).upper() or "A CLOSER LOOK"
     return {
-        "title": title, "top_hook": "A Closer Look",
-        "visual_bible": "Consistent fictional photographic setting, natural lighting",
-        "scenes": [{"prompt": f"{view} about {title}"} for view in views],
+        "title": title, "top_hook": hook,
+        "visual_bible": f"Consistent setting based on {title}, natural lighting",
+        "scenes": [{"prompt": f"{view} of {title}. Visual context: {context}"} for view in views],
         "speaker_label": "HOST", "highlight_words": [],
     }
 
@@ -124,8 +129,15 @@ def normalize_plan(obj, metadata, narration):
     plan = fallback_plan(metadata, narration)
     for key in ("top_hook", "visual_bible", "speaker_label"):
         value = obj.get(key)
-        if isinstance(value, str) and value.strip():
-            plan[key] = value.strip()
+        if not isinstance(value, str):
+            continue
+        value = value.strip()
+        if key == "top_hook" and 3 <= len(value.split()) <= 5 and related(value, metadata.get("title", "")):
+            plan[key] = value
+        elif key == "visual_bible" and len(value.split()) >= 6 and related(value, metadata.get("title", "")):
+            plan[key] = value
+        elif key == "speaker_label" and re.fullmatch(r"[A-Z]{2,16}(?: [A-Z]{2,12})?", value):
+            plan[key] = value
     scenes = obj.get("scenes")
     if not isinstance(scenes, list):
         scenes = []
@@ -134,8 +146,11 @@ def normalize_plan(obj, metadata, narration):
     for i, scene in enumerate(scenes[:6]):
         if isinstance(scene, dict):
             value = scene.get("prompt")
-            if isinstance(value, str) and value.strip():
+            if (isinstance(value, str) and len(value.split()) >= 6
+                    and related(value, metadata.get("title", ""))):
                 plan["scenes"][i]["prompt"] = value.strip()
+            else:
+                log(f"WARNING | scene {i+1} | using subject-based prompt")
     words = obj.get("highlight_words")
     if isinstance(words, list):
         spoken = {re.sub(r"\W+", "", word.casefold()) for word in narration.split()}
@@ -182,6 +197,6 @@ def make_plan(metadata):
             log(f"WARNING | visual plan request failed | {type(exc).__name__}")
     if not obj:
         log("WARNING | using input-based visual plan")
-    plan = normalize_plan(obj, {"title": title}, narration)
+    plan = normalize_plan(obj, {"title": title, "description": metadata.get("description", "")}, narration)
     plan["title"] = title
     return narration, plan
