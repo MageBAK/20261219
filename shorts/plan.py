@@ -7,9 +7,13 @@ from urllib.request import Request, urlopen
 from .progress import log
 
 
-TITLE = """Rewrite the supplied title as a specific, compelling English Shorts title.
-Preserve the subject and do not invent events or claims.
-Return one English title on one line. Example format: Raft: The Deep Expansion Revealed"""
+TITLE = """Rewrite the supplied title into a specific, compelling English YouTube Shorts title that sparks immediate curiosity without clickbait.
+Front-load the core keyword or main subject within the first three words when natural.
+Create curiosity through a specific contrast, unexpected turn, or how/why question.
+Highlight a concrete outcome or shift when supported by the original title.
+Keep the tone credible. Avoid exaggerated buzzwords such as INSANE, UNBELIEVABLE and SHOCKING, and avoid ALL-CAPS spam.
+Aim for 40–60 characters. Preserve the subject and never invent events, results or claims.
+Return only the rewritten English title, with no quotation marks, hashtags or explanations."""
 
 NARRATION = """Write an original English Shorts voiceover using only the supplied title.
 Aim for 60–75 words with a hook, progression and payoff. Avoid unsupported claims
