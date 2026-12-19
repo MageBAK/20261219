@@ -190,23 +190,32 @@ def prepare_speech(narration, output, category=None):
     if wav.exists() and timing.exists():
         try:
             data = json.loads(timing.read_text(encoding="utf-8"))
-            if data["narration"] == narration and str(data["category"]) == str(category):
+            if (data.get("voice_version") == "piper-v1" and data["narration"] == narration
+                    and str(data["category"]) == str(category)):
                 return wav, data["words"], float(data["duration"])
         except (OSError, ValueError, KeyError, TypeError):
             pass
-    log("AUDIO | synthesizing brisk English speech")
+    from .piper_voice import synthesize_piper
+    log("AUDIO | synthesizing neural English speech")
+    engine = "piper"
     try:
-        words, duration = synthesize(narration, wav, category)
-    except Exception as exc:
-        log(f"WARNING | eSpeak unavailable | {type(exc).__name__}; using silent timing")
-        duration = 60.0
-        with wave.open(str(wav), "wb") as audio:
-            audio.setnchannels(1)
-            audio.setsampwidth(2)
-            audio.setframerate(22050)
-            audio.writeframes(b"\x00\x00" * (22050 * int(duration)))
-        words = word_times(narration, [], duration)
-    timing.write_text(json.dumps({"narration": narration, "category": category,
+        words, duration = synthesize_piper(narration, wav, category)
+    except Exception as piper_error:
+        log(f"WARN | Piper unavailable | {type(piper_error).__name__}: {str(piper_error)[:180]} | using eSpeak")
+        engine = "espeak"
+        try:
+            words, duration = synthesize(narration, wav, category)
+        except Exception as exc:
+            engine = "silent"
+            log(f"WARN | eSpeak unavailable | {type(exc).__name__}; using silent timing")
+            duration = 60.0
+            with wave.open(str(wav), "wb") as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(22050)
+                audio.writeframes(b"\x00\x00" * (22050 * int(duration)))
+            words = word_times(narration, [], duration)
+    timing.write_text(json.dumps({"voice_version": "piper-v1", "engine": engine, "narration": narration, "category": category,
                                   "duration": duration, "words": words},
                                  ensure_ascii=False, indent=2), encoding="utf-8")
     log(f"AUDIO | ready | {duration:.2f}s | {len(words)} words")
