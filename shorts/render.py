@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 from .fonts import FONT_DIR, font_path
 from .progress import log
 from .music import create_bed
+from .musicgen import generate_music
 from .styles import (WIDTH, HEIGHT, FPS, HOOK_Y, CAPTION_Y, CAPTION_BOUNDS,
                      SPEAKER_Y, BASE_FONT_SIZE, CAPTION_STYLE, HOOK_DESIGN, speaker_color, style)
 from .timing import synthesize, word_times, merge_functions, normalized
@@ -267,8 +268,11 @@ def render(narration, plan, images, output, category=24):
         music = tmp / "background.wav"
         audio_inputs, audio_mapping = [], ["-map", "1:a:0"]
         try:
-            log("MUSIC | generating original instrumental background")
-            create_bed(music, category)
+            try:
+                generate_music(music, category)
+            except Exception as exc:
+                log(f"WARNING | MusicGen unavailable | {type(exc).__name__}: {str(exc)[:240]}; using synth bed")
+                create_bed(music, category)
             audio_inputs = ["-i", music]
             audio_mapping = ["-filter_complex",
                              "[2:a]volume=0.28[bed];"
