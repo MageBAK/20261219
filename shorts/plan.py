@@ -47,9 +47,9 @@ def generate(system, data, max_tokens):
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"})
     try:
-        with urlopen(request, timeout=600) as response:
+        with urlopen(request, timeout=1800) as response:
             choice = json.load(response)["choices"][0]
-    except (HTTPError, URLError) as exc:
+    except (HTTPError, URLError, TimeoutError) as exc:
         raise RuntimeError(f"LLM request failed: {exc}") from exc
     if choice.get("finish_reason") == "length":
         raise OutputTruncatedError(f"Model output truncated at {max_tokens} tokens")
