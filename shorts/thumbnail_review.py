@@ -853,39 +853,61 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
 
 
 def engraved_nameplate(image, label):
-    """Place beveled lettering in a relatively quiet lower part of the scene."""
-    from PIL import ImageStat
-
+    """Project beveled text onto a locally estimated surface direction."""
+    import numpy as np
     canvas = image.convert("RGBA")
-    draw = ImageDraw.Draw(canvas)
+    gray = np.asarray(image.convert("L"), dtype=np.float32)
+    gy, gx = np.gradient(gray)
     text = " ".join(str(label).upper().split()) or "UNTITLED"
-    for size in range(104, 35, -2):
+    probe = ImageDraw.Draw(canvas)
+    for size in range(96, 35, -2):
         face = font(size)
-        lines = wrap(draw, text, face, int(SIZE[0] * 0.76))
-        if len(lines) <= 2 and all(draw.textlength(line, font=face) <= SIZE[0] * 0.76 for line in lines):
+        lines = wrap(probe, text, face, int(SIZE[0] * 0.74))
+        if len(lines) <= 2 and all(probe.textlength(line, font=face) <= SIZE[0] * 0.74 for line in lines):
             break
-    line_height = round(size * 1.08)
-    text_height = line_height * len(lines)
-    gray = image.convert("L").resize((270, 480), Image.Resampling.LANCZOS)
-    edges = gray.filter(ImageFilter.FIND_EDGES)
+    width, height = int(SIZE[0] * 0.80), max(120, round(size * 1.18 * len(lines) + 28))
+    half_h = height // 2
 
-    def area_cost(ratio):
-        center = round(480 * ratio)
-        half = max(8, round(text_height / SIZE[1] * 240))
-        box = (32, max(2, center-half), 238, min(478, center+half))
-        return ImageStat.Stat(edges.crop(box)).mean[0] + abs(ratio - 0.75) * 4
+    def region_cost(ratio):
+        cy = round(SIZE[1] * ratio)
+        sl = np.s_[max(0, cy-half_h):min(SIZE[1], cy+half_h), 110:970]
+        # Prefer a gently textured region with fewer strong edges.
+        energy = float(np.mean(np.hypot(gx[sl], gy[sl])))
+        return energy + abs(ratio - 0.70) * 3
 
-    ratio = min((0.70, 0.76, 0.82), key=area_cost)
-    top = round(SIZE[1] * ratio) - text_height // 2
-    for index, line in enumerate(lines):
-        x, y = SIZE[0] // 2, top + index * line_height
-        draw.text((x + 3, y + 5), line, font=face, anchor="mt", fill=(20, 23, 22, 230),
-                  stroke_width=4, stroke_fill=(20, 23, 22, 230))
-        draw.text((x, y - 2), line, font=face, anchor="mt", fill="#f3dca4",
-                  stroke_width=1, stroke_fill="#5d5039")
+    ratio = min((0.62, 0.68, 0.74, 0.80), key=region_cost)
+    cy = round(SIZE[1] * ratio)
+    sl = np.s_[max(0, cy-half_h):min(SIZE[1], cy+half_h), 110:970]
+    slope = float(-np.sum(gx[sl] * gy[sl]) / (np.sum(gy[sl] ** 2) + 1e-6))
+    slope = max(-0.06, min(0.06, slope))
+    tile = Image.new("RGBA", (width, height))
+    draw = ImageDraw.Draw(tile)
+    line_height = round(size * 1.12)
+    top = (height - line_height * len(lines)) // 2
+    for i, line in enumerate(lines):
+        x, y = width // 2, top + i * line_height
+        draw.text((x + 3, y + 5), line, font=face, anchor="mt",
+                  fill=(24, 25, 22, 225), stroke_width=3, stroke_fill=(24, 25, 22, 225))
+        draw.text((x, y - 2), line, font=face, anchor="mt", fill="#f3dca4")
         draw.text((x, y), line, font=face, anchor="mt", fill="#c9ad72",
                   stroke_width=1, stroke_fill="#77633e")
-    audit("thumbnail_lettering", label=text, y_ratio=ratio, method="beveled scene lettering")
+
+    left = (SIZE[0] - width) / 2
+    top_y = cy - height / 2
+    tilt = slope * width
+    quad = [(left, top_y-tilt/2), (left+width, top_y+tilt/2),
+            (left+width-4, top_y+height+tilt/2), (left+4, top_y+height-tilt/2)]
+    src = [(0, 0), (width-1, 0), (width-1, height-1), (0, height-1)]
+    rows, values = [], []
+    for (dx, dy), (sx, sy) in zip(quad, src):
+        rows.extend(([dx, dy, 1, 0, 0, 0, -sx*dx, -sx*dy],
+                     [0, 0, 0, dx, dy, 1, -sy*dx, -sy*dy]))
+        values.extend((sx, sy))
+    coeff = np.linalg.solve(np.asarray(rows), np.asarray(values)).tolist()
+    lettering = tile.transform(SIZE, Image.Transform.PERSPECTIVE, coeff, Image.Resampling.BICUBIC)
+    canvas = Image.alpha_composite(canvas, lettering)
+    audit("thumbnail_lettering", label=text, y_ratio=ratio, quadrilateral=quad,
+          method="surface-aligned beveled lettering")
     return canvas.convert("RGB")
 
 
