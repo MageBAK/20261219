@@ -130,6 +130,8 @@ def make_stream(words, duration, category, plan=None):
     nouns = {normalized(w) for w in (plan or {}).get("highlight_words", []) if isinstance(w, str)}
     stream = []
     for word in words:
+        if "://" in str(word["text"]) or str(word["text"]).lower().startswith("www."):
+            continue
         text = "".join(c for c in str(word["text"]) if c.isalnum())
         start = max(0, min(duration, word["start"]))
         end = max(0, min(duration, word["end"]))
