@@ -25,7 +25,9 @@ def title_stage():
         try:
             prompt = (os.environ.get("SHORTS_TITLE_PROMPT") or TITLE) + (
                 "\nRewrite the wording substantially. Remove generic trailer labels. "
-                "Use a specific curiosity angle supported by the supplied context.")
+                "Use a specific curiosity angle supported by the supplied context. "
+                "Preserve the exact spelling of proper names and official expansion titles. "
+                "Never invent a new name for an expansion. Put the named subject first.")
             raw = generate(prompt, {"title": original, "context": source.get("description", "")[:500]}, 80)
             candidate = clean_prose(raw.splitlines()[0].strip('" ')) if raw else ""
             candidate = re.sub(r"\b([A-Za-z0-9]+) s\b", r"\1's", candidate)
@@ -709,26 +711,27 @@ def fit_clip_prompt(tokenizer, prompt, preserve_layers=False):
     return ""
 
 
-def fit_thumbnail_prompt(tokenizer, prompt):
+def fit_thumbnail_prompt(tokenizer, prompt, allow_text=False):
     """Keep complete visual clauses within the actual CLIP token budget."""
     limit = min(77, tokenizer.model_max_length)
     def fits(text):
         return len(tokenizer(text, add_special_tokens=True, truncation=False,
                              verbose=False)["input_ids"]) <= limit
+    suffix = [] if allow_text else ["no text"]
     clauses = [p.strip(" ,.") for p in prompt.split(",") if p.strip(" ,.")
                and p.strip().lower() != "no text"]
     kept = []
     for clause in clauses:
-        candidate = ", ".join(kept + [clause, "no text"])
+        candidate = ", ".join(kept + [clause] + suffix)
         if fits(candidate):
             kept.append(clause)
         elif not kept:
             words = clause.split()
-            while words and not fits(" ".join(words) + ", no text"):
+            while words and not fits(", ".join([" ".join(words)] + suffix)):
                 words.pop()
             if words:
                 kept.append(" ".join(words))
-    return ", ".join(kept + ["no text"])
+    return ", ".join(kept + suffix)
 
 
 def thumbnail_palette(image):
@@ -894,7 +897,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         PIPELINES[key].set_progress_bar_config(disable=True)
     pipeline = PIPELINES[key]
     requested_prompt = prompt
-    prompt = (fit_thumbnail_prompt(pipeline.tokenizer, requested_prompt) if thumbnail_label else
+    prompt = (fit_thumbnail_prompt(pipeline.tokenizer, requested_prompt, allow_text=is_logo_card(original)) if thumbnail_label else
               fit_clip_prompt(pipeline.tokenizer, requested_prompt, preserve_layers=bool(scene)))
     if thumbnail_label:
         global LAST_THUMBNAIL_PROMPT
