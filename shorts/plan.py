@@ -95,10 +95,12 @@ def make_plan(metadata):
                 token_limit)
         except OutputTruncatedError as exc:
             narration_errors.append(str(exc))
+            log(f"RETRY | narration | {exc}")
             continue
         if 60 <= len(candidate.split()) <= 75:
             narration = candidate
             break
+        log(f"RETRY | narration | expected 60–75 words, got {len(candidate.split())}")
     if narration is None:
         detail = "; ".join(narration_errors) or "model repeatedly returned an invalid word count"
         raise RuntimeError(f"Could not generate a 60–75 word narration after 3 attempts: {detail}")
@@ -113,6 +115,7 @@ def make_plan(metadata):
                 token_limit)
         except OutputTruncatedError as exc:
             plan_errors.append(str(exc))
+            log(f"RETRY | visual plan | {exc}")
             continue
         raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw)
         try:
@@ -125,6 +128,7 @@ def make_plan(metadata):
             return narration, plan
         except (ValueError, TypeError, AttributeError) as exc:
             plan_errors.append(f"attempt {attempt}: {exc}")
+            log(f"RETRY | visual plan | {exc}")
             continue
     detail = "; ".join(plan_errors) or "model repeatedly returned invalid JSON"
     raise RuntimeError(f"Could not generate a valid six-scene plan after 3 attempts: {detail}")
