@@ -85,7 +85,7 @@ jobs:
       - name: Download and prepare English fonts on cache miss
         if: steps.font-cache.outputs.cache-hit != 'true'
         run: |
-          python -m pip install --quiet 'fonttools>=4.50,<5'
+          python -m pip install --quiet .
           rm -rf ~/.cache/shorts-english-fonts-v1
           python -m shorts.fonts
 
@@ -94,7 +94,7 @@ jobs:
         env:
           HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
         run: |
-          python -m pip install --quiet huggingface_hub
+          python -m pip install --quiet '.[cache]'
           python -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='stabilityai/sd-turbo')"
 
       - name: Cache summary
