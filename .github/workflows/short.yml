@@ -144,6 +144,9 @@ jobs:
       - name: Generate narration and scene plan
         run: python -u -m shorts.ops plan
 
+      - name: Generate timed English TTS
+        run: python -u -m shorts audio
+
       - name: Install Python dependencies
         id: install-python
         continue-on-error: true
