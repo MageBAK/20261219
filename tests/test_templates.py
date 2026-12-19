@@ -3,60 +3,51 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from shorts.styles import TEMPLATES, style, HOOK_Y, CAPTION_Y, HOOK_BOUNDS, CAPTION_BOUNDS
-from shorts.images import thumbnail_prompt
-from shorts.render import captions
+from shorts.styles import TEMPLATES, style, SPEAKER_Y, CAPTION_Y
+from shorts.timing import word_times, merge_functions
+from shorts.render import make_stream, captions
 
 
-class TemplateTests(unittest.TestCase):
+class EnglishLayoutTests(unittest.TestCase):
     def test_categories(self):
         self.assertEqual(set(TEMPLATES), set(map(str, [1,2,10,15,17,19,20,22,23,24,25,26,27,28,29])))
-        for spec in TEMPLATES.values():
-            self.assertIn("{scene_subject}", spec["thumbnail"])
-            self.assertIn("{scene_subject}", spec["background"])
-            self.assertIn("{thumbnail_text}", spec["thumbnail"])
+        self.assertEqual(style(17)["font"], "Barlow Condensed ExtraBold")
+        self.assertEqual(style(29)["mode"], "phrase_fade")
+        self.assertEqual(style(28)["color"], "#22D3EE")
 
-    def test_safe_positions(self):
-        self.assertTrue(0.14 <= HOOK_Y / 1920 <= 0.18)
-        self.assertTrue(0.63 <= CAPTION_Y / 1920 <= 0.67)
+    def test_positions(self):
+        self.assertAlmostEqual(SPEAKER_Y / 1920, .60, places=3)
+        self.assertAlmostEqual(CAPTION_Y / 1920, .645, places=3)
 
-    def test_blank_prop(self):
-        prompt = thumbnail_prompt("a referee", style(17), "wet turf")
-        self.assertNotIn("{thumbnail_text}", prompt)
-        self.assertIn("blank", prompt)
+    def test_events_and_merge(self):
+        words = word_times("The call in seconds", [(1, 0), (5, .2), (10, .4), (13, .6)], 1)
+        merged = merge_functions(words)
+        self.assertEqual([w["text"] for w in merged], ["The call", "in seconds"])
+        self.assertAlmostEqual(merged[0]["end"], .4)
+        self.assertEqual(merged[-1]["end"], 1)
 
-    def test_caption_highlight(self):
+    def test_stream_modes(self):
+        words = word_times("One whistle changed the game.", [], 2)
+        rapid = make_stream(words, 2, 17, {"highlight_words": ["whistle", "game"]})
+        self.assertEqual([w["text"] for w in rapid], ["ONE", "WHISTLE", "CHANGED", "THE GAME."])
+        self.assertTrue(rapid[1]["highlight"])
+        self.assertFalse(rapid[0]["highlight"])
+        self.assertAlmostEqual(rapid[-1]["end"], 30)
+        phrase = make_stream(words, 2, 1, {"highlight_words": ["whistle"]})
+        self.assertFalse(any(w["highlight"] for w in phrase))
+        self.assertEqual(phrase[0]["text"], "One whistle changed the")
+
+    def test_caption_effects(self):
         from PIL import ImageFont
         font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 48)
-        with TemporaryDirectory() as d, patch("shorts.render.category_font", return_value=font):
+        with TemporaryDirectory() as d, patch("shorts.render.category_font", side_effect=lambda category, size: font.font_variant(size=size)):
             path = Path(d) / "captions.ass"
-            captions("The referee hesitates", path, 17, {"highlight_words": ["referee"]})
-            self.assertIn(r"{\c&H004040FF&}referee", path.read_text())
-
-
-    def test_layout_bounds(self):
-        self.assertLess(0.12 * 1920, HOOK_BOUNDS[1])
-        self.assertLess(HOOK_BOUNDS[3], CAPTION_BOUNDS[1])
-        self.assertLess(CAPTION_BOUNDS[3], 0.68 * 1920)
-        self.assertEqual({s["preset"] for s in TEMPLATES.values()},
-                         {"cinematic_minimal", "word_highlight", "film_caption", "editorial_box"})
-
-    def test_preset_styles(self):
-        from PIL import ImageFont
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 48)
-        with TemporaryDirectory() as d, patch("shorts.render.category_font", return_value=font):
-            contents = []
-            for category in (1, 17, 20, 25):
-                path = Path(d) / f"{category}.ass"
-                captions("The referee made a decision", path, category, {"highlight_words": ["referee"]})
-                contents.append(path.read_text())
-            self.assertEqual(len(set(contents)), 4)
-            self.assertIn(r"\q2", contents[0])
-            self.assertIn("Style: Default", contents[-1])
-
-    def test_font_alias(self):
-        from shorts.fonts import family_alias
-        self.assertNotEqual(family_alias("Pretendard Medium"), family_alias("Pretendard Regular"))
+            captions("The referee changed the game.", path, 17, {"highlight_words": ["referee"]})
+            text = path.read_text()
+            self.assertIn(r"\fscx112\fscy112", text)
+            self.assertIn(r"\c&H303BFF&", text)
+            captions("A quiet scene unfolds.", path, 1)
+            self.assertIn(r"\fad(140,140)", path.read_text())
 
 
 if __name__ == "__main__":
