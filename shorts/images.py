@@ -28,6 +28,6 @@ def generate_images(plan, directory, category=None):
         # SD-Turbo uses guidance_scale=0 to disable classifier-free guidance.
         # Negative prompts therefore cannot be applied by this pipeline.
         prompt = image_prompt(scene + ", " + style(category), plan["visual_bible"])
-        image = pipeline(prompt=prompt, width=288, height=512, num_inference_steps=8,
+        image = pipeline(prompt=prompt, width=288, height=512, num_inference_steps=1,
                          guidance_scale=0.0, generator=generator).images[0]
         image.resize((1080, 1920), Image.Resampling.LANCZOS).save(directory / f"{index:02d}.png")
