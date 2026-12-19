@@ -68,7 +68,7 @@ def generate_music(path, category, duration=30):
     bed = np.pad(bed[:target], (0, max(0, target - len(bed))))[:target]
     rms = float(np.sqrt(np.mean(bed ** 2)))
     if rms > 0:
-        bed = bed * min(0.07 / rms, 0.85 / max(float(np.max(np.abs(bed))), 1e-6))
+        bed = bed * min(0.11 / rms, 0.80 / max(float(np.max(np.abs(bed))), 1e-6))
     fade_in, fade_out = min(int(rate * 0.8), target), min(int(rate * 1.5), target)
     bed[:fade_in] *= np.linspace(0, 1, fade_in)
     bed[-fade_out:] *= np.linspace(1, 0, fade_out)
