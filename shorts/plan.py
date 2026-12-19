@@ -85,7 +85,9 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
                                       "json_schema": {"name": "scene_prompts", "schema": response_schema}}
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"})
-    label = "Visual plan" if structured or response_schema is not None else ("Narration" if "description" in data else "Title")
+    label = ("Thumbnail direction" if "thumbnail_title" in data else
+             "Visual plan" if structured or response_schema is not None else
+             "Narration" if "description" in data else "Title")
     from uuid import uuid4
     audit_id = uuid4().hex
     audit("llm_request", id=audit_id, stage=label, payload=payload)
