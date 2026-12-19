@@ -36,7 +36,7 @@ Example prompt: a wooden raft floating above submerged ruins, wide underwater vi
 Avoid generic single words, lettering and invented factual claims."""
 
 
-def generate(system, data, max_tokens, structured=False):
+def generate(system, data, max_tokens, structured=False, partial=False):
     base = os.environ.get("LLM_URL", "http://127.0.0.1:8080").rstrip("/")
     payload = {
         "messages": [{"role": "system", "content": system},
@@ -44,6 +44,10 @@ def generate(system, data, max_tokens, structured=False):
         "chat_template_kwargs": {"enable_thinking": False}, "temperature": 0.7,
         "top_p": 0.95, "top_k": 40, "min_p": 0.05, "presence_penalty": 0.0,
         "repeat_penalty": 1.1, "max_tokens": max_tokens, "stream": False}
+    if not structured:
+        payload["temperature"] = 0.35
+        payload["repeat_penalty"] = 1.2
+        payload["stop"] = ["\n"]
     if structured:
         string = {"type": "string"}
         schema = {
@@ -67,8 +71,9 @@ def generate(system, data, max_tokens, structured=False):
         with urlopen(request, timeout=1800) as response:
             choice = json.load(response)["choices"][0]
     if choice.get("finish_reason") == "length":
-        log(f"WARNING | LLM output reached {max_tokens} tokens; using source fallback")
-        return ""
+        log(f"WARNING | {label} reached token limit")
+        if not partial:
+            return ""
     content = choice.get("message", {}).get("content") or ""
     return content.strip() if isinstance(content, str) else ""
 
@@ -83,6 +88,27 @@ def clean_prose(text):
     if len(words) < 4 or len(set(words)) < 4:
         return ""
     return text
+
+
+def usable_narration(raw):
+    """Keep complete, non-repeating sentences from a long model response."""
+    text = clean_prose(raw)
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    kept, seen = [], set()
+    for sentence in sentences:
+        if not re.search(r"[.!?]$", sentence):
+            break
+        words = re.findall(r"[a-z]+", sentence.lower())
+        if len(words) < 3:
+            continue
+        grams = {tuple(words[i:i+4]) for i in range(max(0, len(words)-3))}
+        if grams and len(grams & seen) / len(grams) > 0.45:
+            break
+        if len((" ".join(kept) + " " + sentence).split()) > 180:
+            break
+        kept.append(sentence)
+        seen.update(grams)
+    return " ".join(kept)
 
 
 def subject_words(text):
@@ -186,7 +212,7 @@ def make_plan(metadata):
     offline = os.environ.get("SHORTS_OFFLINE") == "1"
     if not offline:
         try:
-            raw = generate(os.environ.get("SHORTS_TITLE_PROMPT") or TITLE, {"title": source_title}, 128)
+            raw = generate(os.environ.get("SHORTS_TITLE_PROMPT") or TITLE, {"title": source_title}, 48)
             candidate = clean_prose(next((line.strip().strip('"') for line in raw.splitlines() if line.strip()), ""))
             if candidate and len(candidate.split()) <= 20 and related(candidate, source_title):
                 title = candidate
@@ -194,8 +220,10 @@ def make_plan(metadata):
             log(f"WARNING | title request failed | {type(exc).__name__}")
     if not offline:
         try:
-            narration = clean_prose(generate(os.environ.get("SHORTS_NARRATION_PROMPT") or NARRATION,
-                                 {"title": title, "description": str(metadata.get("description") or "")[:1500]}, 640))
+            raw = generate(os.environ.get("SHORTS_NARRATION_PROMPT") or NARRATION,
+                           {"title": title, "description": str(metadata.get("description") or "")[:1500]},
+                           320, partial=True)
+            narration = usable_narration(raw)
         except Exception as exc:
             log(f"WARNING | narration request failed | {type(exc).__name__}")
     if not narration or not 110 <= len(narration.split()) <= 190 or not related(narration, source_title):
