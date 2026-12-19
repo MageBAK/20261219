@@ -44,14 +44,14 @@ def hook_banner(text, path, category):
     y = HOOK_Y
     if spec["hook"] == "first_2s":
         text = text.upper()
-        font, _ = fit_font(text, category, 48, 730, 48)
+        font, _ = fit_font(text, category, 76, 850, 82)
         width = draw.textlength(text, font=font)
         left, right = round(WIDTH/2-width/2-22), round(WIDTH/2+width/2+22)
         # Brush edges remain inside the hook safe area.
-        draw.polygon([(left+8,y-32),(right-5,y-32),(right,y-24),(right-8,y-12),
-                      (right-2,y-3),(right-12,y+10),(right-5,y+20),(right-15,y+32),
-                      (left-8,y+32),(left+1,y+22),(left-5,y+12),(left+5,y-2),
-                      (left-2,y-14)], fill="#FFD60A")
+        edges = [(left+8,y-32),(right-5,y-32),(right,y-24),(right-8,y-12),
+                 (right-2,y-3),(right-12,y+10),(right-5,y+20),(right-15,y+32),
+                 (left-8,y+32),(left+1,y+22),(left-5,y+12),(left+5,y-2),(left-2,y-14)]
+        draw.polygon([(px, round(y + (py-y)*1.55)) for px, py in edges], fill="#FFD60A")
         x = WIDTH/2-width/2
         words = text.split()
         for i, word in enumerate(words):
@@ -61,13 +61,13 @@ def hook_banner(text, path, category):
     elif spec["hook"] == "persistent":
         label = spec["tag"]
         text = text.upper()
-        font, _ = fit_font(label + " | " + text, category, 42, 750, 46)
+        font, _ = fit_font(label + " | " + text, category, 60, 880, 64)
         lw = draw.textlength(label, font=font) + 30
         tw = draw.textlength(text, font=font) + 30
         left = (WIDTH-lw-tw)/2
         right = left+lw+tw
-        draw.rounded_rectangle((left,y-30,right,y+30), radius=9, fill="#FFFFFF")
-        draw.rounded_rectangle((left,y-30,left+lw,y+30), radius=9, fill="#FF3B30")
+        draw.rounded_rectangle((left,y-44,right,y+44), radius=9, fill="#FFFFFF")
+        draw.rounded_rectangle((left,y-44,left+lw,y+44), radius=9, fill="#FF3B30")
         draw.text((left+lw/2,y), label, font=font, anchor="mm", fill="#FFFFFF")
         draw.text((left+lw+tw/2,y), text, font=font, anchor="mm", fill="#101010")
     canvas.save(path)
@@ -103,7 +103,7 @@ def backplate(path, plan, category):
         draw.line((0, y, WIDTH, y), fill=(0, 0, 0, round(255*opacity)))
     badge = Image.new("RGBA", (WIDTH, HEIGHT))
     bd = ImageDraw.Draw(badge)
-    font, size = fit_font(label, category, round(BASE_FONT_SIZE*settings["font_scale"]), 600, 32)
+    font, size = fit_font(label, category, round(BASE_FONT_SIZE*settings["font_scale"]), 600, 50)
     spacing = size * settings["letter_spacing_em"]
     widths = [font.getlength(c) for c in label]
     width = sum(widths) + max(0, len(label)-1)*spacing
@@ -197,7 +197,7 @@ def render(narration, plan, images, output, category=24):
         wav = tmp / "speech.wav"
         log("AUDIO | synthesizing English speech")
         try:
-            words, duration = synthesize(narration, wav)
+            words, duration = synthesize(narration, wav, category)
         except Exception as exc:
             log(f"WARNING | eSpeak unavailable | {type(exc).__name__}; using silent audio")
             import wave
