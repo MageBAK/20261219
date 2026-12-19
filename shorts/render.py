@@ -125,22 +125,19 @@ def backplate(path, plan, category):
 
 
 def make_stream(words, duration, category, plan=None):
-    spec = style(category)
-    rapid = spec["mode"] == "speaker_word_rapid"
-    scaled = [{"text": w["text"], "start": max(0, min(duration, w["start"])),
-               "end": max(0, min(duration, w["end"]))} for w in words] if duration > 0 else []
-    if rapid:
-        chunks = merge_functions(scaled)
-    else:
-        chunks = [{"text": " ".join(w["text"] for w in scaled[i:i+4]),
-                   "start": scaled[i]["start"], "end": scaled[min(i+4,len(scaled))-1]["end"]}
-                  for i in range(0, len(scaled), 4)]
+    """Display exactly one spoken word per event, without punctuation."""
+    rapid = style(category)["mode"] == "speaker_word_rapid"
     nouns = {normalized(w) for w in (plan or {}).get("highlight_words", []) if isinstance(w, str)}
-    for chunk in chunks:
-        raw = chunk["text"]
-        chunk["highlight"] = rapid and any(normalized(w) in nouns for w in raw.split())
-        chunk["text"] = raw.upper() if rapid else raw
-    return chunks
+    stream = []
+    for word in words:
+        text = "".join(c for c in str(word["text"]) if c.isalnum())
+        start = max(0, min(duration, word["start"]))
+        end = max(0, min(duration, word["end"]))
+        if not text or end <= start:
+            continue
+        stream.append({"text": text.upper() if rapid else text, "start": start, "end": end,
+                       "highlight": normalized(text) in nouns})
+    return stream
 
 
 def captions(narration, path, category=24, plan=None, words=None, duration=60):
