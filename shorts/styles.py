@@ -4,13 +4,19 @@ import json
 TEMPLATES = json.loads(r'''{"1":{"name":"Film & Animation","thumbnail":"9:16 cinema still of {scene_subject}, backlit marquee \"{thumbnail_text}\", warm glow.","background":"9:16 backlit theater shot of {scene_subject}, dark lower half, no text.","font":"Inter Medium","hook":"none","tag":"","mode":"phrase_fade","color":null},"2":{"name":"Autos & Vehicles","thumbnail":"9:16 rainy night photo of {scene_subject}, neon sign \"{thumbnail_text}\", wet asphalt.","background":"9:16 rainy night shot of {scene_subject}, dark lower half, no text.","font":"Barlow Condensed ExtraBold","hook":"first_2s","tag":"","mode":"speaker_word_rapid","color":"#FF3B30"},"10":{"name":"Music","thumbnail":"9:16 dark studio shot of {scene_subject}, red LED sign \"{thumbnail_text}\", bokeh.","background":"9:16 dim studio shot of {scene_subject}, dark lower half, no text.","font":"JetBrains Mono Bold","hook":"first_2s","tag":"","mode":"speaker_word_rapid","color":"#FFD60A"},"15":{"name":"Pets & Animals","thumbnail":"9:16 cozy desk photo of {scene_subject}, brass plate \"{thumbnail_text}\", warm light.","background":"9:16 warm desk shot of {scene_subject}, shaded lower half, no text.","font":"Space Mono Bold","hook":"first_2s","tag":"","mode":"speaker_word_rapid","color":"#FFD60A"},"17":{"name":"Sports","thumbnail":"9:16 stadium macro of {scene_subject}, red scoreboard \"{thumbnail_text}\", turf bokeh.","background":"9:16 stadium action of {scene_subject}, dark lower half, no text.","font":"Barlow Condensed ExtraBold","hook":"first_2s","tag":"","mode":"speaker_word_rapid","color":"#FF3B30"},"19":{"name":"Travel & Events","thumbnail":"9:16 dusk terminal shot of {scene_subject}, split-flap board \"{thumbnail_text}\".","background":"9:16 dusk wide shot of {scene_subject}, dark lower half, no text.","font":"Inter Medium","hook":"first_2s","tag":"","mode":"phrase_fade","color":null},"20":{"name":"Gaming","thumbnail":"9:16 dark hallway scene of {scene_subject}, door painted \"{thumbnail_text}\".","background":"9:16 dark corridor shot of {scene_subject}, dark lower half, no text.","font":"JetBrains Mono Bold","hook":"first_2s","tag":"","mode":"speaker_word_rapid","color":"#FFD60A"},"22":{"name":"People & Blogs","thumbnail":"9:16 morning cafe shot of {scene_subject}, notebook title \"{thumbnail_text}\".","background":"9:16 sunlit scene of {scene_subject}, soft dark lower half, no text.","font":"Inter SemiBold","hook":"none","tag":"","mode":"speaker_word_rapid","color":"#34D399"},"23":{"name":"Comedy","thumbnail":"9:16 comedy stage shot of {scene_subject}, neon sign \"{thumbnail_text}\", dark crowd.","background":"9:16 spotlight stage shot of {scene_subject}, dark lower half, no text.","font":"Barlow Condensed ExtraBold","hook":"first_2s","tag":"","mode":"speaker_word_rapid","color":"#FFD60A"},"24":{"name":"Entertainment","thumbnail":"9:16 backstage mirror shot of {scene_subject}, taped sign \"{thumbnail_text}\".","background":"9:16 backstage light shot of {scene_subject}, dark lower half, no text.","font":"Barlow Condensed ExtraBold","hook":"first_2s","tag":"","mode":"speaker_word_rapid","color":"#FF3B30"},"25":{"name":"News & Politics","thumbnail":"9:16 overhead desk shot of {scene_subject}, red stamp \"{thumbnail_text}\".","background":"9:16 moody desk shot of {scene_subject}, shaded lower half, no text.","font":"Inter SemiBold","hook":"persistent","tag":"NEWS","mode":"speaker_word_rapid","color":"#FFD60A"},"26":{"name":"Howto & Style","thumbnail":"9:16 workbench flat lay of {scene_subject}, kraft tag \"{thumbnail_text}\".","background":"9:16 clean flat lay of {scene_subject}, shaded lower half, no text.","font":"Inter SemiBold","hook":"persistent","tag":"HOW TO","mode":"speaker_word_rapid","color":"#34D399"},"27":{"name":"Education","thumbnail":"9:16 slate chalkboard shot of {scene_subject}, chalk title \"{thumbnail_text}\".","background":"9:16 blank slate shot of {scene_subject}, shaded lower half, no text.","font":"Inter SemiBold","hook":"persistent","tag":"LEARN","mode":"speaker_word_rapid","color":"#FFD60A"},"28":{"name":"Science & Technology","thumbnail":"9:16 dark PCB macro of {scene_subject}, gold-etched chip \"{thumbnail_text}\", cyan sheen.","background":"9:16 dark PCB macro of {scene_subject}, dark lower half, no text.","font":"JetBrains Mono Medium","hook":"persistent","tag":"TECH","mode":"speaker_word_rapid","color":"#22D3EE"},"29":{"name":"Nonprofits & Activism","thumbnail":"9:16 misty sunrise shot of {scene_subject}, wooden sign \"{thumbnail_text}\".","background":"9:16 dawn ridge shot of {scene_subject}, dark lower half, no text.","font":"Source Serif 4 SemiBold","hook":"persistent","tag":"IMPACT","mode":"phrase_fade","color":null}}''')
 WIDTH, HEIGHT, FPS = 1080, 1920, 24
 HOOK_Y = round(HEIGHT * 0.16)
-SPEAKER_Y = round(HEIGHT * 0.60)
-CAPTION_Y = round(HEIGHT * 0.645)
+SPEAKER_Y = round(HEIGHT * 0.595)
+CAPTION_Y = round(HEIGHT * 0.648)
 THUMB_Y = round(HEIGHT * 0.48)
 CAPTION_BOUNDS = (108, round(HEIGHT * 0.63), 886, round(HEIGHT * 0.67))
 NEGATIVE = "watermark, logo, random gibberish text, extra subtitles, UI overlay"
-SPEAKER_COLORS = {"HOST": "#22D3EE", "REFEREE": "#FF3B30",
-                  "ANALYST": "#FFD60A", "COMMENTATOR": "#FF3B30"}
+BASE_FONT_SIZE = 48
+CAPTION_STYLE = {
+    "speaker": {"y_ratio": 0.595, "font_scale": 0.45, "letter_spacing_em": 0.08,
+                "color": "#FFFFFFCC", "badge_bg": "#00000088"},
+    "word_stream": {"y_ratio": 0.648, "font_scale": 1.18, "default_color": "#FFFFFF",
+                    "shadow": "0 4px 16px rgba(0, 0, 0, 0.65)"},
+    "bottom_scrim": {"y_start": 0.54, "y_end": 1.0, "opacity_end": 0.55},
+}
 
 
 def style(category):
@@ -18,4 +24,4 @@ def style(category):
 
 
 def speaker_color(label, spec):
-    return SPEAKER_COLORS.get(label, spec["color"] or "#FFFFFF")
+    return CAPTION_STYLE["speaker"]["color"]
