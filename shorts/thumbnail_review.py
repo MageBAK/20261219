@@ -28,6 +28,7 @@ def title_stage():
                 "Use a specific curiosity angle supported by the supplied context.")
             raw = generate(prompt, {"title": original, "context": source.get("description", "")[:500]}, 80)
             candidate = clean_prose(raw.splitlines()[0].strip('" ')) if raw else ""
+            candidate = re.sub(r"\b([A-Za-z0-9]+) s\b", r"\1's", candidate)
             if candidate and related(candidate, original):
                 title = candidate
         except Exception as exc:
@@ -48,7 +49,7 @@ def title_stage():
 def plan_thumbnail(source, title):
     from .plan import generate, read_object
     brief = visual_brief(source)
-    prompt = (f"{title}. {brief}")[:500]
+    prompt = brief[:500]
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
             schema = {"type": "object", "properties": {"prompt": {"type": "string"}},
@@ -559,6 +560,25 @@ def fit_clip_prompt(tokenizer, prompt, preserve_layers=False):
     return ""
 
 
+def thumbnail_palette(image):
+    """Extract broad color names without transferring source lettering or shapes."""
+    if image is None:
+        return ""
+    import colorsys
+    from collections import Counter
+    colors = Counter()
+    sample = image.convert("RGB").resize((64, 64), Image.Resampling.BOX)
+    for r, g, b in sample.getdata():
+        h, sat, value = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+        if sat < 0.22 or value < 0.12:
+            continue
+        names = ("red", "orange", "gold", "green", "teal", "blue", "violet", "magenta")
+        boundaries = (0.04, 0.10, 0.19, 0.43, 0.56, 0.72, 0.86, 0.96)
+        name = next((names[i] for i, bound in enumerate(boundaries) if h < bound), "red")
+        colors[("deep " if value < 0.5 else "") + name] += 1
+    return ", ".join(name for name, _ in colors.most_common(2))
+
+
 def generate_background(title, original, scene=0, thumbnail_label=None, category=None, anchor=None,
                         reference_prepared=False, reference_info=None, seed=None):
     import torch
@@ -573,6 +593,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         style = RENDER_STYLE.get(str(category), "cinematic photography")
         palette = anchor or ATMOSPHERE.get(str(category), "natural colors")
         texture = material_cues(subject, category)
+        source_palette = thumbnail_palette(original)
+        palette = ", ".join(part for part in (source_palette, palette) if part)
         # Put the subject and its setting first so they survive CLIP truncation.
         prompt = (f"{subject}, {texture}, intricate layered surroundings, "
                   "foreground framing, deep focus, directional lighting, "
@@ -582,9 +604,11 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     options = {"torch_dtype": dtype, "use_safetensors": True}
     seed = 42 + int(scene) if seed is None else int(seed)
     generator = torch.Generator(device=device).manual_seed(seed)
-    key = (model, device, original is not None)
+    # Thumbnail title cards carry large logos; use their colors without copying their shapes.
+    use_image_reference = original is not None and not thumbnail_label
+    key = (model, device, use_image_reference)
     if key not in PIPELINES:
-        if original is not None:
+        if use_image_reference:
             PIPELINES[key] = StableDiffusionImg2ImgPipeline.from_pretrained(model, **options).to(device)
         else:
             PIPELINES[key] = StableDiffusionPipeline.from_pretrained(
@@ -596,7 +620,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     token_count = len(pipeline.tokenizer(prompt, add_special_tokens=True,
                                         truncation=False, verbose=False)["input_ids"])
     reference, has_text = None, False
-    if original is not None:
+    if use_image_reference:
         if reference_prepared:
             reference = original
         else:
@@ -609,7 +633,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
           token_limit=min(77, pipeline.tokenizer.model_max_length),
           truncated=prompt != requested_prompt, reference_used=reference is not None,
           reference_has_text=has_text, strength=strength, steps=steps,
-          guidance_scale=0.0, seed=seed, reference_info=reference_info)
+          guidance_scale=0.0, seed=seed, reference_info=reference_info,
+          source_palette_only=bool(thumbnail_label and original is not None))
     log(f"IMAGE INPUT | {stage} | {token_count} tokens")
     if reference is not None:
         result = pipeline(prompt=prompt, image=reference, strength=strength,
@@ -868,9 +893,9 @@ def render_stage():
     source = json.loads((OUT / "source.json").read_text(encoding="utf-8"))
     plan = json.loads((OUT / "thumbnail_plan.json").read_text(encoding="utf-8"))
     original, original_url, _ = download_source(source)
-    log("REFERENCE | thumbnail uses original only")
+    log("REFERENCE | thumbnail uses original color palette only")
     (OUT / "thumbnail_sources.json").write_text(json.dumps(
-        {"original_url": original_url, "thumbnail_reference": "original"}, indent=2), encoding="utf-8")
+        {"original_url": original_url, "thumbnail_reference": "original_palette"}, indent=2), encoding="utf-8")
     label = thumbnail_text(titles["new_title"]).upper()
     category = source.get("category_id")
     visual = plan["visual_prompt"]
