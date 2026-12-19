@@ -13,23 +13,36 @@ Front-load the main subject in the first three words, then add a specific hook, 
 Use vivid, concrete words. Avoid generic words like Trailer, Video, INSANE or SHOCKING.
 Preserve the subject and do not invent claims. Output ONLY the single rewritten title without quotes, hashtags or line breaks."""
 
-NARRATION = """Write an energetic English YouTube Shorts voiceover from the supplied title and description.
-Write 11 complete spoken sentences, around 150–170 words total. Aim for 13–16 words per sentence.
-Sentence 1: A specific opening hook about the subject.
-Sentence 2: What it is and why it matters in the supplied context.
-Sentence 3: A concrete detail from the description.
-Sentence 4: Explain that detail in plain spoken language.
-Sentence 5: Another supplied detail, if available.
-Sentence 6: Explain its effect or relevance.
-Sentence 7: The setting or context.
-Sentence 8: What happens next, if stated.
-Sentence 9: A takeaway supported by the details.
-Sentence 10: Bring the key points together with energy.
-Sentence 11: A short, punchy closing thought.
-Use natural contractions and conversational English. When details are sparse, explain only what is supplied.
-Never invent events, results or footage. Return only continuous spoken prose without numbers, labels, markdown or repeated fragments."""
+NARRATION = """Write a continuous English YouTube Shorts voiceover based on the supplied title and description.
+Aim for exactly 11 complete spoken sentences, 150–170 words total, around 13–16 words per sentence.
+Slot 1: A specific opening hook about the main subject.
+Slot 2: Immediate context about what it is and why it matters.
+Slot 3: The first concrete detail from the description.
+Slot 4: Explain the practical or sensory impact of that detail.
+Slot 5: A second supplied element, mechanism or development.
+Slot 6: Explain how that element changes the situation.
+Slot 7: A third supplied detail or setting.
+Slot 8: Describe what happens next when the source states it.
+Slot 9: Connect the details with a supported takeaway.
+Slot 10: Bring the key points together with energy.
+Slot 11: A memorable closing thought.
+Use energetic conversational English and natural contractions. Develop the supplied details without inventing facts, footage or outcomes.
+Return only one spoken paragraph without numbers, labels, markdown or line breaks."""
 
-PLAN = """Create a visual plan from the supplied title and six ordered scene_lines.
+SCENE_GEN_PROMPT = """Generate six concrete visual scene prompts matching scene_lines in order.
+Return a JSON object containing scenes, an array of objects with a prompt field.
+Each prompt should be 16–22 words: start with the visible subject and physical action, then describe
+its material or surface, a foreground element, the setting and a specific lighting detail.
+Resolve pronouns from sentence_context. Translate abstract ideas into visible, source-consistent moments.
+For scenes 1, 3 and 5 describe environmental scale and surroundings.
+For scenes 2, 4 and 6 focus on a distinct action or tactile detail of the corresponding moment.
+Adapt materials and light to the category. Use metal, glass, wood, fabric, fur or other surfaces when relevant.
+Avoid repeated scenes, invented factual claims, titles, logos, lettering and camera instructions.
+The renderer adds framing and shared style.
+Example format: {"scenes":[{"prompt":"A weathered steel diving bell descends through turquoise water, silver bubbles rising past riveted glass and amber lights"}]}."""
+
+
+PLAN = SCENE_GEN_PROMPT + """\nFor the full visual plan, also include the following fields.\nCreate a visual plan from the supplied title and six ordered scene_lines.
 Scene 1 illustrates scene_lines[0], scene 2 illustrates scene_lines[1], and so on.
 Describe the specific visible subject and action in each matching line.
 Each scene_line may be a sentence fragment. Use the title for context and describe a distinct
@@ -247,7 +260,7 @@ def make_plan(metadata):
         try:
             raw = generate(os.environ.get("SHORTS_NARRATION_PROMPT") or NARRATION,
                            {"title": title, "description": str(metadata.get("description") or "")[:1500]},
-                           640, partial=True)
+                           800, partial=True)
             narration = usable_narration(raw)
         except Exception as exc:
             log(f"WARNING | narration request failed | {type(exc).__name__}")
@@ -267,7 +280,7 @@ def make_plan(metadata):
         try:
             raw = generate(os.environ.get("SHORTS_PLAN_PROMPT") or PLAN,
                            {"title": title, "scene_lines": [s["text"] for s in scene_segments(narration)]},
-                           768, structured=True)
+                           900, structured=True)
             obj = read_object(raw)
         except Exception as exc:
             log(f"WARNING | visual plan request failed | {type(exc).__name__}")
