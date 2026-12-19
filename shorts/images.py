@@ -57,5 +57,6 @@ def generate_images(plan, directory, category=None):
             image.save(directory / f"{i:02d}.png")
             image.close()
     except Exception as exc:
-        log(f"WARNING | image engine unavailable | {type(exc).__name__}")
+        detail = " ".join(str(exc).split())[:400]
+        log(f"WARNING | image engine unavailable | {type(exc).__name__} | {detail}")
     fallback_images(directory, plan)
