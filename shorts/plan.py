@@ -29,18 +29,19 @@ Slot 11: A memorable closing thought.
 Use energetic conversational English and natural contractions. Develop the supplied details without inventing facts, footage or outcomes.
 Return only one spoken paragraph without numbers, labels, markdown or line breaks."""
 
-SCENE_GEN_PROMPT = """Generate six concrete visual scene prompts matching scene_lines in order.
-Return a JSON object containing scenes, an array of objects with a prompt field.
-Each prompt should be 16–22 words: start with the visible subject and physical action, then describe
-its material or surface, a foreground element, the setting and a specific lighting detail.
-Resolve pronouns from sentence_context. Translate abstract ideas into visible, source-consistent moments.
-For scenes 1, 3 and 5 describe environmental scale and surroundings.
-For scenes 2, 4 and 6 focus on a distinct action or tactile detail of the corresponding moment.
-Adapt materials and light to the category. Use metal, glass, wood, fabric, fur or other surfaces when relevant.
-Avoid repeated scenes, invented factual claims, titles, logos, lettering and camera instructions.
-The renderer adds framing and shared style.
-Example format: {"scenes":[{"prompt":"A weathered steel diving bell descends through turquoise water, silver bubbles rising past riveted glass and amber lights"}]}."""
-
+SCENE_GEN_PROMPT = """Generate six visual scene objects matching scene_lines in order.
+Return JSON with a scenes array. Each scene has five short fields:
+subject_action: specific visible subject and physical action
+surface: relevant material and tactile texture
+motion: visible environmental interaction such as rain, steam, dust or moving fabric
+foreground: a nearby framing element
+setting_light: background setting, scale and directional lighting
+Use compact visual phrases totaling around 18–24 words per scene. Omit articles where natural.
+Resolve pronouns using sentence_context. Use visible details consistent with the source.
+Scenes 1, 3 and 5 emphasize environmental scale. Scenes 2, 4 and 6 emphasize tactile action.
+Choose motion, surfaces and lighting appropriate to the category. A quiet scene can have subtle motion.
+Avoid invented factual claims, lettering, logos, title cards, repeated subjects and camera jargon.
+The renderer adds framing and shared color style."""
 
 PLAN = """Create a visual plan from the supplied title and six ordered scene_lines.
 Return one valid JSON object with top_hook, visual_bible, speaker_label, highlight_words and scenes.
