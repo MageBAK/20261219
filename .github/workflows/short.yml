@@ -204,14 +204,35 @@ jobs:
           path: ~/.cache/shorts-english-fonts-v1
           key: ${{ steps.font-cache.outputs.cache-primary-key }}
 
+      - name: Restore MusicGen Small
+        id: music-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/huggingface/hub/models--facebook--musicgen-small
+          key: musicgen-small-${{ runner.os }}-v1
+
+      - name: Download MusicGen Small
+        id: download-music
+        continue-on-error: true
+        if: steps.music-cache.outputs.cache-hit != 'true'
+        run: python -m shorts.musicgen download
+
+      - name: Save MusicGen Small cache
+        if: steps.music-cache.outputs.cache-hit != 'true' && steps.download-music.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/huggingface/hub/models--facebook--musicgen-small
+          key: ${{ steps.music-cache.outputs.cache-primary-key }}
+
       - name: Cache summary
         env:
           GEMMA_HIT: ${{ steps.gemma-cache.outputs.cache-hit }}
           SD_HIT: ${{ steps.sd-cache.outputs.cache-hit }}
           BUILD_HIT: ${{ steps.build-cache.outputs.cache-hit }}
           FONT_HIT: ${{ steps.font-cache.outputs.cache-hit }}
+          MUSIC_HIT: ${{ steps.music-cache.outputs.cache-hit }}
         run: |
-          echo "Cache hits | Gemma=${GEMMA_HIT:-false} SD=${SD_HIT:-false} llama-build=${BUILD_HIT:-false} fonts=${FONT_HIT:-false}"
+          echo "Cache hits | Gemma=${GEMMA_HIT:-false} SD=${SD_HIT:-false} llama-build=${BUILD_HIT:-false} fonts=${FONT_HIT:-false} music=${MUSIC_HIT:-false}"
           du -sh models/gemma.gguf ~/.cache/huggingface/hub/models--stabilityai--sd-turbo llama-build ~/.cache/shorts-english-fonts-v1 2>/dev/null || echo "::warning::Some cached assets are unavailable"
 
       - name: Render speech, captions and video
