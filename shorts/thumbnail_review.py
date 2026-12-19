@@ -767,7 +767,7 @@ def is_logo_card(image):
 def restore_logo_relief(image, original):
     """Retain the source graphic's contours and add a shallow embossed edge."""
     import numpy as np
-    from PIL import ImageChops, ImageStat
+    from PIL import ImageChops
 
     source = ImageOps.fit(trim_letterbox(original).convert("RGB"), (576, 576),
                           method=Image.Resampling.LANCZOS)
@@ -786,7 +786,15 @@ def restore_logo_relief(image, original):
     layer.paste(source, (0, 420))
     full = Image.new("L", SIZE)
     full.paste(mask, (0, 420))
+    # The diffusion output can shift the logo. Keep the source center intact
+    # and blend generated pixels only around its outer edges.
+    source_canvas = prepare_thumbnail_structure(original).resize(SIZE, Image.Resampling.LANCZOS).convert("RGBA")
     canvas = image.convert("RGBA")
+    center_mask = Image.new("L", SIZE)
+    from PIL import ImageDraw
+    ImageDraw.Draw(center_mask).rectangle((0, 420, 1079, 1499), fill=255)
+    center_mask = center_mask.filter(ImageFilter.GaussianBlur(18))
+    canvas = Image.composite(source_canvas, canvas, center_mask)
     for offset in range(12, 0, -1):
         shade = Image.new("RGBA", SIZE, (24, 45, 45, 255))
         shade.putalpha(ImageChops.offset(full, offset, offset))
@@ -802,16 +810,18 @@ def restore_logo_relief(image, original):
 
 
 def additional_thumbnail_phrase(title):
-    """Prefer the headline's new hook when the source logo is already visible."""
-    match = re.search(r"\b(?:dives into|reveals|explores|uncovers|unlocks|shows)\s+(.+)", str(title), re.I)
+    """Prefer a new hook after the headline's action when a logo is already present."""
+    match = re.search(r"\b(?:into|reveals|explores|uncovers|unlocks|shows)\s+(.+)", str(title), re.I)
     if match:
-        words = re.findall(r"[A-Za-z0-9]+", match.group(1))
-        words = words[:3]
-        while words and words[-1].lower() in {"of", "the", "and", "in", "a"}:
-            words.pop()
+        words = re.findall(r"[A-Za-z]+(?:['’]s)?", match.group(1))
+        words = [word for word in words if not word.lower().endswith(("'s", "’s"))]
+        stop = {"the", "a", "an", "of", "in", "and", "expansion"}
+        words = [word for word in words if word.lower() not in stop]
         if len(words) >= 2:
-            return " ".join(words)
+            return " ".join(words[:3])
     return thumbnail_text(title)
+
+
 
 
 def prepare_thumbnail_structure(image):
