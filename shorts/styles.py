@@ -10,7 +10,7 @@ CAPTION_BOUNDS = (108, round(HEIGHT * 0.63), 886, round(HEIGHT * 0.67))
 NEGATIVE = "watermark, logo, random gibberish text, extra subtitles, UI overlay"
 HOOK_DESIGN = {"action": "yellow_brush", "information": "label_bar",
                "fade_out_start": 1.8, "fade_out_duration": 0.2}
-BASE_FONT_SIZE = 48
+BASE_FONT_SIZE = 80
 CAPTION_STYLE = {
     "speaker": {"y_ratio": 0.595, "font_scale": 0.45, "letter_spacing_em": 0.08,
                 "color": "#FFFFFFCC", "badge_bg": "#00000088"},
