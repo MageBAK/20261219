@@ -207,24 +207,44 @@ def render(narration, plan, images, output, category=24):
         segments = scene_segments(narration)
         clips = []
         for i, frame_count in enumerate(frame_counts):
-            log(f"VIDEO | scene {i+1}/6 | {frame_count/FPS:.2f}s | {segments[i]['text']}")
+            log(f"VIDEO | scene {i+1}/6 | {frame_count/FPS:.2f}s | pan and zoom")
             clip = tmp / f"clip{i}.mp4"
-            # Each scene starts at exactly 100% or 108%, then moves toward the other bound.
             progress = max(1, frame_count - 1)
             z = (f"min(1.08,1+0.08*on/{progress})" if i % 2 == 0
                  else f"max(1,1.08-0.08*on/{progress})")
+            direction = 1 if i % 2 == 0 else -1
+            x = (f"iw/2-iw/zoom/2+({direction})*0.18*(iw-iw/zoom)"
+                 f"*sin(PI*on/{progress})")
+            y = (f"ih/2-ih/zoom/2-({direction})*0.10*(ih-ih/zoom)"
+                 f"*sin(PI*on/{progress})")
             hook_enable = "1" if spec["hook"] == "persistent" else ("lt(t,2)" if spec["hook"] == "first_2s" and i == 0 else "0")
             hook_filter = "null"
             if spec["hook"] == "first_2s" and i == 0:
                 hook_filter = (f"format=rgba,fade=t=out:st={HOOK_DESIGN['fade_out_start']}:"
                                f"d={HOOK_DESIGN['fade_out_duration']}:alpha=1")
-            filters = (f"[0:v]scale=1440:2560,zoompan=z='{z}':x='iw/2-iw/zoom/2':"
-                       f"y='ih/2-ih/zoom/2':d={frame_count}:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1[base];"
-                       "[base][1:v]overlay=eof_action=repeat[plate];"
-                       f"[2:v]{hook_filter}[hook_layer];"
-                       f"[plate][hook_layer]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
+            filters = (f"[0:v]scale=1440:2560,zoompan=z='{z}':x='{x}':y='{y}':"
+                       f"d={frame_count}:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1[base];")
+            incoming = []
+            base_label = "[base]"
+            if i + 1 < len(frame_counts) and frame_count > 2:
+                # Dissolve within the current scene so the speech timeline stays unchanged.
+                fade_frames = min(round(0.45 * FPS), max(1, frame_count // 3))
+                fade_duration = fade_frames / FPS
+                fade_start = (frame_count - fade_frames) / FPS
+                next_zoom = 1.08 if (i + 1) % 2 else 1.0
+                next_w = round(WIDTH * next_zoom / 2) * 2
+                next_h = round(HEIGHT * next_zoom / 2) * 2
+                incoming = ["-loop", "1", "-framerate", str(FPS), "-i", images / f"{i+2:02d}.png"]
+                filters += (f"[3:v]scale={next_w}:{next_h},crop={WIDTH}:{HEIGHT},format=rgba,"
+                            f"fade=t=in:st={fade_start:.6f}:d={fade_duration:.6f}:alpha=1[next];"
+                            "[base][next]overlay=eof_action=repeat[blend];")
+                base_label = "[blend]"
+            filters += (f"{base_label}[1:v]overlay=eof_action=repeat[plate];"
+                        f"[2:v]{hook_filter}[hook_layer];"
+                        f"[plate][hook_layer]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
             run("ffmpeg", "-y", "-loglevel", "error", "-i", images / f"{i+1:02d}.png",
-                "-i", plate, "-loop", "1", "-framerate", str(FPS), "-i", hook, "-filter_complex_threads", "1", "-filter_complex", filters,
+                "-i", plate, "-loop", "1", "-framerate", str(FPS), "-i", hook, *incoming,
+                "-filter_complex_threads", "1", "-filter_complex", filters,
                 "-map", "[out]", "-frames:v", str(frame_count), "-an", "-c:v", "libx264",
                 "-preset", "ultrafast", "-crf", "23", "-threads", "2", clip)
             clips.append(clip)
