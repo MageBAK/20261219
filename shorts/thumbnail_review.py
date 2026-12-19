@@ -77,7 +77,7 @@ def visual_focus(line, brief, number):
     stop = set("the a an to of in on and or with for it you your this that is are be into here look at get let".split())
     def terms(value):
         return {w for w in re.findall(r"[a-z]{3,}", value.lower()) if w not in stop}
-    details = [x.strip(" .") for x in re.split(r"[.!?]\\s+", brief) if x.strip(" .")]
+    details = [x.strip(" .") for x in re.split(r"[.!?]\s+", brief) if x.strip(" .")]
     if not details:
         return brief
     query = terms(line)
