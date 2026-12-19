@@ -124,11 +124,31 @@ def collect():
         result = select(items, datetime.now(timezone.utc))
         if result:
             return result
-        log("WARNING | no chart entry met target filters; scoring available entries")
-        result = select(items, datetime.now(timezone.utc), eligible_only=False)
-        if result:
-            result["selection_reason"] = "weighted chart fallback; target filters not met"
-            return result
+        log("INFO | no eligible US chart Shorts; checking recent short-duration candidates")
+        now = datetime.now(timezone.utc)
+        search_params = {
+            "part": "id", "type": "video", "regionCode": "US", "relevanceLanguage": "en",
+            "videoDuration": "short", "publishedAfter": (now - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "order": "viewCount", "maxResults": 50, "key": key,
+        }
+        with urlopen("https://www.googleapis.com/youtube/v3/search?" + urlencode(search_params),
+                     timeout=30) as response:
+            search = json.load(response)
+        ids = [entry.get("id", {}).get("videoId") for entry in search.get("items", [])]
+        ids = [video_id for video_id in ids if video_id]
+        if ids:
+            details_params = {"part": "snippet,contentDetails,statistics", "id": ",".join(ids), "key": key}
+            with urlopen("https://www.googleapis.com/youtube/v3/videos?" + urlencode(details_params),
+                         timeout=30) as response:
+                details = json.load(response).get("items", [])
+            order = {video_id: index for index, video_id in enumerate(ids)}
+            details.sort(key=lambda item: order.get(item.get("id"), len(ids)))
+            result = select(details, now)
+            if result:
+                result["selection_reason"] = "recent US short-duration search; ranked from videos.list statistics"
+                result["rank_source"] = "search viewCount order"
+                return result
+        log("WARN | no eligible short-duration video; using configured input topic")
     except (OSError, ValueError, TypeError, KeyError) as exc:
         log(f"WARNING | YouTube request failed | {type(exc).__name__}; using input topic")
     log("WARNING | using input topic")
