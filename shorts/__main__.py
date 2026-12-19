@@ -2,8 +2,8 @@ import argparse
 import json
 from pathlib import Path
 
-from .collect import collect, input_source
-from .plan import make_plan, fallback_plan
+from .collect import collect
+from .plan import make_plan, fallback_narration, fallback_plan
 from .progress import log, stage
 
 
@@ -13,30 +13,33 @@ def select_source(output):
         metadata = collect()
         (output / "source.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2),
                                             encoding="utf-8")
-        log(f"SELECTED | {metadata.get('title', 'input topic')}")
+        log(f"SELECTED | {metadata.get('title', 'input topic')} | rank={metadata.get('chart_rank', 'input')}")
     return metadata
 
 
 def prepare(output, source=None):
-    metadata = json.loads(Path(source).read_text(encoding="utf-8")) if source else select_source(output)
+    metadata = (json.loads(Path(source).read_text(encoding="utf-8"))
+                if source else select_source(output))
     output.mkdir(parents=True, exist_ok=True)
-    with stage("02 / Visual scene plan"):
-        plan = make_plan(metadata)
-        (output / "plan.json").write_text(json.dumps({"source": metadata, "plan": plan},
-                                                     ensure_ascii=False, indent=2), encoding="utf-8")
-        log(f"Saved plan.json | {len(plan['scenes'])} scenes")
+    with stage("02 / English narration and visual plan"):
+        narration, plan = make_plan(metadata)
+        (output / "plan.json").write_text(json.dumps({"source": metadata, "narration": narration,
+            "plan": plan}, ensure_ascii=False, indent=2), encoding="utf-8")
+        log(f"Saved plan.json | {len(narration.split())} words | {len(plan['scenes'])} scenes")
 
 
 def load_plan(output):
     try:
         return json.loads((output / "plan.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        log("WARNING | plan unavailable; using input-based scenes")
+        log("WARNING | plan unavailable; using input-based layout")
         try:
             source = json.loads((output / "source.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            from .collect import input_source
             source = input_source()
-        data = {"source": source, "plan": fallback_plan(source)}
+        narration = fallback_narration(source)
+        data = {"source": source, "narration": narration, "plan": fallback_plan(source, narration)}
         output.mkdir(parents=True, exist_ok=True)
         (output / "plan.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         return data
@@ -53,7 +56,7 @@ def images(output):
     from .images import generate_images
     data = load_plan(output)
     try:
-        with stage("03 / Scene images"):
+        with stage("03 / Image generation"):
             generate_images(data["plan"], output / "images", data["source"].get("category_id", 24))
     except Exception as exc:
         warning_result(output, "image generation", exc)
@@ -65,9 +68,10 @@ def video(output):
         from .render import render
         from .images import fallback_images
         fallback_images(output / "images", data["plan"])
-        with stage("04 / Silent video"):
-            render(data["plan"], output / "images", output, data["source"].get("category_id", 24))
-        log("OUTPUT | output/short.mp4")
+        with stage("04 / Audio, captions and video"):
+            render(data["narration"], data["plan"], output / "images", output,
+                   data["source"].get("category_id", 24))
+        log("OUTPUT | output/short.mp4 | output/word_stream.json")
     except Exception as exc:
         warning_result(output, "video rendering", exc)
 
@@ -76,7 +80,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("stage", choices=("collect", "plan", "images", "video", "render", "all"),
                         nargs="?", default="all")
-    parser.add_argument("--source", help="Previously selected source JSON")
+    parser.add_argument("--source", help="Previously selected source JSON for planning")
     args = parser.parse_args()
     output = Path("output")
     if args.stage == "collect":
