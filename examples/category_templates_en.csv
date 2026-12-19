@@ -1,10 +1,10 @@
 ﻿category_id,name,mode,font,thumbnail,background,color,hook,tag
-1,Film & Animation,phrase_fade,Inter Medium,"9:16 cinema still of {scene_subject}, backlit marquee ""{thumbnail_text}"", warm glow.","9:16 backlit theater shot of {scene_subject}, dark lower half, no text.",,none,
+1,Film & Animation,speaker_word_rapid,Inter Medium,"9:16 cinema still of {scene_subject}, backlit marquee ""{thumbnail_text}"", warm glow.","9:16 backlit theater shot of {scene_subject}, dark lower half, no text.",#FFD60A,none,
 2,Autos & Vehicles,speaker_word_rapid,Barlow Condensed ExtraBold,"9:16 rainy night photo of {scene_subject}, neon sign ""{thumbnail_text}"", wet asphalt.","9:16 rainy night shot of {scene_subject}, dark lower half, no text.",#FF3B30,first_2s,
 10,Music,speaker_word_rapid,JetBrains Mono Bold,"9:16 dark studio shot of {scene_subject}, red LED sign ""{thumbnail_text}"", bokeh.","9:16 dim studio shot of {scene_subject}, dark lower half, no text.",#FFD60A,first_2s,
 15,Pets & Animals,speaker_word_rapid,Space Mono Bold,"9:16 cozy desk photo of {scene_subject}, brass plate ""{thumbnail_text}"", warm light.","9:16 warm desk shot of {scene_subject}, shaded lower half, no text.",#FFD60A,first_2s,
 17,Sports,speaker_word_rapid,Barlow Condensed ExtraBold,"9:16 stadium macro of {scene_subject}, red scoreboard ""{thumbnail_text}"", turf bokeh.","9:16 stadium action of {scene_subject}, dark lower half, no text.",#FF3B30,first_2s,
-19,Travel & Events,phrase_fade,Inter Medium,"9:16 dusk terminal shot of {scene_subject}, split-flap board ""{thumbnail_text}"".","9:16 dusk wide shot of {scene_subject}, dark lower half, no text.",,first_2s,
+19,Travel & Events,speaker_word_rapid,Inter Medium,"9:16 dusk terminal shot of {scene_subject}, split-flap board ""{thumbnail_text}"".","9:16 dusk wide shot of {scene_subject}, dark lower half, no text.",#FFD60A,first_2s,
 20,Gaming,speaker_word_rapid,JetBrains Mono Bold,"9:16 dark hallway scene of {scene_subject}, door painted ""{thumbnail_text}"".","9:16 dark corridor shot of {scene_subject}, dark lower half, no text.",#FFD60A,first_2s,
 22,People & Blogs,speaker_word_rapid,Inter SemiBold,"9:16 morning cafe shot of {scene_subject}, notebook title ""{thumbnail_text}"".","9:16 sunlit scene of {scene_subject}, soft dark lower half, no text.",#34D399,none,
 23,Comedy,speaker_word_rapid,Barlow Condensed ExtraBold,"9:16 comedy stage shot of {scene_subject}, neon sign ""{thumbnail_text}"", dark crowd.","9:16 spotlight stage shot of {scene_subject}, dark lower half, no text.",#FFD60A,first_2s,
@@ -13,4 +13,4 @@
 26,Howto & Style,speaker_word_rapid,Inter SemiBold,"9:16 workbench flat lay of {scene_subject}, kraft tag ""{thumbnail_text}"".","9:16 clean flat lay of {scene_subject}, shaded lower half, no text.",#34D399,persistent,HOW TO
 27,Education,speaker_word_rapid,Inter SemiBold,"9:16 slate chalkboard shot of {scene_subject}, chalk title ""{thumbnail_text}"".","9:16 blank slate shot of {scene_subject}, shaded lower half, no text.",#FFD60A,persistent,LEARN
 28,Science & Technology,speaker_word_rapid,JetBrains Mono Medium,"9:16 dark PCB macro of {scene_subject}, gold-etched chip ""{thumbnail_text}"", cyan sheen.","9:16 dark PCB macro of {scene_subject}, dark lower half, no text.",#22D3EE,persistent,TECH
-29,Nonprofits & Activism,phrase_fade,Source Serif 4 SemiBold,"9:16 misty sunrise shot of {scene_subject}, wooden sign ""{thumbnail_text}"".","9:16 dawn ridge shot of {scene_subject}, dark lower half, no text.",,persistent,IMPACT
+29,Nonprofits & Activism,speaker_word_rapid,Source Serif 4 SemiBold,"9:16 misty sunrise shot of {scene_subject}, wooden sign ""{thumbnail_text}"".","9:16 dawn ridge shot of {scene_subject}, dark lower half, no text.",#FFD60A,persistent,IMPACT
