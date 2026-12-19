@@ -91,7 +91,7 @@ ATMOSPHERE = {
     "1": "warm cinematic analog", "2": "sleek nocturnal metallic",
     "10": "moody crimson luminous", "15": "warm softly golden",
     "17": "vivid daylight energetic", "19": "warm golden atmospheric",
-    "20": "abyssal turquoise cinematic", "22": "soft natural candid",
+    "20": "dramatic stylized cinematic", "22": "soft natural candid",
     "23": "bright playful saturated", "24": "glamorous warm luminous",
     "25": "neutral cool documentary", "26": "clean bright tactile",
     "27": "clear soft daylight", "28": "sleek cyan luminous",
@@ -104,10 +104,24 @@ SCENE_FRAMING = (
 )
 
 
-def assemble_scene_prompt(subject, position, category):
+def shared_atmosphere(category, context):
+    # Choose one palette for the entire video from source context.
+    palettes = (
+        (r"\b(underwater|ocean|submerged|diving|abyss)\b", "abyssal turquoise cinematic"),
+        (r"\b(sunset|golden hour|sunrise)\b", "warm golden luminous"),
+        (r"\b(neon|cyberpunk)\b", "sleek neon cinematic"),
+        (r"\b(snow|ice|winter)\b", "cool crystalline cinematic"),
+        (r"\b(night|nocturnal)\b", "moody nocturnal cinematic"),
+    )
+    for pattern, anchor in palettes:
+        if re.search(pattern, context, re.I):
+            return anchor
+    return ATMOSPHERE.get(str(category), "balanced cinematic natural")
+
+
+def assemble_scene_prompt(subject, position, anchor):
     # Keep the subject first and avoid repeating shared object descriptions.
-    subject = " ".join(str(subject).split()[:22]).strip(" ,.")
-    anchor = ATMOSPHERE.get(str(category), "balanced cinematic natural")
+    subject = " ".join(str(subject).split()[:18]).strip(" ,.")
     return (f"{subject.upper()}, {SCENE_FRAMING[0 if position == 'before' else 1]}, "
             f"{anchor}, cinematic vertical composition, layered depth, natural directional light, "
             "high contrast, no lettering, no text, no watermark.")
@@ -178,8 +192,8 @@ def plan_scene_images(source, title):
                 log("WARN | scene plan incomplete | using source-based visual prompts")
         except Exception as exc:
             log(f"WARN | scene prompts | {type(exc).__name__}")
-    prompts = [assemble_scene_prompt(subject, "before" if i % 2 == 0 else "after",
-                                     source.get("category_id"))
+    anchor = shared_atmosphere(source.get("category_id"), f"{title} {brief}")
+    prompts = [assemble_scene_prompt(subject, "before" if i % 2 == 0 else "after", anchor)
                for i, subject in enumerate(subjects)]
     scenes = [{"number": i+1, "reference_capture": i//2+1,
                "position": "before" if i % 2 == 0 else "after",
