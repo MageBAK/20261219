@@ -261,7 +261,7 @@ def plan_scene_images(source, title):
             raw = generate(
                 os.environ.get("SHORTS_PLAN_PROMPT") or SCENE_GEN_PROMPT,
                 {"title": title, "description": brief, "scene_lines": lines,
-                 "sentence_context": contexts, "visual_context": focuses},
+                 "sentence_context": contexts},
                 900, response_schema=schema)
             values = read_object(raw).get("scenes", [])
             if isinstance(values, list) and len(values) == 6:
@@ -680,7 +680,9 @@ def render_stage():
         label = thumbnail_text(titles["new_title"]).upper()
         visual = plan.get("thumbnail_visual") or visual_brief(source)
         category = source.get("category_id")
-        background = generate_background(visual, original, thumbnail_label=label, category=category,
+        anchors = source_visual_anchors(visual, source.get("title", ""))
+        thumbnail_subject = ", ".join(anchors[:2]) if anchors else visual
+        background = generate_background(thumbnail_subject, original, thumbnail_label=label, category=category,
                                          anchor=shared_atmosphere(category, visual))
         log("THUMBNAIL | integrated scene lettering requested")
     except Exception as exc:
