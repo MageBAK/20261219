@@ -34,27 +34,84 @@ def title_stage():
     log(f"TITLE | {title}")
 
 
+def fetch_thumbnail(url):
+    request = Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urlopen(request, timeout=30) as response:
+        data = response.read(20_000_001)
+    if len(data) > 20_000_000:
+        raise ValueError("thumbnail too large")
+    with Image.open(BytesIO(data)) as image:
+        result = image.convert("RGB")
+    if result.width < 320 or result.height < 180:
+        raise ValueError("thumbnail too small")
+    return result
+
+
 def download_source(source):
-    urls = [source.get("thumbnail_url")]
     video_id = source.get("video_id", "")
-    if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
-        urls.append(f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg")
+    base = (f"https://i.ytimg.com/vi/{video_id}"
+            if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id) else "")
+    urls = [source.get("thumbnail_url")]
+    if base:
+        urls.extend(f"{base}/{name}.jpg" for name in
+                    ("maxresdefault", "sddefault", "hqdefault"))
+    best, best_url = None, None
     for url in dict.fromkeys(u for u in urls if u):
         try:
-            request = Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urlopen(request, timeout=30) as response:
-                data = response.read(12_000_001)
-            if len(data) > 12_000_000:
-                raise ValueError("thumbnail too large")
-            with Image.open(BytesIO(data)) as image:
-                original = image.convert("RGB")
-            original.save(OUT / "original_thumbnail.png")
-            log(f"THUMBNAIL | original ready | {original.width}x{original.height}")
-            return original
+            candidate = fetch_thumbnail(url)
+            if best is None or candidate.width * candidate.height > best.width * best.height:
+                best, best_url = candidate, url
         except (OSError, ValueError) as exc:
-            log(f"WARN | original thumbnail download | {type(exc).__name__}")
-    log("WARN | original thumbnail unavailable")
-    return None
+            log(f"WARN | source thumbnail | {type(exc).__name__}")
+    if best is not None:
+        best.save(OUT / "original_thumbnail.png")
+        log(f"THUMBNAIL | original ready | {best.width}x{best.height}")
+    else:
+        log("WARN | original thumbnail unavailable")
+    return best, best_url, base
+
+
+def download_captures(base):
+    captures = []
+    if not base:
+        return captures
+    directory = OUT / "captures"
+    directory.mkdir(exist_ok=True)
+    for index in (1, 2, 3):
+        for name in (f"hq{index}", str(index)):
+            url = f"{base}/{name}.jpg"
+            try:
+                image = fetch_thumbnail(url)
+                image.save(directory / f"capture_{index}.png")
+                captures.append({"index": index, "url": url, "image": image})
+                log(f"CAPTURE | {index} | {image.width}x{image.height}")
+                break
+            except (OSError, ValueError):
+                continue
+        else:
+            log(f"WARN | capture {index} unavailable")
+    return captures
+
+
+def select_reference(original, captures):
+    from PIL import ImageChops, ImageFilter, ImageStat
+    if not captures:
+        return original, "original" if original is not None else "text-only"
+    reference = (ImageOps.fit(original, (64, 64)).convert("RGB")
+                 if original is not None else None)
+
+    def score(capture):
+        image = ImageOps.fit(capture["image"], (256, 144))
+        edges = image.convert("L").filter(ImageFilter.FIND_EDGES)
+        sharpness = ImageStat.Stat(edges).mean[0]
+        distance = 0.0
+        if reference is not None:
+            small = ImageOps.fit(image, (64, 64))
+            distance = sum(ImageStat.Stat(ImageChops.difference(reference, small)).mean) / 3
+        return sharpness - 0.25 * distance
+
+    selected = max(captures, key=score)
+    return selected["image"], f"capture_{selected['index']}"
 
 
 def font(size):
@@ -124,8 +181,8 @@ def generate_background(title, original):
     return result.resize(SIZE, Image.Resampling.LANCZOS)
 
 
-def comparison(original, generated, titles):
-    board = Image.new("RGB", (1600, 1120), "#181B20")
+def comparison(original, generated, titles, captures, selected):
+    board = Image.new("RGB", (1600, 1450), "#181B20")
     draw = ImageDraw.Draw(board)
     draw.text((45, 24), "THUMBNAIL COMPARISON", font=font(37), fill="white")
     draw.text((45, 90), "ORIGINAL / YOUTUBE", font=font(24), fill="#B8C4D4")
@@ -141,25 +198,41 @@ def comparison(original, generated, titles):
         lines = wrap(draw, value, font(26), 735)
         for i, line in enumerate(lines[:4]):
             draw.text((x, 920 + i*34), line, font=font(26), fill="white")
+    draw.text((45, 1090), "YOUTUBE CAPTURE CANDIDATES", font=font(24), fill="#B8C4D4")
+    for position, capture in enumerate(captures):
+        x = 45 + position * 510
+        preview = ImageOps.contain(capture["image"], (480, 250), Image.Resampling.LANCZOS)
+        board.paste(preview, (x + (480-preview.width)//2, 1130))
+        label = f"CAPTURE {capture['index']}"
+        if selected == f"capture_{capture['index']}":
+            label += " / USED"
+        draw.text((x, 1390), label, font=font(20), fill="#FFD60A")
     board.save(OUT / "thumbnail_comparison.png")
 
 
 def render_stage():
     titles = json.loads((OUT / "thumbnail_title.json").read_text(encoding="utf-8"))
     source = json.loads((OUT / "source.json").read_text(encoding="utf-8"))
-    original = download_source(source)
+    original, original_url, base = download_source(source)
+    captures = download_captures(base)
+    reference, selected = select_reference(original, captures)
+    log(f"REFERENCE | {selected}")
+    details = {"original_url": original_url, "selected_reference": selected,
+               "captures": [{"index": c["index"], "url": c["url"]} for c in captures],
+               "capture_timestamps": "YouTube-managed; exact times unknown"}
+    (OUT / "thumbnail_sources.json").write_text(json.dumps(details, indent=2), encoding="utf-8")
     try:
-        background = generate_background(titles["new_title"], original)
+        background = generate_background(titles["new_title"], reference)
         log("THUMBNAIL | SD-Turbo background ready")
     except Exception as exc:
         log(f"WARN | thumbnail AI unavailable | {type(exc).__name__}")
-        if original is None:
+        if reference is None:
             raise
-        background = ImageOps.fit(original, SIZE, method=Image.Resampling.LANCZOS)
-        log("WARN | using cropped original as background")
+        background = ImageOps.fit(reference, SIZE, method=Image.Resampling.LANCZOS)
+        log("WARN | using cropped reference as background")
     generated = add_title(background, titles["new_title"])
     generated.save(OUT / "new_thumbnail.png")
-    comparison(original, generated, titles)
+    comparison(original, generated, titles, captures, selected)
     log("OUTPUT | new_thumbnail.png | thumbnail_comparison.png")
 
 
