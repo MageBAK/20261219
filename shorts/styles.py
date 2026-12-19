@@ -31,7 +31,8 @@ def speaker_color(label, spec):
 
 def word_font_size(text, face, reference_size=100, uppercase=True):
     """Size the widest spoken word to half the video width using the selected font."""
-    words = ["".join(c for c in part if c.isalnum()) for part in str(text or "").split()]
+    words = ["".join(c for c in part if c.isalnum()) for part in str(text or "").split()
+             if "://" not in part and not part.lower().startswith("www.")]
     if uppercase:
         words = [word.upper() for word in words]
     width = max((face.getlength(word) for word in words), default=0)
