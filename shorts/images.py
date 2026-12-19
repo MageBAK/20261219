@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 
+from .assets import SD_MODEL
 from .styles import NEGATIVE, style
 from .progress import log
 
@@ -23,8 +24,11 @@ def generate_images(plan, directory, category=None):
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
     log(f"MODEL | SD-Turbo | device={device} | dtype={dtype} | size=1080x1920 | steps=1")
+    model = os.environ.get("SD_MODEL", SD_MODEL)
+    # The published SD-Turbo config has no safety checker component.
+    config = {"requires_safety_checker": False, "use_safetensors": True} if model == SD_MODEL else {}
     pipeline = AutoPipelineForText2Image.from_pretrained(
-        os.environ.get("SD_MODEL", "stabilityai/sd-turbo"), torch_dtype=dtype
+        model, torch_dtype=dtype, **config
     ).to(device)
     pipeline.set_progress_bar_config(disable=True)
     pipeline.enable_attention_slicing()
