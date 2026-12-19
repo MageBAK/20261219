@@ -62,7 +62,7 @@ def plan_with_server():
         with path.open("w", encoding="utf-8") as output:
             command = ["./llama-build/bin/llama-server", "-m", "models/gemma.gguf",
                        "--host", "127.0.0.1", "--port", "8080", "-c", "4096",
-                       "-np", "1", "-t", "2"]
+                       "-np", "1", "-t", "2", "--reasoning", "off"]
             log("ENGINE | loading Gemma | 1 slot / 2 threads / 4096 context")
             server = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
             try:
