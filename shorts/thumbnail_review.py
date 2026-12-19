@@ -256,12 +256,12 @@ def assemble_scene_prompt(subject, position, anchor, category=None):
     dense = " ".join(compress_tokens(subject).split()[:22]).strip(" ,.")
     framing = ("wide establishing view, layered foreground, deep perspective"
                if position == "before" else
-               "dynamic macro close-up, shallow depth of field")
+               "dynamic close-up, deep focus, detailed surroundings")
     style = RENDER_STYLE.get(str(category), "cinematic photography")
     rendering = ("intricate concept art, volumetric god rays, UE5 octane render"
                  if str(category) == "20" else "crisp textures, dimensional lighting")
     return (f"{dense}, {framing}, {material_cues(dense, category)}, "
-            f"{anchor}, {style}, {rendering}, crisp focus, no text")
+            f"{anchor}, {style}, {rendering}, deep focus, crisp textures, no text")
 
 
 def plan_scene_images(source, title):
