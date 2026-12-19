@@ -52,7 +52,7 @@ jobs:
         continue-on-error: true
         run: |
           python -m shorts.ops run "System package index" -- sudo apt-get update
-          python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends fonts-dejavu-core cmake build-essential
+          python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends fonts-dejavu-core tesseract-ocr tesseract-ocr-eng cmake build-essential
 
       - name: Restore llama.cpp source
         id: llama-source-cache
