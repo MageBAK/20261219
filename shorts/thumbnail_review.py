@@ -127,12 +127,20 @@ def shared_atmosphere(category, context):
     return ATMOSPHERE.get(str(category), "balanced natural colors")
 
 
+LAYER_KEYS = ("subject_action", "surface", "motion", "foreground", "setting_light")
+
+
 def assemble_scene_prompt(subject, position, anchor, category=None):
-    # Subject and action stay first in the short CLIP context.
-    subject = " ".join(str(subject).split()[:18]).strip(" ,.")
+    # Preserve prepositions and relationships inside each visual layer.
+    if isinstance(subject, dict):
+        parts = [re.sub(r"[,;]+", " ", str(subject.get(key, ""))).strip(" .")
+                 for key in LAYER_KEYS]
+        detail = ", ".join(" ".join(part.split()[:6]) for part in parts if part)
+    else:
+        detail = " ".join(str(subject).split()[:18]).strip(" ,.")
     style = RENDER_STYLE.get(str(category), "cinematic photography")
-    return (f"{subject}, {SCENE_FRAMING[0 if position == 'before' else 1]}, "
-            f"{style}, {anchor}, volumetric light, intricate surface detail, no text")
+    return (f"{detail}, {SCENE_FRAMING[0 if position == 'before' else 1]}, "
+            f"{style}, {anchor}, detailed materials, directional light, no text")
 
 
 def plan_scene_images(source, title):
@@ -172,11 +180,11 @@ def plan_scene_images(source, title):
     subjects = list(focuses)
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
-            string = {"type": "string"}
+            fields = {key: {"type": "string"} for key in LAYER_KEYS}
             schema = {"type": "object", "properties": {
                 "scenes": {"type": "array", "minItems": 6, "maxItems": 6,
-                           "items": {"type": "object", "properties": {"prompt": string},
-                                     "required": ["prompt"], "additionalProperties": False}}},
+                           "items": {"type": "object", "properties": fields,
+                                     "required": list(LAYER_KEYS), "additionalProperties": False}}},
                 "required": ["scenes"], "additionalProperties": False}
             raw = generate(
                 os.environ.get("SHORTS_PLAN_PROMPT") or SCENE_GEN_PROMPT,
@@ -186,9 +194,10 @@ def plan_scene_images(source, title):
             values = read_object(raw).get("scenes", [])
             if isinstance(values, list) and len(values) == 6:
                 for i, value in enumerate(values):
-                    prompt = value.get("prompt", "") if isinstance(value, dict) else ""
-                    if isinstance(prompt, str) and len(prompt.split()) >= 6:
-                        subjects[i] = prompt.strip()
+                    if isinstance(value, dict) and all(
+                        isinstance(value.get(key), str) and value[key].strip() for key in LAYER_KEYS
+                    ):
+                        subjects[i] = {key: value[key].strip() for key in LAYER_KEYS}
             else:
                 log("WARN | scene plan incomplete | using source-based visual prompts")
         except Exception as exc:
@@ -199,7 +208,8 @@ def plan_scene_images(source, title):
                for i, subject in enumerate(subjects)]
     scenes = [{"number": i+1, "reference_capture": i//2+1,
                "position": "before" if i % 2 == 0 else "after",
-               "narration": lines[i], "prompt": prompts[i]} for i in range(6)]
+               "narration": lines[i], "prompt": prompts[i],
+               "layers": subjects[i] if isinstance(subjects[i], dict) else None} for i in range(6)]
     (OUT / "scene_plan.json").write_text(json.dumps(
         {"narration": narration, "thumbnail_visual": brief, "top_hook": thumbnail_text(title).upper(),
          "scenes": scenes},
@@ -372,16 +382,34 @@ def prepare_reference(image, thumbnail=False):
     return reference, has_text
 
 
-def fit_clip_prompt(tokenizer, prompt):
-    # Reserve room for the final text exclusion instruction.
+def fit_clip_prompt(tokenizer, prompt, preserve_layers=False):
+    limit = min(77, tokenizer.model_max_length)
     suffix = ", no text" if prompt.endswith(", no text") else ""
     body = prompt[:-len(suffix)] if suffix else prompt
-    limit = min(77, tokenizer.model_max_length)
+
+    def fits(value):
+        return len(tokenizer(value, add_special_tokens=True, truncation=False,
+                             verbose=False)["input_ids"]) <= limit
+
+    if fits(prompt):
+        return prompt
+    groups = [group.strip(" ,.") for group in body.split(",") if group.strip(" ,. ")]
+    if preserve_layers and len(groups) >= 5:
+        # Trim long groups first so the later layers survive the CLIP limit.
+        words = [group.split() for group in groups]
+        while True:
+            candidate = ", ".join(" ".join(group) for group in words if group) + suffix
+            if fits(candidate):
+                return candidate
+            eligible = [i for i, group in enumerate(words) if len(group) > (3 if i < 5 else 1)]
+            if not eligible:
+                break
+            longest = max(eligible, key=lambda i: len(words[i]))
+            words[longest].pop()
     words = body.split()
     while words:
         candidate = " ".join(words).rstrip(" ,.") + suffix
-        ids = tokenizer(candidate, add_special_tokens=True, truncation=False, verbose=False)["input_ids"]
-        if len(ids) <= limit:
+        if fits(candidate):
             return candidate
         words.pop()
     return ""
@@ -416,7 +444,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         PIPELINES[key].set_progress_bar_config(disable=True)
     pipeline = PIPELINES[key]
     requested_prompt = prompt
-    prompt = fit_clip_prompt(pipeline.tokenizer, requested_prompt)
+    prompt = fit_clip_prompt(pipeline.tokenizer, requested_prompt, preserve_layers=bool(scene))
     token_count = len(pipeline.tokenizer(prompt, add_special_tokens=True,
                                         truncation=False, verbose=False)["input_ids"])
     reference, has_text = None, False
