@@ -4,7 +4,7 @@ import os
 import re
 from urllib.request import Request, urlopen
 
-from .progress import log
+from .progress import log, activity
 from .timing import scene_segments
 
 
@@ -62,8 +62,10 @@ def generate(system, data, max_tokens, structured=False):
                                       "json_schema": {"name": "visual_plan", "schema": schema}}
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"})
-    with urlopen(request, timeout=1800) as response:
-        choice = json.load(response)["choices"][0]
+    label = "Visual plan" if structured else ("Narration" if "description" in data else "Title")
+    with activity(f"LLM / {label}"):
+        with urlopen(request, timeout=1800) as response:
+            choice = json.load(response)["choices"][0]
     if choice.get("finish_reason") == "length":
         log(f"WARNING | LLM output reached {max_tokens} tokens; using source fallback")
         return ""
@@ -155,6 +157,7 @@ def normalize_plan(obj, metadata, narration):
     if len(scenes) != 6:
         log(f"WARNING | received {len(scenes)} scenes; filling the six-scene layout")
     seen_prompts = set()
+    fallback_count = 0
     for i, scene in enumerate(scenes[:6]):
         if isinstance(scene, dict):
             value = scene.get("prompt")
@@ -164,7 +167,9 @@ def normalize_plan(obj, metadata, narration):
                 seen_prompts.add(value.strip().casefold())
                 plan["scenes"][i]["prompt"] = value.strip()
             else:
-                log(f"WARNING | scene {i+1} | using subject-based prompt")
+                fallback_count += 1
+    if fallback_count:
+        log(f"PLAN | {fallback_count}/6 scenes use narration-based prompts")
     words = obj.get("highlight_words")
     if isinstance(words, list):
         spoken = {re.sub(r"\W+", "", word.casefold()) for word in narration.split()}
@@ -181,7 +186,6 @@ def make_plan(metadata):
     offline = os.environ.get("SHORTS_OFFLINE") == "1"
     if not offline:
         try:
-            log("LLM | title | request 1/1")
             raw = generate(os.environ.get("SHORTS_TITLE_PROMPT") or TITLE, {"title": source_title}, 128)
             candidate = clean_prose(next((line.strip().strip('"') for line in raw.splitlines() if line.strip()), ""))
             if candidate and len(candidate.split()) <= 20 and related(candidate, source_title):
@@ -190,7 +194,6 @@ def make_plan(metadata):
             log(f"WARNING | title request failed | {type(exc).__name__}")
     if not offline:
         try:
-            log("LLM | narration | request 1/1")
             narration = clean_prose(generate(os.environ.get("SHORTS_NARRATION_PROMPT") or NARRATION,
                                  {"title": title, "description": str(metadata.get("description") or "")[:1500]}, 640))
         except Exception as exc:
@@ -203,7 +206,6 @@ def make_plan(metadata):
     obj = {}
     if not offline:
         try:
-            log("LLM | visual plan | request 1/1")
             raw = generate(os.environ.get("SHORTS_PLAN_PROMPT") or PLAN,
                            {"title": title, "scene_lines": [s["text"] for s in scene_segments(narration)]},
                            768, structured=True)
