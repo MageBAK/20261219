@@ -132,7 +132,8 @@ def plan_thumbnail(source, title):
                 "and add specific source-consistent visual details. Always retain the main subject.")
             raw = generate(system, {"thumbnail_title": title, "description": brief,
                                     "category_id": source.get("category_id"),
-                                    "visual_feedback": feedback}, 300, response_schema=schema)
+                                    "visual_feedback": {k: feedback.get(k, []) for k in ("present", "weak")}},
+                                   300, response_schema=schema)
             candidate = read_object(raw).get("prompt", "")
             if isinstance(candidate, str) and 8 <= len(candidate.split()) <= 65:
                 prompt = candidate.strip()
