@@ -156,8 +156,10 @@ def synthesize(text, output, category=None):
             voice = "en-us"
             if lib.espeak_SetVoiceByName(b"en-us") != 0:
                 raise RuntimeError("Could not select en-us")
-        log(f"VOICE | eSpeak NG | category={category} | {voice} | 150 WPM")
-        lib.espeak_SetParameter(1, 150, 0)
+        log(f"VOICE | eSpeak NG | category={category} | {voice} | 175 WPM / pitch 55")
+        lib.espeak_SetParameter(1, 175, 0)
+        lib.espeak_SetParameter(3, 55, 0)
+        lib.espeak_SetParameter(4, 65, 0)
         lib.espeak_SetSynthCallback(receive)
         encoded = text.encode("utf-8")
         buffer = C.create_string_buffer(encoded)
