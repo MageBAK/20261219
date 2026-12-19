@@ -56,12 +56,34 @@ def valid_english(text, source):
 
 
 def visual_brief(source):
+    """Extract visual details without promotional copy or title-card wording."""
     description = re.sub(r"https?://\S+", "", str(source.get("description") or ""))
     description = " ".join(description.split())
     sentences = re.split(r"(?<=[.!?])\s+", description)
-    sentences = [re.sub(r"^(Get ready to|Let)\s+", "", x, flags=re.I)
-                 for x in sentences if x and not re.match(r"^(Get .+ here|Subscribe|Follow)", x, re.I)]
-    return " ".join(sentences[:3])[:700] or str(source.get("title") or "a cinematic scene")
+    details = []
+    for sentence in sentences:
+        if re.search(r"\b(get .+ here|subscribe|follow us|coming (early|soon|in|on)|available (on|in))\b", sentence, re.I):
+            continue
+        sentence = re.sub(r"[‘“][^’”]*[’”]", "", sentence)
+        sentence = re.sub(r"^(Get ready to|Let)\s+", "", sentence, flags=re.I)
+        sentence = re.sub(r"\s+", " ", sentence).strip(" ,.!?")
+        if sentence:
+            details.append(sentence)
+    return ". ".join(details[:3])[:600] or str(source.get("title") or "a cinematic scene")
+
+
+def visual_focus(line, brief, number):
+    """Pair fragments with the most relevant complete source detail."""
+    stop = set("the a an to of in on and or with for it you your this that is are be into here look at get let".split())
+    def terms(value):
+        return {w for w in re.findall(r"[a-z]{3,}", value.lower()) if w not in stop}
+    details = [x.strip(" .") for x in re.split(r"[.!?]\\s+", brief) if x.strip(" .")]
+    if not details:
+        return brief
+    query = terms(line)
+    ranked = sorted(enumerate(details), key=lambda item: (
+        len(query & terms(item[1])), -abs(item[0] - (number * len(details) // 6))))
+    return ranked[-1][1]
 
 
 def plan_scene_images(source, title):
@@ -85,18 +107,20 @@ def plan_scene_images(source, title):
         log("WARN | narration may be shorter than 30 seconds at fast TTS speed")
     lines = [segment["text"] for segment in scene_segments(narration, 6)]
     brief = visual_brief(source)
-    prompts = [f"{brief} Scene focus: {line}. Distinct cinematic composition, "
-               f"{'wide establishing view' if i % 2 == 0 else 'closer action view'}, "
-               "layered depth, natural directional light, no lettering."
-               for i, line in enumerate(lines)]
+    views = ("wide establishing view", "close action detail", "medium side view",
+             "close foreground action", "wide environmental view", "closing detail view")
+    focuses = [visual_focus(line, brief, i) for i, line in enumerate(lines)]
+    prompts = [f"{focus}. {views[i]}, layered depth, directional light, no lettering."
+               for i, focus in enumerate(focuses)]
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
             raw = generate(
                 "Return a JSON object with a scenes array of exactly six short visual prompts. "
                 "Follow the six narration lines in order. Describe visible subjects, actions, "
                 "foreground, background and framing. Maintain visual continuity. "
-                "Use the supplied source description. Never request logos, text or captions.",
-                {"title": title, "description": brief, "scene_lines": lines}, 640)
+                "Each prompt must describe one visible moment, using the matching visual focus. " 
+                "Avoid title cards, dates and abstract claims. Never request logos, text or captions.",
+                {"description": brief, "scene_lines": lines, "visual_focus": focuses}, 640)
             values = read_object(raw).get("scenes", [])
             if isinstance(values, list) and len(values) == 6:
                 for i, value in enumerate(values):
@@ -385,9 +409,18 @@ def scene_sequence(original, captures, source, plan):
         number = scene["number"]
         index = scene["reference_capture"]
         reference = by_index.get(index, original)
+        actual_index = index if index in by_index else None
+        if actual_index is not None and prepare_reference(reference)[1]:
+            # Title cards contain no scene geometry. Use the nearest usable capture.
+            alternatives = sorted(by_index, key=lambda n: abs(n - index))
+            for alternative in alternatives:
+                if not prepare_reference(by_index[alternative])[1]:
+                    reference, actual_index = by_index[alternative], alternative
+                    log(f"REFERENCE | scene {number} | capture {index} has text; using {alternative}")
+                    break
         try:
             frame = generate_background(scene["prompt"], reference, scene=number)
-            label = f"{number} / AI / REF {index if index in by_index else 'ORIGINAL'}"
+            label = f"{number} / AI / REF {actual_index if actual_index is not None else 'ORIGINAL'}"
         except Exception as exc:
             log(f"WARN | scene {number} | {type(exc).__name__}; using reference")
             if reference is None:
