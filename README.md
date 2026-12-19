@@ -6,7 +6,7 @@ Generate one original 30-second vertical video from the US YouTube popular chart
 
 1. Read the first 50 US popular chart entries and select the highest-ranked English video published within 24 hours, with duration at most 60 seconds. YouTube Data API does not expose a definitive Shorts flag. This is a short-duration proxy and may include regular videos. Language uses declared audio or metadata language, then an ASCII title with common English words.
 2. Gemma via llama.cpp generates a 60–75 word narration, an original title, a thumbnail plan and six scenes. Invalid model output is retried up to three times.
-3. Stable Diffusion Turbo generates a thumbnail and six scene images. Images are generated at 288×512 and resized to 1080×1920.
+3. Stable Diffusion Turbo generates a thumbnail and six scene images. Images are generated at 288×512 and resized to 1080×1920, matching the video frame size. Video remains 1080×1920 at 24 FPS.
 4. eSpeak NG produces English speech. FFmpeg fits it to 30 seconds and renders alternating centered 100–108% zooms, a title hook and timed captions.
 5. The workflow saves the MP4, thumbnail, plan and images as an Actions artifact. Nothing is posted to YouTube.
 
@@ -20,7 +20,7 @@ Optionally set Actions variable `LLAMA_REF` to a compatible llama.cpp commit or 
 
 ## Minimum-resource settings
 
-The workflow downloads Gemma 4 E2B IQ1_S from Xylolabs (approximately 2.35 GB), uses a 4096-token context, and runs SD-Turbo with one inference step and guidance scale 0 at 288×512. Extreme quantization may reduce narration and JSON reliability. A compatible llama.cpp revision is required. The workflow does not use the former GEMMA_GGUF_URL secret.
+The workflow downloads Gemma 4 E2B IQ1_S from Xylolabs (approximately 2.35 GB), uses a 4096-token context, and runs SD-Turbo with one inference step and guidance scale 0 at 288×512. Extreme quantization may reduce narration and JSON reliability. Actions uses one llama slot and stops Gemma after planning, before loading SD-Turbo, to reduce peak memory. A compatible llama.cpp revision is required. The workflow does not use the former GEMMA_GGUF_URL secret.
 
 ## Actions caching
 
@@ -30,7 +30,7 @@ To enable caching of the default public SD-Turbo weights, set the repository Act
 
 ## Local use
 
-Install Python 3.11, FFmpeg with libx264 and libass, eSpeak NG and DejaVu fonts. Install `requirements-image.txt`, start a compatible llama-server on port 8080 with your GGUF, set `YOUTUBE_API_KEY`, then run `python -m shorts`. Set `LLM_URL` or `SD_MODEL` to override the local server or diffusion model.
+Install Python 3.11, FFmpeg with libx264 and libass, eSpeak NG and DejaVu fonts. Install `requirements-image.txt`, start a compatible llama-server on port 8080 with your GGUF, set `YOUTUBE_API_KEY`, then run `python -m shorts plan`, stop llama-server, and run `python -m shorts render` to release model memory before image generation. The `python -m shorts` command runs both stages in one command and leaves the external server running. Set `LLM_URL` or `SD_MODEL` to override the local server or diffusion model.
 
 Run tests with `python -m unittest discover -s tests -v`.
 
