@@ -218,16 +218,23 @@ def material_cues(subject, category):
     }.get(str(category), "natural surface detail, dimensional lighting, subtle reflections")
 
 
+def compress_tokens(text):
+    # Keep spatial relationships and actions intact.
+    cleaned = re.sub(r"\b(a|an|the)\b", " ", str(text), flags=re.I)
+    cleaned = re.sub(r"\s*,\s*", ", ", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip(" ,.")
+
+
 def assemble_scene_prompt(subject, position, anchor, category=None):
-    subject = " ".join(str(subject).split()[:18]).strip(" ,.")
+    dense = " ".join(compress_tokens(subject).split()[:22]).strip(" ,.")
     framing = ("wide establishing view, layered foreground, deep perspective"
                if position == "before" else
-               "dynamic close-up, shallow depth of field")
+               "dynamic macro close-up, shallow depth of field")
     style = RENDER_STYLE.get(str(category), "cinematic photography")
-    rendering = ("intricate concept art, volumetric god rays, UE5 octane render, crisp focus" if str(category) == "20"
-                 else "crisp textures, dimensional lighting")
-    return (f"{subject}, {framing}, {material_cues(subject, category)}, "
-            f"{anchor}, {style}, {rendering}, no text")
+    rendering = ("intricate concept art, volumetric god rays, UE5 octane render"
+                 if str(category) == "20" else "crisp textures, dimensional lighting")
+    return (f"{dense}, {framing}, {material_cues(dense, category)}, "
+            f"{anchor}, {style}, {rendering}, crisp focus, no text")
 
 
 def plan_scene_images(source, title):
@@ -511,7 +518,8 @@ def fit_clip_prompt(tokenizer, prompt, preserve_layers=False):
     return ""
 
 
-def generate_background(title, original, scene=0, thumbnail_label=None, category=None, anchor=None):
+def generate_background(title, original, scene=0, thumbnail_label=None, category=None, anchor=None,
+                        reference_prepared=False, reference_info=None):
     import torch
     from diffusers import StableDiffusionPipeline, StableDiffusionImg2ImgPipeline
     from .assets import SD_MODEL
@@ -547,8 +555,11 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
                                         truncation=False, verbose=False)["input_ids"])
     reference, has_text = None, False
     if original is not None:
-        reference, has_text = prepare_reference(original, thumbnail=not scene)
-    strength = (0.86 if thumbnail_label else 0.88) if reference is not None else None
+        if reference_prepared:
+            reference = original
+        else:
+            reference, has_text = prepare_reference(original, thumbnail=not scene)
+    strength = (0.88 if thumbnail_label else 0.84 if scene else 0.88) if reference is not None else None
     steps = 5 if reference is not None else 1
     stage = f"scene_{scene}" if scene else "thumbnail"
     audit("sd_request", stage=stage, model=model, requested_prompt=requested_prompt,
@@ -556,7 +567,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
           token_limit=min(77, pipeline.tokenizer.model_max_length),
           truncated=prompt != requested_prompt, reference_used=reference is not None,
           reference_has_text=has_text, strength=strength, steps=steps,
-          guidance_scale=0.0, seed=42 + int(scene))
+          guidance_scale=0.0, seed=42 + int(scene), reference_info=reference_info)
     log(f"IMAGE INPUT | {stage} | {token_count} tokens")
     if reference is not None:
         result = pipeline(prompt=prompt, image=reference, strength=strength,
@@ -694,6 +705,39 @@ def scene_overlay(frame, narration, hook, font_size, color):
     return Image.alpha_composite(canvas, overlay).convert("RGB")
 
 
+def build_chained_reference(base_capture, original_thumb, prev_frame, is_after):
+    """Combine source geometry, source palette and the previous uncaptioned frame."""
+    size = (576, 1024)
+    base = None
+    if base_capture is not None:
+        base, _ = prepare_reference(base_capture)
+    palette = None
+    if original_thumb is not None:
+        palette = ImageOps.fit(trim_letterbox(original_thumb), size, method=Image.Resampling.LANCZOS)
+        # Preserve colors while suppressing source thumbnail lettering.
+        palette = palette.resize((24, 42), Image.Resampling.BOX).resize(size, Image.Resampling.BICUBIC)
+        palette = palette.filter(ImageFilter.GaussianBlur(12))
+    if base is None:
+        base, palette = palette, None
+    if base is None and prev_frame is not None:
+        base = prev_frame.resize(size, Image.Resampling.LANCZOS)
+        prev_frame = None
+    if base is None:
+        return None, {"mode": "text_only"}
+    if palette is not None:
+        base = Image.blend(base.convert("RGB"), palette.convert("RGB"), 0.20)
+    previous_weight = (0.65 if is_after else 0.40) if prev_frame is not None else 0.0
+    if prev_frame is not None:
+        previous = prev_frame.convert("RGB").resize(size, Image.Resampling.LANCZOS)
+        base = Image.blend(base.convert("RGB"), previous, previous_weight)
+    return base.convert("RGB"), {
+        "mode": "chained", "base_capture": base_capture is not None,
+        "source_palette": palette is not None, "previous_frame": prev_frame is not None,
+        "palette_blend": 0.20 if palette is not None else 0.0,
+        "previous_blend": previous_weight,
+    }
+
+
 def scene_sequence(original, captures, source, plan):
     directory = OUT / "scene_images"
     directory.mkdir(exist_ok=True)
@@ -706,6 +750,7 @@ def scene_sequence(original, captures, source, plan):
     log(f"CAPTIONS | one word | size={size} | persistent hook={hook}")
     by_index = {c["index"]: c["image"] for c in captures}
     frames = []
+    previous_frame = None
     for scene in plan["scenes"]:
         number = scene["number"]
         index = scene["reference_capture"]
@@ -720,9 +765,15 @@ def scene_sequence(original, captures, source, plan):
                     log(f"REFERENCE | scene {number} | capture {index} has text; using {alternative}")
                     break
         try:
-            frame = generate_background(scene["prompt"], reference, scene=number)
+            capture = reference if actual_index is not None else None
+            chained, reference_info = build_chained_reference(
+                capture, original, previous_frame, scene.get("position") == "after")
+            frame = generate_background(scene["prompt"], chained, scene=number,
+                                        reference_prepared=True, reference_info=reference_info)
+            previous_frame = frame
             label = f"{number} / AI / REF {actual_index if actual_index is not None else 'ORIGINAL'}"
         except Exception as exc:
+            previous_frame = None
             log(f"WARN | scene {number} | {type(exc).__name__}; using reference")
             if reference is None:
                 continue
