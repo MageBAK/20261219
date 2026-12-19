@@ -48,9 +48,10 @@ def generate_music(path, category, duration=30):
     model = MusicgenForConditionalGeneration.from_pretrained(
         MODEL, local_files_only=True, use_safetensors=True).to(device).eval()
     inputs = processor(text=[prompt], padding=True, return_tensors="pt").to(device)
-    log("MUSIC | generating 600 audio tokens")
+    tokens = 1200 if duration >= 45 else 600
+    log(f"MUSIC | generating {tokens} audio tokens")
     with torch.inference_mode():
-        audio = model.generate(**inputs, do_sample=True, guidance_scale=3.0, max_new_tokens=600)
+        audio = model.generate(**inputs, do_sample=True, guidance_scale=3.0, max_new_tokens=tokens)
     rate = model.config.audio_encoder.sampling_rate
     samples = audio[0].mean(dim=0).float().cpu().numpy()
     del audio, model, inputs
