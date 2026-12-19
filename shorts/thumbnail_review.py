@@ -104,7 +104,7 @@ def anchor_thumbnail_subject(prompt, anchor, source_text):
         return prompt
     # A single named object remains the focal point even when feedback favors another cue.
     if anchor == "diving bell":
-        return "one squat wide diving bell, domed roof above short cylindrical steel body, one round glass viewport, broad circular base, suspended underwater"
+        return "a squat wide diving bell, single domed roof and round glass viewport, short cylindrical steel shell, broad circular rim, cable attached at top, underwater"
     if re.search(r"\b" + re.escape(anchor) + r"\b", prompt, re.I):
         return prompt
     return f"single large {anchor} in foreground, {prompt}"
@@ -770,8 +770,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         palette = ", ".join(part for part in (source_palette, palette) if part)
         # Put the subject and its setting first so they survive CLIP truncation.
         if re.search(r"\bdiving bell\b", subject, re.I):
-            prompt = (f"{subject}, thick riveted steel, underwater coral ruins, "
-                      f"soft caustic light, {palette}, cinematic game art, no text")
+            prompt = (f"{subject}, compact heavy steel body, underwater cable, "
+                      f"distant coral ruins, soft caustic light, {palette}, cinematic game art, no text")
         else:
             prompt = (f"{subject}, single dominant subject, clear silhouette, {texture}, "
                       f"{geometry}, layered background, directional lighting, "
