@@ -6,7 +6,7 @@ Generate one original 30-second vertical video from the US YouTube popular chart
 
 1. Read the first 50 US popular chart entries and select the highest-ranked English video published within 24 hours, with duration at most 60 seconds. YouTube Data API does not expose a definitive Shorts flag. This is a short-duration proxy and may include regular videos. Language uses declared audio or metadata language, then an ASCII title with common English words.
 2. Gemma via llama.cpp generates a 60–75 word narration, an original title, a thumbnail plan and six scenes. Invalid model output is retried up to three times.
-3. Stable Diffusion Turbo generates a thumbnail and six scene images. Images are generated directly at 1080×1920, matching the video frame size. Attention slicing and VAE tiling reduce some memory use. Video remains 1080×1920 at 24 FPS.
+3. Stable Diffusion Turbo generates a thumbnail and six scene images. Images are generated directly at 1080×1920, matching the video frame size. Category templates control the thumbnail prop and caption background. Video remains 1080×1920 at 24 FPS.
 4. eSpeak NG produces English speech. FFmpeg fits it to 30 seconds and renders alternating centered 100–108% zooms, a title hook and timed captions.
 5. The workflow saves the MP4, thumbnail, plan and images as an Actions artifact. Nothing is posted to YouTube.
 
@@ -21,6 +21,16 @@ Optionally set Actions variable `LLAMA_REF` to a compatible llama.cpp commit or 
 ## Minimum-resource settings
 
 The workflow downloads Gemma 4 E2B IQ1_S from Xylolabs (approximately 2.35 GB), uses a 4096-token context, and runs SD-Turbo with one inference step and guidance scale 0 at 1080×1920. Native high-resolution generation can exceed the memory or time limits of hosted runners and may introduce visual artifacts. Extreme quantization may reduce narration and JSON reliability. Actions uses one llama slot and stops Gemma after planning, before loading SD-Turbo, to reduce peak memory. A compatible llama.cpp revision is required. The workflow does not use the former GEMMA_GGUF_URL secret.
+
+## Category layouts
+
+The 15 templates live in `shorts/styles.py`. They set background prompts, fonts, subtitle word counts, emphasis colors, animation and hook timing. Unknown categories use category 24. The model supplies candidate noun highlights from the narration. A block without a matching noun remains unhighlighted.
+
+The canvas is 1080×1920 at 24 FPS. Hook and caption centers are at 16% and 65% of height. Thumbnail lettering is composited at 48% over a requested blank prop. Generated prop placement can vary, so inspect thumbnails before publishing. SD-Turbo with guidance 0 cannot apply negative prompts. The common negative terms are recorded in the template module for use with compatible models.
+
+Run `python -m shorts.fonts` before local rendering to download the category fonts. Actions installs them automatically. The layout ratios are project settings and may need adjustment for device UI overlays.
+
+See `examples/sports.json` for a fictional category 17 example.
 
 ## Actions caching
 
