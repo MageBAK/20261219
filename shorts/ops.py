@@ -52,7 +52,7 @@ def stop(process):
         process.wait()
 
 
-def plan_with_server():
+def plan_with_server(mode="plan"):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "llama.log"
         with path.open("w", encoding="utf-8") as output:
@@ -75,8 +75,9 @@ def plan_with_server():
                     print(tail(path), flush=True)
                     raise RuntimeError("Gemma server did not become ready")
                 log("ENGINE | Gemma ready")
-                command = [sys.executable, "-u", "-m", "shorts", "plan"]
-                if Path("output/source.json").exists():
+                command = ([sys.executable, "-u", "-m", "shorts.thumbnail_review", "title"]
+                           if mode == "thumbnail-title" else [sys.executable, "-u", "-m", "shorts", "plan"])
+                if mode == "plan" and Path("output/source.json").exists():
                     command.extend(["--source", "output/source.json"])
                 subprocess.run(command, check=True)
             finally:
@@ -88,13 +89,15 @@ def main():
     def terminate(signum, frame):
         raise SystemExit(128 + signum)
     signal.signal(signal.SIGTERM, terminate)
-    if sys.argv[1:] == ["plan"]:
+    if sys.argv[1:] in (["plan"], ["thumbnail-title"]):
+        mode = sys.argv[1]
         try:
-            plan_with_server()
+            plan_with_server(mode)
         except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
             log(f"WARNING | Gemma unavailable | {type(exc).__name__}; using input-based plan")
-            command = [sys.executable, "-u", "-m", "shorts", "plan"]
-            if Path("output/source.json").exists():
+            command = ([sys.executable, "-u", "-m", "shorts.thumbnail_review", "title"]
+                       if mode == "thumbnail-title" else [sys.executable, "-u", "-m", "shorts", "plan"])
+            if mode == "plan" and Path("output/source.json").exists():
                 command.extend(["--source", "output/source.json"])
             subprocess.run(command, env={**os.environ, "SHORTS_OFFLINE": "1"}, check=False)
     elif len(sys.argv) >= 5 and sys.argv[1] == "run" and sys.argv[3] == "--":
