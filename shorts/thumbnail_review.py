@@ -105,29 +105,51 @@ def plan_scene_images(source, title):
     log(f"NARRATION | {len(narration.split())} words | target 150–170")
     if len(narration.split()) < 110:
         log("WARN | narration may be shorter than 30 seconds at fast TTS speed")
-    lines = [segment["text"] for segment in scene_segments(narration, 6)]
+    segments = scene_segments(narration, 6)
+    lines = [segment["text"] for segment in segments]
     brief = visual_brief(source)
+    # Resolve fragments using their complete spoken sentence.
+    sentences = re.split(r"(?<=[.!?])\s+", narration)
+    spans, offset = [], 0
+    for sentence in sentences:
+        end = offset + len(sentence.split())
+        spans.append((offset, end, sentence))
+        offset = end
+    contexts = [" ".join(sentence for start, end, sentence in spans
+                         if start < segment["word_end"] and end > segment["word_start"])
+                or segment["text"] for segment in segments]
     views = ("wide establishing view", "close action detail", "medium side view",
              "close foreground action", "wide environmental view", "closing detail view")
-    focuses = [visual_focus(line, brief, i) for i, line in enumerate(lines)]
-    prompts = [f"{focus}. {views[i]}, layered depth, directional light, no lettering."
+    focuses = [visual_focus(context, brief, i) for i, context in enumerate(contexts)]
+    prompts = [f"{focus}, {views[i]}, cinematic lighting, detailed textures"
                for i, focus in enumerate(focuses)]
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
+            string = {"type": "string"}
+            schema = {"type": "object", "properties": {
+                "scenes": {"type": "array", "minItems": 6, "maxItems": 6,
+                           "items": {"type": "object", "properties": {"prompt": string},
+                                     "required": ["prompt"], "additionalProperties": False}}},
+                "required": ["scenes"], "additionalProperties": False}
             raw = generate(
-                "Return a JSON object with a scenes array of exactly six short visual prompts. "
-                "Follow the six narration lines in order. Describe visible subjects, actions, "
-                "foreground, background and framing. Maintain visual continuity. "
-                "Each prompt must describe one visible moment, using the matching visual focus. " 
-                "Avoid title cards, dates and abstract claims. Never request logos, text or captions.",
-                {"description": brief, "scene_lines": lines, "visual_focus": focuses}, 640)
+                "Return six scene objects in narration order. Each prompt is a standalone "
+                "image-generation prompt of 15–35 words. Start with the concrete visible "
+                "subject and its action in the matching segment. Add location, important "
+                "objects, framing and lighting. Use the full sentence to resolve fragments "
+                "and pronouns. Source details establish context. Depict a distinct visual "
+                "moment per segment. Avoid title cards, dates, lettering, logos and abstract "
+                "summaries. Illustrative details should remain consistent with the source.",
+                {"title": title, "description": brief, "scene_lines": lines,
+                 "sentence_context": contexts, "visual_context": focuses},
+                900, response_schema=schema)
             values = read_object(raw).get("scenes", [])
             if isinstance(values, list) and len(values) == 6:
                 for i, value in enumerate(values):
-                    if isinstance(value, dict):
-                        value = value.get("prompt")
-                    if isinstance(value, str) and len(re.findall(r"[A-Za-z]{3,}", value)) >= 6:
-                        prompts[i] = value.strip()
+                    prompt = value.get("prompt", "") if isinstance(value, dict) else ""
+                    if isinstance(prompt, str) and len(prompt.split()) >= 6:
+                        prompts[i] = prompt.strip()
+            else:
+                log("WARN | scene plan incomplete | using source-based visual prompts")
         except Exception as exc:
             log(f"WARN | scene prompts | {type(exc).__name__}")
     scenes = [{"number": i+1, "reference_capture": i//2+1,
@@ -322,9 +344,10 @@ def generate_background(title, original, scene=0, thumbnail_label=None):
                   "Strong central subject, full-frame composition, rich foreground and background, "
                   "crisp detail, cinematic depth. No floating captions, banners, borders or graphic overlays.")
     else:
-        prompt = (f"Vertical cinematic {'scene' if scene else 'editorial image'} of {title}, "
-                  "strong central subject, layered foreground and background, directional light, "
-                  "crisp textures, cinematic depth, clean unmarked surfaces, no text or lettering")
+        # Put subject and action first within the encoder's short context window.
+        detail = " ".join(str(title).split()[:42]).strip(" ,.")
+        prompt = (f"{detail}, vertical cinematic still, clear subject, "
+                  "detailed textures, directional light, unmarked surfaces")
     options = {"torch_dtype": dtype, "use_safetensors": True}
     generator = torch.Generator(device=device).manual_seed(42 + int(scene))
     key = (model, device, original is not None)
@@ -338,8 +361,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None):
     pipeline = PIPELINES[key]
     if original is not None:
         reference, has_text = prepare_reference(original, thumbnail=not scene)
-        result = pipeline(prompt=prompt, image=reference, strength=0.95 if has_text else 0.75,
-                          num_inference_steps=5 if has_text else 4,
+        result = pipeline(prompt=prompt, image=reference, strength=0.95 if scene or has_text else 0.75,
+                          num_inference_steps=5 if scene or has_text else 4,
                           guidance_scale=0.0, generator=generator).images[0]
     else:
         result = pipeline(prompt=prompt, width=576, height=1024, num_inference_steps=1,
@@ -427,6 +450,7 @@ def scene_sequence(original, captures, source, plan):
                     reference, actual_index = by_index[alternative], alternative
                     log(f"REFERENCE | scene {number} | capture {index} has text; using {alternative}")
                     break
+        log(f"SCENE PROMPT | {number}/6 | {scene['prompt'][:240]}")
         try:
             frame = generate_background(scene["prompt"], reference, scene=number)
             label = f"{number} / AI / REF {actual_index if actual_index is not None else 'ORIGINAL'}"
