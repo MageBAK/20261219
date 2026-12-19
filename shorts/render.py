@@ -41,12 +41,12 @@ def fit_font(text, category, size, width, height):
     raise ValueError("Text cannot fit within layout bounds")
 
 
-def hook_banner(text, path, category):
+def hook_banner(text, path, category, fixed=False):
     spec = style(category)
     canvas = Image.new("RGBA", (WIDTH, HEIGHT))
     draw = ImageDraw.Draw(canvas)
     y = HOOK_Y
-    if spec["hook"] == "first_2s":
+    if fixed or spec["hook"] == "first_2s":
         text = text.upper()
         font, _ = fit_font(text, category, 76, 850, 82)
         width = draw.textlength(text, font=font)
@@ -188,10 +188,11 @@ def render(narration, plan, images, output, category=24):
     with tempfile.TemporaryDirectory() as temp:
         tmp = Path(temp)
         hook = tmp / "hook.png"
-        hook_text = ((spec["tag"] + " | ") if spec["hook"] in ("persistent", "fixed") else "") + plan["top_hook"]
+        hook_text = plan["top_hook"].upper()
+        fixed_hook = bool(hook_text)
         if spec["mode"] == "speaker_word_rapid":
             hook_text = hook_text.upper()
-        hook_banner(plan["top_hook"], hook, category)
+        hook_banner(hook_text, hook, category, fixed=fixed_hook)
         plate = tmp / "backplate.png"
         label = backplate(plate, plan, category)
         wav, words, speech_duration = prepare_speech(narration, output, category)
@@ -215,9 +216,9 @@ def render(narration, plan, images, output, category=24):
                  f"*sin(PI*on/{progress})")
             y = (f"ih/2-ih/zoom/2-({direction})*0.10*(ih-ih/zoom)"
                  f"*sin(PI*on/{progress})")
-            hook_enable = "1" if spec["hook"] == "persistent" else ("lt(t,2)" if spec["hook"] == "first_2s" and i == 0 else "0")
+            hook_enable = "1" if fixed_hook or spec["hook"] == "persistent" else ("lt(t,2)" if spec["hook"] == "first_2s" and i == 0 else "0")
             hook_filter = "null"
-            if spec["hook"] == "first_2s" and i == 0:
+            if not fixed_hook and spec["hook"] == "first_2s" and i == 0:
                 hook_filter = (f"format=rgba,fade=t=out:st={HOOK_DESIGN['fade_out_start']}:"
                                f"d={HOOK_DESIGN['fade_out_duration']}:alpha=1")
             filters = (f"[0:v]scale=1440:2560,zoompan=z='{z}':x='{x}':y='{y}':"
@@ -254,15 +255,15 @@ def render(narration, plan, images, output, category=24):
         manifest = {"category_id": category, "language": "en", "subtitle_mode": spec["mode"],
                     "subtitle_preset": "word_highlight", "font": spec["font"],
                     "top_hook": hook_text, "hook_timing": {"start": 0.0,
-                    "end": duration if spec["hook"] == "persistent" else 2.0 if spec["hook"] == "first_2s" else 0.0,
-                    "persist": spec["hook"] == "persistent",
-                    "design": "label_bar" if spec["hook"] == "persistent" else
+                    "end": duration if fixed_hook or spec["hook"] == "persistent" else 2.0 if spec["hook"] == "first_2s" else 0.0,
+                    "persist": fixed_hook or spec["hook"] == "persistent",
+                    "design": "yellow_brush" if fixed_hook else "label_bar" if spec["hook"] == "persistent" else
                               "yellow_brush" if spec["hook"] == "first_2s" else "none",
-                    "fade_out_duration": HOOK_DESIGN["fade_out_duration"] if spec["hook"] == "first_2s" else 0.0},
+                    "fade_out_duration": HOOK_DESIGN["fade_out_duration"] if not fixed_hook and spec["hook"] == "first_2s" else 0.0},
                     "speaker": {"label": label, **CAPTION_STYLE["speaker"]},
                     "bottom_scrim": CAPTION_STYLE["bottom_scrim"],
                     "word_stream": {**CAPTION_STYLE["word_stream"], "case": "upper" if rapid else "sentence",
-                    "merge_short_function_words": rapid, "transition": "pop" if rapid else "fade",
+                    "merge_short_function_words": False, "transition": "pop" if rapid else "fade",
                     "highlight_color": spec["color"] if rapid else None,
                     "pop_scale": 1.12 if rapid else 1.0, "pop_duration_sec": 0.09 if rapid else 0.0,
                     "tokens": stream}}
