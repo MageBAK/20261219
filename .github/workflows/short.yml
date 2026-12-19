@@ -73,8 +73,22 @@ jobs:
       - name: Compile server
         if: steps.llama-cache.outputs.cache-hit != 'true'
         run: |
-          cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF
-          cmake --build llama-build --target llama-server -j 2
+          set -o pipefail
+          build_log="${RUNNER_TEMP}/llama-build.log"
+          if ! (cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF &&
+                cmake --build llama-build --target llama-server -j 2) > "$build_log" 2>&1; then
+            echo "::error::llama.cpp build failed; last 100 lines follow"
+            tail -n 100 "$build_log"
+            exit 1
+          fi
+          echo "llama.cpp build complete"
+          warnings=$(grep -ic 'warning:' "$build_log" || true)
+          echo "Compiler warning lines: $warnings"
+          if [ "$warnings" -gt 0 ]; then
+            echo "::group::Compiler warnings (first 20)"
+            grep -i 'warning:' "$build_log" | head -n 20 || true
+            echo "::endgroup::"
+          fi
 
       - name: Install category fonts
         run: python -m shorts.fonts
@@ -103,6 +117,7 @@ jobs:
           trap - EXIT
       - name: Render images and video
         env:
+          HF_HUB_OFFLINE: '1'
           HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
           HF_HOME: ~/.cache/huggingface
           OMP_NUM_THREADS: '2'
