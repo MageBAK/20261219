@@ -132,24 +132,24 @@ def assemble_scene_prompt(subject, position, anchor, category=None):
     subject = " ".join(str(subject).split()[:18]).strip(" ,.")
     style = RENDER_STYLE.get(str(category), "cinematic photography")
     return (f"{subject}, {SCENE_FRAMING[0 if position == 'before' else 1]}, "
-            f"{style}, {anchor}, directional light, detailed textures, no text")
+            f"{style}, {anchor}, volumetric light, intricate surface detail, no text")
 
 
 def plan_scene_images(source, title):
-    from .plan import NARRATION, generate, usable_narration, fallback_narration, read_object
+    from .plan import NARRATION, SCENE_GEN_PROMPT, generate, usable_narration, fallback_narration, read_object
     from .timing import scene_segments
     narration = ""
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
             raw = generate(os.environ.get("SHORTS_NARRATION_PROMPT") or NARRATION,
                            {"title": title, "description": source.get("description", "")[:1500]},
-                           640, partial=True)
+                           800, partial=True)
             narration = usable_narration(raw)
         except Exception as exc:
             log(f"WARN | narration | {type(exc).__name__}")
     fallback = fallback_narration(source)
     if (not valid_english(narration, source)
-            or (len(narration.split()) < 95 and len(narration.split()) < len(fallback.split()))):
+            or (len(narration.split()) < 100 and len(narration.split()) < len(fallback.split()))):
         log("WARN | invalid or short narration; using source description")
         narration = fallback
     log(f"NARRATION | {len(narration.split())} words | target 150–170")
@@ -179,17 +179,7 @@ def plan_scene_images(source, title):
                                      "required": ["prompt"], "additionalProperties": False}}},
                 "required": ["scenes"], "additionalProperties": False}
             raw = generate(
-                "Generate six concrete visual scene prompts in narration order. Each prompt "
-                "should contain 14–20 words describing the visible subject, physical action, "
-                "environment and a specific lighting or texture detail, in that order. "
-                "Start with the tangible subject. Resolve pronouns from sentence_context. "
-                "For before scenes describe the environment and scale. For after scenes "
-                "describe a distinct physical detail or action. Avoid abstract phrases, "
-                "repeated descriptions, invented factual claims, titles, logos and lettering. "
-                "The renderer adds camera framing and shared style. "
-                'Example shape: {"scenes":[{"prompt":"A weathered steel diving bell descends '
-                'through turquoise water surrounded by rising silver bubbles and drifting particles"}]}. '
-                "Use the example only as a format guide. Return six objects for the supplied topic.",
+                os.environ.get("SHORTS_PLAN_PROMPT") or SCENE_GEN_PROMPT,
                 {"title": title, "description": brief, "scene_lines": lines,
                  "sentence_context": contexts, "visual_context": focuses},
                 900, response_schema=schema)
@@ -410,8 +400,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         style = RENDER_STYLE.get(str(category), "cinematic photography")
         palette = anchor or ATMOSPHERE.get(str(category), "natural colors")
         prompt = (f'{subject}, physical engraved sign reading "{thumbnail_label}", '
-                  f'{style}, layered composition, {palette}, directional light, '
-                  "detailed materials, realistic reflections, no overlay")
+                  f'{style}, layered composition, {palette}, volumetric light, '
+                  "intricate materials, realistic reflections, sharp focus, no overlay")
     else:
         prompt = str(title)
     options = {"torch_dtype": dtype, "use_safetensors": True}
@@ -428,7 +418,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     prompt = fit_clip_prompt(pipeline.tokenizer, prompt)
     if original is not None:
         reference, has_text = prepare_reference(original, thumbnail=not scene)
-        result = pipeline(prompt=prompt, image=reference, strength=0.95 if has_text else 0.87,
+        result = pipeline(prompt=prompt, image=reference, strength=0.95 if has_text else 0.88,
                           num_inference_steps=5,
                           guidance_scale=0.0, generator=generator).images[0]
     else:
