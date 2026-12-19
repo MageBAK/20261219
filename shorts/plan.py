@@ -187,8 +187,9 @@ def normalize_plan(obj, metadata, narration):
     for i, scene in enumerate(scenes[:6]):
         if isinstance(scene, dict):
             value = scene.get("prompt")
+            line = plan["scenes"][i]["narration"]
             if (isinstance(value, str) and len(value.split()) >= 6
-                    and related(value, metadata.get("title", ""))
+                    and (related(value, metadata.get("title", "")) or related(value, line))
                     and value.strip().casefold() not in seen_prompts):
                 seen_prompts.add(value.strip().casefold())
                 plan["scenes"][i]["prompt"] = value.strip()
