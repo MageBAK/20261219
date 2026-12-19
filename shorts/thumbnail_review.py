@@ -56,8 +56,12 @@ def plan_scene_images(source, title):
             narration = usable_narration(raw)
         except Exception as exc:
             log(f"WARN | narration | {type(exc).__name__}")
-    if not narration:
-        narration = fallback_narration(source)
+    fallback = fallback_narration(source)
+    if not narration or len(narration.split()) < len(fallback.split()):
+        narration = fallback
+    log(f"NARRATION | {len(narration.split())} words | target 150–170")
+    if len(narration.split()) < 110:
+        log("WARN | narration may be shorter than 30 seconds at fast TTS speed")
     lines = [segment["text"] for segment in scene_segments(narration, 6)]
     prompts = [f"{title}. {line}. {'Before' if i % 2 == 0 else 'After'} the matching reference moment; "
                "show a distinct cinematic action and framing, without lettering."
