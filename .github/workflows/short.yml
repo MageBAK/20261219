@@ -16,6 +16,30 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             requirements-image.txt
+
+      # Restore model caches as early as possible to avoid downloading them again.
+      - name: Prepare model cache directories
+        run: |
+          mkdir -p models
+          mkdir -p ~/.cache/huggingface/hub
+      - name: Cache Gemma GGUF
+        id: gemma-cache
+        uses: actions/cache@v5
+        with:
+          path: models/gemma.gguf
+          key: gemma-4-e2b-iq1-s-gguf-v1
+      - name: Cache Stable Diffusion Turbo weights
+        id: sd-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
+          key: sd-turbo-stabilityai-v1
+
+      - name: Download GGUF on cache miss
+        if: steps.gemma-cache.outputs.cache-hit != 'true'
+        run: |
+          curl --fail --location --retry 3 'https://huggingface.co/Xylolabs/gemma-4-E2B-GGUF/resolve/main/gemma-4-E2B-IQ1_S.gguf' -o models/gemma.gguf
+
       - name: Install system packages
         run: |
           sudo apt-get update
@@ -24,6 +48,15 @@ jobs:
         run: |
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -r requirements-image.txt
+
+      - name: Download Stable Diffusion Turbo weights on cache miss
+        if: steps.sd-cache.outputs.cache-hit != 'true'
+        env:
+          HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+          HF_HOME: ~/.cache/huggingface
+        run: |
+          python -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='stabilityai/sd-turbo')"
+
       - name: Checkout llama.cpp
         id: llama
         uses: actions/checkout@v7
@@ -42,16 +75,7 @@ jobs:
         run: |
           cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF
           cmake --build llama-build --target llama-server -j 2
-      - name: Download GGUF
-        run: |
-          mkdir -p models
-          curl --fail --location --retry 3 'https://huggingface.co/Xylolabs/gemma-4-E2B-GGUF/resolve/main/gemma-4-E2B-IQ1_S.gguf' -o models/gemma.gguf
-      - name: Cache public SD-Turbo weights
-        if: vars.CACHE_PUBLIC_SD_MODEL == 'true'
-        uses: actions/cache@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
-          key: sd-turbo-${{ runner.os }}-${{ vars.SD_CACHE_VERSION || 'v1' }}
+
       - name: Install category fonts
         run: python -m shorts.fonts
       - name: Test
@@ -60,6 +84,7 @@ jobs:
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+          HF_HOME: ~/.cache/huggingface
           OMP_NUM_THREADS: '2'
         run: |
           ./llama-build/bin/llama-server -m models/gemma.gguf --host 127.0.0.1 --port 8080 -c 4096 -np 1 -t 2 > /tmp/llama.log 2>&1 &
@@ -79,6 +104,7 @@ jobs:
       - name: Render images and video
         env:
           HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+          HF_HOME: ~/.cache/huggingface
           OMP_NUM_THREADS: '2'
         run: python -u -m shorts render
       - uses: actions/upload-artifact@v6
