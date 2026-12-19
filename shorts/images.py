@@ -43,7 +43,7 @@ def generate_images(plan, directory, category=None):
         config = {"requires_safety_checker": False, "use_safetensors": True} if model == SD_MODEL else {}
         image_width = int(os.environ.get("SD_WIDTH", "576"))
         image_height = int(os.environ.get("SD_HEIGHT", "1024"))
-        steps = int(os.environ.get("SD_STEPS", "2"))
+        steps = int(os.environ.get("SD_STEPS", "1"))
         log(f"MODEL | SD-Turbo | device={device} | native={image_width}x{image_height} | output={WIDTH}x{HEIGHT} | steps={steps}")
         pipeline = StableDiffusionPipeline.from_pretrained(model, torch_dtype=dtype, **config).to(device)
         pipeline.set_progress_bar_config(disable=True)
