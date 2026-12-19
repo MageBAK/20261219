@@ -83,6 +83,43 @@ VOICE_BY_CATEGORY = {
 }
 
 
+def scene_segments(text, count=6):
+    """Split spoken words into ordered, near-equal sections at nearby punctuation."""
+    words = str(text or "").split()
+    if not words:
+        return [{"text": "", "word_start": 0, "word_end": 0} for _ in range(count)]
+    cuts = [0]
+    for i in range(1, count):
+        target = round(len(words) * i / count)
+        if len(words) < count:
+            cut = min(len(words), target)
+        else:
+            low = max(cuts[-1] + 1, target - max(1, len(words) // (count * 3)))
+            high = min(len(words) - (count - i), target + max(1, len(words) // (count * 3)))
+            options = list(range(low, high + 1))
+            cut = min(options, key=lambda n: (abs(n - target) - (2 if re.search(r"[.!?;,:]$", words[n-1]) else 0), abs(n - target))) if options else target
+        cuts.append(cut)
+    cuts.append(len(words))
+    return [{"text": " ".join(words[a:b]), "word_start": a, "word_end": b}
+            for a, b in zip(cuts, cuts[1:])]
+
+
+def scene_frame_counts(text, words, duration, fps, total_seconds=30, count=6):
+    """Convert the same word boundaries to frames on the fitted audio timeline."""
+    total = round(total_seconds * fps)
+    segments = scene_segments(text, count)
+    cuts = [0]
+    for i, segment in enumerate(segments[1:], 1):
+        index = segment["word_start"]
+        if duration > 0 and 0 < index < len(words):
+            frame = round(words[index]["start"] / duration * total)
+        else:
+            frame = round(total * i / count)
+        cuts.append(max(cuts[-1] + 1, min(total - (count - i), frame)))
+    cuts.append(total)
+    return [b-a for a, b in zip(cuts, cuts[1:])]
+
+
 def synthesize(text, output, category=None):
     library = C.util.find_library("espeak-ng")
     if not library:
