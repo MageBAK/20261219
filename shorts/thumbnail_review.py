@@ -431,6 +431,11 @@ def thumbnail_text(title):
     head_words = re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", head)
     if 1 <= len(head_words) <= 4 and head != str(title):
         return " ".join(head_words)
+    for index, word in enumerate(words[1:], 1):
+        if word.lower() in {"dives", "reveals", "explores", "shows", "changes", "opens"}:
+            if 1 <= index <= 4:
+                return " ".join(words[:index])
+            break
     fillers = {"a", "an", "the", "into", "of", "to", "in", "on", "and", "with",
                "dives", "reveals", "explores", "shows", "how", "why", "is", "are"}
     keywords = [word for word in words if word.lower() not in fillers]
