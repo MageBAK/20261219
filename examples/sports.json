@@ -1,0 +1,17 @@
+{
+  "category_id": 17,
+  "scene_subject": "A referee holding a red card beside a wet football pitch",
+  "thumbnail_text": "BAD CALL",
+  "top_hook": "One Call Changed Everything",
+  "hook_tag": "",
+  "hook_timing": {
+    "start": 0,
+    "end": 2,
+    "persist": false
+  },
+  "subtitle": "The referee hesitates",
+  "highlight_word": "referee",
+  "thumbnail_prompt": "9:16 stadium macro of a referee holding a red card beside a wet football pitch, red scoreboard \"BAD CALL\", turf bokeh.",
+  "caption_bg_prompt": "9:16 stadium action of a referee holding a red card beside a wet football pitch, dark lower third, no text.",
+  "note": "Fictional layout example. Production uses a blank prop and composites lettering."
+}
