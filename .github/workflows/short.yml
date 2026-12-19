@@ -81,7 +81,7 @@ jobs:
           HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
           OMP_NUM_THREADS: '2'
         run: python -u -m shorts render
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: english-short
           path: output/
