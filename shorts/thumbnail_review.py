@@ -42,7 +42,34 @@ def title_stage():
     (OUT / "thumbnail_title.json").write_text(json.dumps(
         {"original_title": original, "new_title": title}, ensure_ascii=False, indent=2), encoding="utf-8")
     log(f"TITLE | {title}")
-    plan_scene_images(source, title)
+    plan_thumbnail(source, title)
+
+
+def plan_thumbnail(source, title):
+    from .plan import generate, read_object
+    brief = visual_brief(source)
+    prompt = (f"{title}. {brief}")[:500]
+    if os.environ.get("SHORTS_OFFLINE") != "1":
+        try:
+            schema = {"type": "object", "properties": {"prompt": {"type": "string"}},
+                      "required": ["prompt"], "additionalProperties": False}
+            system = os.environ.get("SHORTS_THUMBNAIL_PROMPT") or (
+                "Art-direct one vertical thumbnail. Return JSON with a prompt string. "
+                "Describe a concrete central subject, distinctive materials, foreground and background, "
+                "directional lighting and a contrasting palette. Place a small blank inset nameplate "
+                "on a central structure in the lower middle. Use source-consistent details. "
+                "Avoid text, logos, overlays and generic filler.")
+            raw = generate(system, {"thumbnail_title": title, "description": brief,
+                                    "category_id": source.get("category_id")}, 300, response_schema=schema)
+            candidate = read_object(raw).get("prompt", "")
+            if isinstance(candidate, str) and 8 <= len(candidate.split()) <= 65:
+                prompt = candidate.strip()
+        except Exception as exc:
+            log(f"WARN | thumbnail direction | {type(exc).__name__}; using source details")
+    (OUT / "thumbnail_plan.json").write_text(json.dumps(
+        {"title": title, "source_brief": brief, "visual_prompt": prompt},
+        ensure_ascii=False, indent=2), encoding="utf-8")
+    log("THUMBNAIL | art direction ready")
 
 
 def valid_english(text, source):
@@ -519,7 +546,7 @@ def fit_clip_prompt(tokenizer, prompt, preserve_layers=False):
 
 
 def generate_background(title, original, scene=0, thumbnail_label=None, category=None, anchor=None,
-                        reference_prepared=False, reference_info=None):
+                        reference_prepared=False, reference_info=None, seed=None):
     import torch
     from diffusers import StableDiffusionPipeline, StableDiffusionImg2ImgPipeline
     from .assets import SD_MODEL
@@ -528,18 +555,19 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     dtype = torch.float16 if device == "cuda" else torch.float32
     model = os.environ.get("SD_MODEL", SD_MODEL)
     if thumbnail_label:
-        subject = " ".join(str(title).split()[:12]).strip(" ,.")
+        subject = " ".join(str(title).split()[:34]).strip(" ,.")
         style = RENDER_STYLE.get(str(category), "cinematic photography")
         palette = anchor or ATMOSPHERE.get(str(category), "natural colors")
         rendering = ("volumetric god rays, UE5 octane render, crisp focus" if str(category) == "20"
                      else "volumetric directional light, sharp focus")
-        prompt = (f"{subject}, blank inset metal nameplate on central structure, "
+        prompt = (f"{subject}, blank inset metal nameplate embedded in lower central structure, "
                   f"{material_cues(subject, category)}, foreground framing, layered background, "
                   f"{palette}, {style}, intricate surface detail, {rendering}")
     else:
         prompt = str(title)
     options = {"torch_dtype": dtype, "use_safetensors": True}
-    generator = torch.Generator(device=device).manual_seed(42 + int(scene))
+    seed = 42 + int(scene) if seed is None else int(seed)
+    generator = torch.Generator(device=device).manual_seed(seed)
     key = (model, device, original is not None)
     if key not in PIPELINES:
         if original is not None:
@@ -567,7 +595,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
           token_limit=min(77, pipeline.tokenizer.model_max_length),
           truncated=prompt != requested_prompt, reference_used=reference is not None,
           reference_has_text=has_text, strength=strength, steps=steps,
-          guidance_scale=0.0, seed=42 + int(scene), reference_info=reference_info)
+          guidance_scale=0.0, seed=seed, reference_info=reference_info)
     log(f"IMAGE INPUT | {stage} | {token_count} tokens")
     if reference is not None:
         result = pipeline(prompt=prompt, image=reference, strength=strength,
@@ -629,10 +657,21 @@ def engraved_nameplate(image, label):
         draw.text((width/2, ty), line, font=face, anchor="mm", fill="#bda46c",
                   stroke_width=1, stroke_fill="#77745b")
 
-    # Inverse homography maps the tilted destination quadrilateral to the plate.
-    x0, y0 = SIZE[0] * 0.11, SIZE[1] * 0.54
-    quad = [(x0, y0+14), (SIZE[0]*0.89, y0-12),
-            (SIZE[0]*0.88, y0+215), (x0+8, y0+235)]
+    # Select a relatively flat central surface near the requested nameplate position.
+    from PIL import ImageStat
+    small = image.convert("L").resize((270, 480), Image.Resampling.LANCZOS)
+    edges = small.filter(ImageFilter.FIND_EDGES)
+    def surface_score(top):
+        box = (30, top, 240, top + 54)
+        interior = (36, top + 6, 234, top + 48)
+        border = ImageStat.Stat(edges.crop(box)).mean[0]
+        detail = ImageStat.Stat(edges.crop(interior)).mean[0]
+        return border - 0.65 * detail
+    top = max((240, 258, 276, 294), key=surface_score)
+    x0, y0 = SIZE[0] * 0.11, SIZE[1] * top / 480
+    plate_height = SIZE[1] * 54 / 480
+    quad = [(x0, y0+10), (SIZE[0]*0.89, y0-8),
+            (SIZE[0]*0.88, y0+plate_height-8), (x0+8, y0+plate_height+10)]
     source = [(0, 0), (width-1, 0), (width-1, height-1), (0, height-1)]
     rows, values = [], []
     for (dx, dy), (sx, sy) in zip(quad, source):
@@ -642,7 +681,9 @@ def engraved_nameplate(image, label):
     coeff = np.linalg.solve(np.asarray(rows), np.asarray(values)).tolist()
     projected = plate.transform(SIZE, Image.Transform.PERSPECTIVE, coeff, Image.Resampling.BICUBIC)
     shadow = Image.new("RGBA", SIZE, (12, 16, 13, 0))
-    shadow.putalpha(projected.getchannel("A").filter(ImageFilter.GaussianBlur(11)).point(lambda a: int(a * 0.7)))
+    shadow_alpha = Image.new("L", SIZE)
+    shadow_alpha.paste(projected.getchannel("A"), (3, 8))
+    shadow.putalpha(shadow_alpha.filter(ImageFilter.GaussianBlur(9)).point(lambda a: int(a * 0.65)))
     canvas = Image.alpha_composite(image.convert("RGBA"), shadow)
     canvas = Image.alpha_composite(canvas, projected)
     audit("thumbnail_nameplate", label=text, quadrilateral=quad, material="brushed metal",
@@ -651,7 +692,7 @@ def engraved_nameplate(image, label):
 
 
 def comparison(original, generated, titles, captures):
-    board = Image.new("RGB", (1600, 1450), "#181B20")
+    board = Image.new("RGB", (1600, 1450 if captures else 1080), "#181B20")
     draw = ImageDraw.Draw(board)
     draw.text((45, 24), "THUMBNAIL COMPARISON", font=font(37), fill="white")
     draw.text((45, 90), "ORIGINAL / YOUTUBE", font=font(24), fill="#B8C4D4")
@@ -667,7 +708,8 @@ def comparison(original, generated, titles, captures):
         lines = wrap(draw, value, font(26), 735)
         for i, line in enumerate(lines[:4]):
             draw.text((x, 920 + i*34), line, font=font(26), fill="white")
-    draw.text((45, 1090), "YOUTUBE CAPTURE CANDIDATES", font=font(24), fill="#B8C4D4")
+    if captures:
+        draw.text((45, 1090), "YOUTUBE CAPTURE CANDIDATES", font=font(24), fill="#B8C4D4")
     for position, capture in enumerate(captures):
         x = 45 + position * 510
         preview = ImageOps.contain(capture["image"], (480, 250), Image.Resampling.LANCZOS)
@@ -795,38 +837,50 @@ def scene_sequence(original, captures, source, plan):
     log(f"SCENES | {len(frames)} images | scene_sequence.png")
 
 
+def thumbnail_quality_score(image):
+    """A local sharpness/contrast heuristic for ranking generated candidates."""
+    from PIL import ImageStat
+    gray = image.convert("L").resize((384, 683), Image.Resampling.LANCZOS)
+    inner = (12, 12, gray.width-12, gray.height-12)
+    detail = ImageStat.Stat(gray.filter(ImageFilter.FIND_EDGES).crop(inner)).mean[0]
+    contrast = ImageStat.Stat(gray).stddev[0]
+    histogram = gray.histogram()
+    clipped = (sum(histogram[:5]) + sum(histogram[251:])) / (gray.width * gray.height)
+    return detail + 0.25 * contrast - 30 * clipped
+
+
 def render_stage():
     titles = json.loads((OUT / "thumbnail_title.json").read_text(encoding="utf-8"))
     source = json.loads((OUT / "source.json").read_text(encoding="utf-8"))
-    plan = json.loads((OUT / "scene_plan.json").read_text(encoding="utf-8"))
-    original, original_url, base = download_source(source)
-    captures = download_captures(base)
+    plan = json.loads((OUT / "thumbnail_plan.json").read_text(encoding="utf-8"))
+    original, original_url, _ = download_source(source)
     log("REFERENCE | thumbnail uses original only")
-    details = {"original_url": original_url, "thumbnail_reference": "original",
-               "captures": [{"index": c["index"], "url": c["url"]} for c in captures],
-               "capture_timestamps": "YouTube-managed; exact times unknown"}
-    (OUT / "thumbnail_sources.json").write_text(json.dumps(details, indent=2), encoding="utf-8")
+    (OUT / "thumbnail_sources.json").write_text(json.dumps(
+        {"original_url": original_url, "thumbnail_reference": "original"}, indent=2), encoding="utf-8")
     label = thumbnail_text(titles["new_title"]).upper()
-    try:
-        visual = plan.get("thumbnail_visual") or visual_brief(source)
-        category = source.get("category_id")
-        anchors = source_visual_anchors(visual, source.get("title", ""))
-        thumbnail_subject = ", ".join(anchors[:2]) if anchors else visual
-        background = generate_background(thumbnail_subject, original, thumbnail_label=label, category=category,
-                                         anchor=shared_atmosphere(category, visual))
-        log("THUMBNAIL | blank scene nameplate requested")
-    except Exception as exc:
-        log(f"WARN | thumbnail AI unavailable | {type(exc).__name__}")
-        if original is None:
-            raise
-        background = ImageOps.fit(trim_letterbox(original), SIZE, method=Image.Resampling.LANCZOS)
-        log("WARN | using cropped original as background")
-    # The lettering is rendered on a textured plate in the scene plane.
+    category = source.get("category_id")
+    visual = plan["visual_prompt"]
+    anchor = shared_atmosphere(category, plan.get("source_brief", visual))
+    candidates = []
+    for seed in (42, 137, 271):
+        try:
+            frame = generate_background(visual, original, thumbnail_label=label,
+                                        category=category, anchor=anchor, seed=seed)
+            score = thumbnail_quality_score(frame)
+            candidates.append((score, seed, frame))
+            audit("thumbnail_candidate", seed=seed, score=score)
+            log(f"THUMBNAIL | candidate {len(candidates)}/3 | score={score:.2f}")
+        except Exception as exc:
+            log(f"WARN | thumbnail candidate | {type(exc).__name__}")
+    if not candidates:
+        raise RuntimeError("No AI thumbnail candidate was generated")
+    score, seed, background = max(candidates, key=lambda item: item[0])
+    audit("thumbnail_selection", seed=seed, score=score, candidates=len(candidates),
+          criterion="local sharpness and contrast")
     generated = engraved_nameplate(background, label)
     generated.save(OUT / "new_thumbnail.png")
-    comparison(original, generated, titles, captures)
-    log("OUTPUT | new_thumbnail.png | thumbnail_comparison.png")
-    scene_sequence(original, captures, source, plan)
+    comparison(original, generated, titles, [])
+    log(f"OUTPUT | new_thumbnail.png | selected seed={seed}")
 
 
 if __name__ == "__main__":
