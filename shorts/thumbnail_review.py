@@ -35,13 +35,18 @@ def title_stage():
                 title = candidate
         except Exception as exc:
             log(f"WARN | title generation | {type(exc).__name__}; using source title")
+    if re.search(r"\bexpansion\b", original, re.I):
+        base = re.split(r"\s+[-–—]\s+", original, maxsplit=1)[0].strip()
+        base = re.sub(r"\b(?:expansion|reveal|trailer)\b.*$", "", base, flags=re.I).strip(" :-–—")
+        if base:
+            official = f"{base} Expansion"
+            if not title.casefold().startswith(official.casefold()):
+                title = f"{official} — What We Know"
+                log("TITLE | preserved official name and expansion focus")
     if re.sub(r"\W+", "", title.casefold()) == re.sub(r"\W+", "", original.casefold()):
         base = re.split(r"\s+[-–—]\s+", original, maxsplit=1)[0].strip() or original
-        if re.search(r"\bexpansion\b", original, re.I):
-            title = f"{base} — Inside the New Expansion"
-        else:
-            title = f"{base} — A Closer Look"
-        log("TITLE | source title retained by model or fallback; applied source-based rewrite")
+        title = f"{base} — A Closer Look"
+        log("TITLE | source title retained; applied source-based rewrite")
     (OUT / "thumbnail_title.json").write_text(json.dumps(
         {"original_title": original, "new_title": title}, ensure_ascii=False, indent=2), encoding="utf-8")
     log(f"TITLE | {title}")
@@ -973,7 +978,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     return ImageOps.fit(trim_letterbox(result), SIZE, method=Image.Resampling.LANCZOS)
 
 
-def engraved_nameplate(image, label):
+def engraved_nameplate(image, label, placement="lower"):
     """Project beveled text onto a locally estimated surface direction."""
     import numpy as np
     canvas = image.convert("RGBA")
@@ -981,7 +986,7 @@ def engraved_nameplate(image, label):
     gy, gx = np.gradient(gray)
     text = " ".join(str(label).upper().split()) or "UNTITLED"
     probe = ImageDraw.Draw(canvas)
-    for size in range(96, 35, -2):
+    for size in range(72 if placement == "top" else 96, 35, -2):
         face = font(size)
         lines = wrap(probe, text, face, int(SIZE[0] * 0.74))
         if len(lines) <= 2 and all(probe.textlength(line, font=face) <= SIZE[0] * 0.74 for line in lines):
@@ -996,7 +1001,8 @@ def engraved_nameplate(image, label):
         energy = float(np.mean(np.hypot(gx[sl], gy[sl])))
         return energy + abs(ratio - 0.70) * 3
 
-    ratio = min((0.62, 0.68, 0.74, 0.80), key=region_cost)
+    ratio = (min((0.10, 0.15, 0.19), key=region_cost) if placement == "top" else
+             min((0.62, 0.68, 0.74, 0.80), key=region_cost))
     cy = round(SIZE[1] * ratio)
     sl = np.s_[max(0, cy-half_h):min(SIZE[1], cy+half_h), 110:970]
     slope = float(-np.sum(gx[sl] * gy[sl]) / (np.sum(gy[sl] ** 2) + 1e-6))
@@ -1009,9 +1015,12 @@ def engraved_nameplate(image, label):
         x, y = width // 2, top + i * line_height
         draw.text((x + 3, y + 5), line, font=face, anchor="mt",
                   fill=(24, 25, 22, 225), stroke_width=3, stroke_fill=(24, 25, 22, 225))
-        draw.text((x, y - 2), line, font=face, anchor="mt", fill="#f3dca4")
-        draw.text((x, y), line, font=face, anchor="mt", fill="#c9ad72",
-                  stroke_width=1, stroke_fill="#77633e")
+        highlight = "#ffffff" if placement == "top" else "#f3dca4"
+        face_color = "#e8f7f4" if placement == "top" else "#c9ad72"
+        edge_color = "#33777b" if placement == "top" else "#77633e"
+        draw.text((x, y - 2), line, font=face, anchor="mt", fill=highlight)
+        draw.text((x, y), line, font=face, anchor="mt", fill=face_color,
+                  stroke_width=1, stroke_fill=edge_color)
 
     left = (SIZE[0] - width) / 2
     top_y = cy - height / 2
@@ -1201,6 +1210,10 @@ def render_stage():
     logo_card = is_logo_card(original)
     label = (additional_thumbnail_phrase(titles["new_title"]) if logo_card else
              thumbnail_text(titles["new_title"])).upper()
+    if logo_card and re.search(r"\bexpansion\b", titles["original_title"], re.I):
+        name = re.split(r"\s+[-–—]\s+", titles["original_title"], maxsplit=1)[0]
+        name = name.split(":", 1)[1].strip() if ":" in name else ""
+        label = f"{name} EXPANSION".strip().upper()
     category = source.get("category_id")
     visual = plan["visual_prompt"]
     anchor = shared_atmosphere(category, plan.get("source_brief", visual))
@@ -1212,7 +1225,7 @@ def render_stage():
     audit("thumbnail_generated", seed=seed, candidates=1)
     if logo_card:
         background = restore_logo_relief(background, original)
-    generated = engraved_nameplate(background, label)
+    generated = engraved_nameplate(background, label, placement="top" if logo_card else "lower")
     generated.save(OUT / "new_thumbnail.png")
     FEEDBACK_PATH.unlink(missing_ok=True)
     evaluate_thumbnail_feedback(background, source.get("video_id"), LAST_THUMBNAIL_PROMPT)
