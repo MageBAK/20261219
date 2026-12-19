@@ -15,10 +15,12 @@ Generate one original 30-second vertical video from the US YouTube popular chart
 Set repository Actions secrets:
 
 - `YOUTUBE_API_KEY` — YouTube Data API v3 key.
-- `GEMMA_GGUF_URL` — direct HTTPS URL to a compatible Gemma E2B Q4_K_M GGUF file. Use a llama.cpp revision supporting the chosen model.
-- `HF_TOKEN` — optional Hugging Face token for gated downloads. Accept applicable model licenses first.
 
 Optionally set Actions variable `LLAMA_REF` to a compatible llama.cpp commit or tag. The default is upstream master. Run **Generate English Short** under Actions. CPU inference may take considerable time and consume substantial runner resources. If no eligible chart entry exists, the job fails without generating a substitute.
+
+## Minimum-resource settings
+
+The workflow downloads Gemma 4 E2B IQ1_S from Xylolabs (approximately 2.35 GB), uses a 4096-token context, and runs SD-Turbo with one inference step and guidance scale 0 at 288×512. Extreme quantization may reduce narration and JSON reliability. A compatible llama.cpp revision is required. The workflow does not use the former GEMMA_GGUF_URL secret.
 
 ## Actions caching
 
