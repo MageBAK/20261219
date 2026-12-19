@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .fonts import FONT_DIR, font_path
 from .progress import log
+from .music import create_bed
 from .styles import (WIDTH, HEIGHT, FPS, HOOK_Y, CAPTION_Y, CAPTION_BOUNDS,
                      SPEAKER_Y, BASE_FONT_SIZE, CAPTION_STYLE, HOOK_DESIGN, speaker_color, style)
 from .timing import synthesize, word_times, merge_functions, normalized
@@ -263,9 +264,22 @@ def render(narration, plan, images, output, category=24):
         (output / "word_stream.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         log(f"CAPTIONS | {len(stream)} timed blocks | {spec['mode']}")
         log("VIDEO | final encode | 1080x1920 / 24 fps / 30s")
+        music = tmp / "background.wav"
+        audio_inputs, audio_mapping = [], ["-map", "1:a:0"]
+        try:
+            log("MUSIC | generating original instrumental background")
+            create_bed(music, category)
+            audio_inputs = ["-i", music]
+            audio_mapping = ["-filter_complex",
+                             "[2:a]volume=0.28[bed];"
+                             "[1:a][bed]amix=inputs=2:duration=first:normalize=0,"
+                             "alimiter=limit=0.95:level=0:latency=1[mix]",
+                             "-map", "[mix]"]
+        except Exception as exc:
+            log(f"WARNING | background music unavailable | {type(exc).__name__}; using voice only")
         # Burn captions during final encoding so the hook stays independent.
         run("ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
-            "-i", fitted, "-vf", f"ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0", "-map", "1:a:0",
+            "-i", fitted, *audio_inputs, "-vf", f"ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0", *audio_mapping,
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-threads", "2",
             "-c:a", "aac", "-b:a", "128k", "-t", "30", "-movflags", "+faststart",
             output / "short.mp4")
