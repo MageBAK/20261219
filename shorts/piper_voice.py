@@ -54,9 +54,9 @@ def synthesize_piper(text, output, category=None):
     if not model.exists() or not config.exists():
         raise FileNotFoundError(f"Piper voice not cached: {name}")
     voice = PiperVoice.load(str(model))
-    settings = SynthesisConfig(length_scale=0.90, noise_scale=0.67, noise_w_scale=0.8,
+    settings = SynthesisConfig(length_scale=0.82, noise_scale=0.67, noise_w_scale=0.8,
                                sentence_silence=0.0)
-    log(f"VOICE | Piper / {name} | length scale 0.90")
+    log(f"VOICE | Piper / {name} | length scale 0.82")
     events = []
     cursor = 0.0
     position = 0
