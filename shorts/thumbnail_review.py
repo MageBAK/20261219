@@ -104,7 +104,7 @@ def anchor_thumbnail_subject(prompt, anchor, source_text):
         return prompt
     # A single named object remains the focal point even when feedback favors another cue.
     if anchor == "diving bell":
-        return "single large diving bell suspended by a cable underwater, riveted metal hull, glass portholes, sunken coral ruins"
+        return "one large dome-shaped diving bell, broad circular steel base, single glass window, suspended from one overhead cable underwater, distant coral ruins"
     if re.search(r"\b" + re.escape(anchor) + r"\b", prompt, re.I):
         return prompt
     return f"single large {anchor} in foreground, {prompt}"
@@ -827,7 +827,9 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
 
 
 def engraved_nameplate(image, label):
-    """Composite beveled lettering directly over the scene without a floating panel."""
+    """Place beveled lettering in a relatively quiet lower part of the scene."""
+    from PIL import ImageStat
+
     canvas = image.convert("RGBA")
     draw = ImageDraw.Draw(canvas)
     text = " ".join(str(label).upper().split()) or "UNTITLED"
@@ -837,7 +839,18 @@ def engraved_nameplate(image, label):
         if len(lines) <= 2 and all(draw.textlength(line, font=face) <= SIZE[0] * 0.76 for line in lines):
             break
     line_height = round(size * 1.08)
-    top = round(SIZE[1] * 0.64) - len(lines) * line_height // 2
+    text_height = line_height * len(lines)
+    gray = image.convert("L").resize((270, 480), Image.Resampling.LANCZOS)
+    edges = gray.filter(ImageFilter.FIND_EDGES)
+
+    def area_cost(ratio):
+        center = round(480 * ratio)
+        half = max(8, round(text_height / SIZE[1] * 240))
+        box = (32, max(2, center-half), 238, min(478, center+half))
+        return ImageStat.Stat(edges.crop(box)).mean[0] + abs(ratio - 0.75) * 4
+
+    ratio = min((0.70, 0.76, 0.82), key=area_cost)
+    top = round(SIZE[1] * ratio) - text_height // 2
     for index, line in enumerate(lines):
         x, y = SIZE[0] // 2, top + index * line_height
         draw.text((x + 3, y + 5), line, font=face, anchor="mt", fill=(20, 23, 22, 230),
@@ -846,7 +859,7 @@ def engraved_nameplate(image, label):
                   stroke_width=1, stroke_fill="#5d5039")
         draw.text((x, y), line, font=face, anchor="mt", fill="#c9ad72",
                   stroke_width=1, stroke_fill="#77633e")
-    audit("thumbnail_lettering", label=text, y_ratio=0.64, method="beveled scene lettering")
+    audit("thumbnail_lettering", label=text, y_ratio=ratio, method="beveled scene lettering")
     return canvas.convert("RGB")
 
 
