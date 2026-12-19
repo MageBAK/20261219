@@ -997,7 +997,7 @@ def engraved_nameplate(image, label, placement="lower"):
     for size in range(72 if placement == "top" else 96, 35, -2):
         face = font(size)
         lines = wrap(probe, text, face, int(SIZE[0] * 0.74))
-        if len(lines) <= 2 and all(probe.textlength(line, font=face) <= SIZE[0] * 0.74 for line in lines):
+        if len(lines) <= (1 if placement == "top" else 2) and all(probe.textlength(line, font=face) <= SIZE[0] * 0.74 for line in lines):
             break
     width, height = int(SIZE[0] * 0.80), max(120, round(size * 1.18 * len(lines) + 28))
     half_h = height // 2
@@ -1021,8 +1021,14 @@ def engraved_nameplate(image, label, placement="lower"):
     top = (height - line_height * len(lines)) // 2
     for i, line in enumerate(lines):
         x, y = width // 2, top + i * line_height
-        draw.text((x + 3, y + 5), line, font=face, anchor="mt",
-                  fill=(24, 25, 22, 225), stroke_width=3, stroke_fill=(24, 25, 22, 225))
+        if placement == "top":
+            for depth in range(8, 0, -1):
+                shade = (25 + depth*2, 72 + depth*2, 77 + depth*2, 245)
+                draw.text((x + depth//2, y + depth), line, font=face, anchor="mt",
+                          fill=shade, stroke_width=1, stroke_fill=shade)
+        else:
+            draw.text((x + 3, y + 5), line, font=face, anchor="mt",
+                      fill=(24, 25, 22, 225), stroke_width=3, stroke_fill=(24, 25, 22, 225))
         highlight = "#ffffff" if placement == "top" else "#f3dca4"
         face_color = "#e8f7f4" if placement == "top" else "#c9ad72"
         edge_color = "#33777b" if placement == "top" else "#77633e"
