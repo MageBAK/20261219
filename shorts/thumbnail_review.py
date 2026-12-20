@@ -1009,23 +1009,24 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         else:
             reference, has_text = prepare_reference(original, thumbnail=not scene)
     strength = (0.60 if thumbnail_label else 0.65 if scene else 0.88) if reference is not None else None
-    steps = 4 if fresh else 2 if creative and reference is None else 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
+    steps = 6 if fresh else 2 if creative and reference is None else 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
+    guidance = 1.2 if fresh else 0.0
     stage = f"scene_{scene}" if scene else "thumbnail"
     audit("sd_request", stage=stage, model=model, requested_prompt=requested_prompt,
           effective_prompt=prompt, token_count=token_count,
           token_limit=min(77, pipeline.tokenizer.model_max_length),
           truncated=prompt != requested_prompt, reference_used=reference is not None,
           reference_has_text=has_text, strength=strength, steps=steps,
-          guidance_scale=0.0, seed=seed, reference_info=reference_info,
+          guidance_scale=guidance, seed=seed, reference_info=reference_info,
           source_structure_used=bool(thumbnail_label and reference is not None))
     log(f"IMAGE INPUT | {stage} | {token_count} tokens")
     if reference is not None:
         result = pipeline(prompt=prompt, image=reference, strength=strength,
-                          num_inference_steps=steps, guidance_scale=0.0,
+                          num_inference_steps=steps, guidance_scale=guidance,
                           generator=generator).images[0]
     else:
         result = pipeline(prompt=prompt, width=576, height=1024, num_inference_steps=steps,
-                          guidance_scale=0.0, generator=generator).images[0]
+                          guidance_scale=guidance, generator=generator).images[0]
     result = ImageOps.fit(trim_letterbox(result), SIZE, method=Image.Resampling.LANCZOS)
     if reference is not None and scene:
         source_frame = ImageOps.fit(reference.convert("RGB"), SIZE, method=Image.Resampling.LANCZOS)
