@@ -210,3 +210,9 @@ TITLE_SAMPLING = (
     {"temperature": 0.50, "top_p": 0.82, "top_k": 25, "presence_penalty": 0.3, "frequency_penalty": 0.1},
     {"temperature": 0.35, "top_p": 0.80, "top_k": 20, "presence_penalty": 0.0, "frequency_penalty": 0.0},
 )
+
+# First pass extracts evidence from the single selected comment.
+ANALYSIS_SAMPLING = {
+    "temperature": 0.05, "top_p": 0.1, "top_k": 20,
+    "presence_penalty": 0.0, "frequency_penalty": 0.0,
+}
