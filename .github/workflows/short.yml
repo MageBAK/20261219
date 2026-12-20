@@ -1,46 +1,30 @@
-name: Refine same-source thumbnail
+name: Inspect refined thumbnail
 on:
   push:
     branches: [main]
 permissions:
-  contents: read
   actions: read
+  contents: read
 jobs:
-  refine:
+  review:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
       - uses: actions/download-artifact@v4
         with:
-          name: audience-interest-50617373266
-          run-id: 50617373266
+          name: refined-thumbnail-50618102070
+          run-id: 50618102070
           github-token: ${{ github.token }}
-          path: output
-      - uses: actions/cache/restore@v5
-        id: sd
-        with:
-          path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
-          key: sd-turbo-stabilityai-v1
-      - name: Install image engine
+          path: review
+      - name: Export preview
         run: |
-          python -m pip install --quiet torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install --quiet '.[image]'
-      - name: Generate refined thumbnail
-        env:
-          OMP_NUM_THREADS: '2'
-          HF_HUB_OFFLINE: '1'
-        run: python -u -m shorts.thumbnail_compare
-      - uses: actions/upload-artifact@v6
-        with:
-          name: refined-thumbnail-${{ github.run_id }}
-          path: |
-            output/source-thumbnail.jpg
-            output/source.json
-            output/interest_review.json
-            output/new_thumbnail.png
-            output/thumbnail_comparison.png
-            output/thumbnail_review.json
-            output/prompt_audit.jsonl
+          python -m pip install --quiet Pillow
+          python - <<'PYTHON'
+          from PIL import Image
+          image = Image.open("review/thumbnail_comparison.png").convert("RGB")
+          image.thumbnail((1100, 1100))
+          image.save("/tmp/preview.jpg", quality=72)
+          PYTHON
+          echo BEGIN_PREVIEW
+          base64 -w 76 /tmp/preview.jpg
+          echo
+          echo END_PREVIEW
