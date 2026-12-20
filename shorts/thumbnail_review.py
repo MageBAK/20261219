@@ -1024,7 +1024,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         result = pipeline(prompt=prompt, width=576, height=1024, num_inference_steps=steps,
                           guidance_scale=0.0, generator=generator).images[0]
     result = ImageOps.fit(trim_letterbox(result), SIZE, method=Image.Resampling.LANCZOS)
-    if reference is not None and (scene or (thumbnail_label and not is_logo_card(original))):
+    if reference is not None and scene:
         source_frame = ImageOps.fit(reference.convert("RGB"), SIZE, method=Image.Resampling.LANCZOS)
         result = Image.blend(source_frame, result.convert("RGB"), 0.40 if scene else 0.45)
     return result
