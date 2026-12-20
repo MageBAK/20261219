@@ -33,20 +33,21 @@ def main():
         with Image.open(OUT / "source-thumbnail.jpg") as image:
             original = image.convert("RGB")
     except OSError:
-        log("WARN | thumbnail | original unavailable; no source-conditioned generation")
-        return
+        log("WARN | thumbnail | original unavailable; comparison will omit it")
     hook = hook_from_title(title)
-    subject = f"{title}. Source context: {source.get('title', '')}. Viewer interest: {report.get('analysis', {}).get('point', '')}"
+    subject = report.get("image_prompt", "")
+    if not subject:
+        raise ValueError("Fresh thumbnail direction is missing")
     try:
-        background = generate_background(subject, original, thumbnail_label=hook,
-                                         category=source.get("category_id"), seed=42)
+        background = generate_background(subject, None, fresh=True, seed=42)
         result = engraved_nameplate(background, hook, placement="top")
         result.save(OUT / "new_thumbnail.png")
         comparison(original, result, {"original_title": source.get("title", ""), "new_title": title}, [])
         (OUT / "thumbnail_review.json").write_text(json.dumps({
             "original_title": source.get("title"), "new_title": title,
             "narration": narration, "thumbnail_hook": hook,
-            "reference": "source-thumbnail.jpg", "image": "new_thumbnail.png",
+            "image_prompt": subject, "generation": "text_to_image",
+            "reference": None, "comparison_source": "source-thumbnail.jpg", "image": "new_thumbnail.png",
             "comparison": "thumbnail_comparison.png"
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         log(f"THUMBNAIL | generated | {hook} | new_thumbnail.png")
@@ -55,7 +56,8 @@ def main():
         raise
     finally:
         PIPELINES.clear()
-        original.close()
+        if original is not None:
+            original.close()
 
 
 if __name__ == "__main__":
