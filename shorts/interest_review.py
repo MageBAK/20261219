@@ -137,7 +137,11 @@ def plan():
         title_result = {"title": clean_title, "status": "source title only", "attempts": []}
         narration = {"text": "", "status": "source-only fallback"}
         description = re.sub(r"https?://\S+", "", str(source.get("description") or ""))
-        description = description.split("--------------------------")[0].strip()[:900]
+        description = "\n".join(
+            line.strip() for line in description.splitlines()
+            if line.strip() and not re.fullmatch(r"[-=_\s]+", line.strip())
+            and not re.search(r"discord|join the|all credits|roblox profile|roblox group", line, re.I)
+        )[:900]
         if os.environ.get("SHORTS_OFFLINE") != "1":
             try:
                 fields = ("title", "narration", "visual_top", "visual_bottom")
