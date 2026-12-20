@@ -11,6 +11,9 @@ OUT = Path("output")
 
 
 def hook_from_title(title):
+    if (re.search(r"\b(UK|Britain|British)\b", title, re.I)
+            and re.search(r"\bAustralia(?:n)?\b", title, re.I)):
+        return "UK OR AUSTRALIA?"
     contrast = re.search(r"\b([A-Z][A-Za-z]{1,15})\s+flagged as\s+([A-Z][A-Za-z]{1,15})\b", title)
     if contrast:
         return f"{contrast.group(1)} OR {contrast.group(2)}?"
