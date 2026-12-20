@@ -11,6 +11,9 @@ OUT = Path("output")
 
 
 def hook_from_title(title):
+    contrast = re.search(r"\b([A-Z][A-Za-z]{1,15})\s+flagged as\s+([A-Z][A-Za-z]{1,15})\b", title)
+    if contrast:
+        return f"{contrast.group(1)} OR {contrast.group(2)}?"
     match = re.search(r"\b(one|two|three|[1-3])\s+or\s+(one|two|three|[1-3])\b", title, re.I)
     if match:
         return f"{match.group(1)} OR {match.group(2)}?"
