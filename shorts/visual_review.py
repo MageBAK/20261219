@@ -7,7 +7,7 @@ import re
 import sys
 
 from .progress import audit, log
-from .prompts import get_prompt
+from .prompts import get_prompt, build_input, output_schema
 
 OUT = Path("output")
 VISION_MODEL = "HuggingFaceTB/SmolVLM-256M-Instruct"
@@ -73,14 +73,11 @@ def summarize_comments(comments):
             break
     if not selected or os.environ.get("SHORTS_OFFLINE") == "1":
         return [{"note": "Mostly short or emoji-only reactions; insufficient evidence for specific events."}]
-    schema = {"type": "object", "properties": {
-        k: {"type": "array", "items": {"type": "string"}, "maxItems": 4}
-        for k in ("reactions", "questions", "caveats")},
-        "required": ["reactions", "questions", "caveats"], "additionalProperties": False}
+    schema = output_schema("COMMENTS")
     try:
         raw = generate(
                 get_prompt("COMMENTS"),
-            {"comment_sample": selected, "sample_size": len(comments)}, 650, response_schema=schema)
+            build_input("COMMENTS", comment_sample=selected, sample_size=len(comments)), 650, response_schema=schema)
         summary = read_object(raw)
         return [summary] if summary else [{"note": "Comment summary unavailable."}]
     except Exception as exc:
@@ -177,17 +174,16 @@ def plan():
     write("audience_reactions.json", {"sample_size": len(comment_data.get("comments", [])),
           "status": comment_data.get("status"), "summaries": reactions})
     evidence = {k: v["description"] for k, v in analysis.get("observations", {}).items() if v.get("description")}
-    inspiration = {"original_title": source.get("title", ""), "description": visual_brief(source),
-                   "visual_observations": evidence, "audience_reactions": reactions,
-                   "category_id": source.get("category_id")}
+    inspiration = build_input("STORY", original_title=source.get("title", ""),
+                              description=visual_brief(source), visual_observations=evidence,
+                              audience_reactions=reactions, category_id=source.get("category_id"))
     brief = {}
     online = os.environ.get("SHORTS_OFFLINE") != "1"
     fields = ("theme", "curiosity", "title", "premise", "character_bible", "visual_style",
               "twist", "payoff", "thumbnail_visual", "thumbnail_lettering")
     if online:
         try:
-            schema = {"type": "object", "properties": {k: {"type": "string"} for k in fields},
-                      "required": list(fields), "additionalProperties": False}
+            schema = output_schema("STORY")
             raw = generate(
                 get_prompt("STORY"),
                 inspiration, 700, response_schema=schema)
@@ -204,8 +200,9 @@ def plan():
         try:
             raw = generate(
                 get_prompt("NARRATION"),
-                {"title": title, "description": json.dumps({"premise": premise, "character_bible": bible,
-                  "visual_style": style, "twist": brief.get("twist"), "payoff": brief.get("payoff")}, ensure_ascii=False)},
+                build_input("NARRATION", title=title, description=json.dumps(
+                    {"premise": premise, "character_bible": bible, "visual_style": style,
+                     "twist": brief.get("twist"), "payoff": brief.get("payoff")}, ensure_ascii=False)),
                 800, partial=True)
             narration = usable_narration(raw)
         except Exception as exc:
@@ -221,14 +218,11 @@ def plan():
     prompts = []
     if online:
         try:
-            schema = {"type": "object", "properties": {"scenes": {"type": "array", "minItems": 6,
-                "maxItems": 6, "items": {"type": "object", "properties": {"prompt": {"type": "string"}},
-                "required": ["prompt"], "additionalProperties": False}}}, "required": ["scenes"],
-                "additionalProperties": False}
+            schema = output_schema("PLAN")
             raw = generate(
                 get_prompt("PLAN"),
-                {"title": title, "premise": premise, "character_bible": bible, "visual_style": style,
-                 "scene_lines": [s["text"] for s in segments]}, 900, response_schema=schema)
+                build_input("PLAN", title=title, premise=premise, character_bible=bible,
+                            visual_style=style, scene_lines=[s["text"] for s in segments]), 900, response_schema=schema)
             prompts = [s.get("prompt", "") for s in read_object(raw).get("scenes", []) if isinstance(s, dict)]
         except Exception as exc:
             log(f"WARN | fictional scenes | {type(exc).__name__}")
