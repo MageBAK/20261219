@@ -200,7 +200,7 @@ jobs:
           path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
           key: ${{ steps.sd-cache.outputs.cache-primary-key }}
 
-      - name: Generate source-conditioned thumbnail
+      - name: Generate fresh text-only thumbnail
         env:
           HF_HUB_OFFLINE: '1'
           OMP_NUM_THREADS: '2'
