@@ -9,7 +9,7 @@ def clean_subject(value, fallback):
     value = re.sub(r"[,;:\n\r]+", " ", value)
     value = re.sub(r"\b(?:labeled|labelled|marked|written|reading)\b.*", "", value, flags=re.I)
     value = re.sub(r"^(?:top|bottom)(?: half)?\s*", "", value, flags=re.I)
-    return " ".join((value or fallback).split()[:12]).strip(" .")
+    return " ".join((value or fallback).split()[:24]).strip(" .")
 
 
 def direction(title, narration, analysis, original_title):
