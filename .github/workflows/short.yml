@@ -176,6 +176,36 @@ jobs:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: python -u -m shorts.ops interest-plan
 
+      - name: Restore SD-Turbo image cache
+        id: sd-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
+          key: sd-turbo-stabilityai-v1
+
+      - name: Install CPU image dependencies
+        run: |
+          python -m pip install --quiet torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --quiet '.[image]'
+
+      - name: Download SD-Turbo on cache miss
+        id: download-sd
+        if: steps.sd-cache.outputs.cache-hit != 'true'
+        run: python -m shorts.assets
+
+      - name: Save SD-Turbo cache
+        if: steps.sd-cache.outputs.cache-hit != 'true' && steps.download-sd.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
+          key: ${{ steps.sd-cache.outputs.cache-primary-key }}
+
+      - name: Generate source-conditioned thumbnail
+        env:
+          HF_HUB_OFFLINE: '1'
+          OMP_NUM_THREADS: '2'
+        run: python -u -m shorts.thumbnail_compare
+
       - name: Upload audience interest analysis
         uses: actions/upload-artifact@v6
         with:
@@ -186,5 +216,8 @@ jobs:
             output/interest_review.json
             output/interest_review.md
             output/prompt_audit.jsonl
+            output/new_thumbnail.png
+            output/thumbnail_comparison.png
+            output/thumbnail_review.json
           if-no-files-found: error
           retention-days: 7
