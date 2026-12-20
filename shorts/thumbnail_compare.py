@@ -56,10 +56,20 @@ def main():
         prompt = ("Preserve the source image's visual medium, character design and game "
                   "art style. " + prompt)
         if original is not None:
-            reference = ImageOps.fit(original, (576, 1024), method=Image.Resampling.LANCZOS)
+            # Keep the entire source frame visible in the conditioning canvas.
+            # The lower half provides a closer view of the same visual style.
+            reference = Image.new("RGB", (576, 1024), "#181818")
+            upper = ImageOps.pad(original, (576, 512), method=Image.Resampling.LANCZOS,
+                                 color="#181818")
+            lower = ImageOps.fit(original, (576, 512), method=Image.Resampling.LANCZOS,
+                                 centering=(0.35, 0.5))
+            reference.paste(upper, (0, 0))
+            reference.paste(lower, (0, 512))
+            upper.close()
+            lower.close()
             try:
                 background = generate_background(prompt, reference, reference_prepared=True,
-                    reference_strength=0.65, reference_info={"mode": "source_style"}, seed=42)
+                    reference_strength=0.55, reference_info={"mode": "source_style"}, seed=42)
             finally:
                 reference.close()
         else:
