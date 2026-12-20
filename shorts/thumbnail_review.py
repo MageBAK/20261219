@@ -775,12 +775,13 @@ def thumbnail_palette(image):
 
 def embedded_portrait(image):
     """Locate a sharp portrait inset surrounded by blurred landscape side panels."""
-    if image is None or image.width < image.height * 1.4:
+    if image is None or image.width < image.height * 1.2:
         return None
     import numpy as np
-    sample = np.asarray(trim_letterbox(image).convert("RGB").resize((640, 360)), dtype=np.float32)
+    clean = trim_letterbox(image)
+    sample = np.asarray(clean.convert("RGB").resize((640, 360)), dtype=np.float32)
     h, w = sample.shape[:2]
-    expected = h * 9 / 16
+    expected = w * clean.height * 9 / (16 * clean.width)
     left_guess, right_guess = (w - expected) / 2, (w + expected) / 2
     # Measure vertical discontinuities over most of the image height.
     edges = np.abs(sample[:, 1:] - sample[:, :-1]).mean(axis=(0, 2))
@@ -1199,14 +1200,6 @@ def scene_sequence(original, captures, source, plan):
         index = scene["reference_capture"]
         reference = by_index.get(index, original)
         actual_index = index if index in by_index else None
-        if False and actual_index is not None and prepare_reference(reference)[1]:
-            # Title cards contain no scene geometry. Use the nearest usable capture.
-            alternatives = sorted(by_index, key=lambda n: abs(n - index))
-            for alternative in alternatives:
-                if not prepare_reference(by_index[alternative])[1]:
-                    reference, actual_index = by_index[alternative], alternative
-                    log(f"REFERENCE | scene {number} | capture {index} has text; using {alternative}")
-                    break
         try:
             capture = reference if actual_index is not None else None
             chained, reference_info = build_chained_reference(
