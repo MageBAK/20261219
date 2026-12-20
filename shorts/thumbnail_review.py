@@ -594,16 +594,18 @@ def trim_letterbox(image):
     return image
 
 
-def short_thumbnail_hook(text):
-    """Keep whole words within the thumbnail lettering budget."""
-    words = re.findall(r"[\w$£€]+(?:['’-][\w]+)*|&", str(text), re.UNICODE)
-    kept = []
-    for word in words[:4]:
-        if len(" ".join(kept + [word])) > 20:
-            break
-        kept.append(word)
-    return " ".join(kept).upper() or "CLOSER LOOK"
-
+def short_thumbnail_hook(text, fallback=""):
+    """Accept complete short hooks; never slice a word or unfinished phrase."""
+    trailing = {"a", "an", "the", "her", "his", "their", "with", "and", "or", "to", "of", "in", "on"}
+    for value in (text, fallback):
+        phrase = " ".join(str(value or "").strip(" \"'.,:;!?").split())
+        words = phrase.split()
+        if 2 <= len(words) <= 4 and len(phrase) <= 20 and words[-1].casefold() not in trailing:
+            return phrase.upper()
+        names = re.search(r"\b([A-Z][a-z]+) and ([A-Z][a-z]+)\b", phrase)
+        if names and len(names.group()) <= 20:
+            return names.group().upper()
+    return "CLOSER LOOK"
 
 def thumbnail_text(title):
     """Use a short subject phrase rather than clipping the opening of a sentence."""
@@ -1256,7 +1258,7 @@ def render_stage():
         name = re.split(r"\s+[-–—]\s+", titles["original_title"], maxsplit=1)[0]
         name = name.split(":", 1)[1].strip() if ":" in name else ""
         label = f"{name} EXPANSION".strip().upper()
-    label = short_thumbnail_hook(plan.get("thumbnail_lettering") or label)
+    label = short_thumbnail_hook(plan.get("thumbnail_lettering"), label)
     category = source.get("category_id")
     visual = plan["visual_prompt"]
     anchor = shared_atmosphere(category, plan.get("source_brief", visual))
