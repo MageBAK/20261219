@@ -17,18 +17,12 @@ BANNED = re.compile(
 
 
 def validate_title(raw):
-    title = str(raw or "").strip()
-    words = re.findall(r"[A-Za-z]+", title)
-    if not 45 <= len(title) <= 55 or len(words) != 8:
+    title = str(raw or "").strip().replace("’", "'")
+    if "\n" in title or "\r" in title or not re.fullmatch(r"[A-Za-z0-9 :?'\-]+", title):
+        return "invalid characters or multiline"
+    words = re.findall(r"[A-Za-z0-9]+(?:'[A-Za-z0-9]+)?", title)
+    if not 45 <= len(title) <= 55 or not 7 <= len(words) <= 9:
         return "length or word-count violation"
-    if not re.fullmatch(r"[A-Za-z]+ [A-Za-z]+: [A-Za-z]+(?: [A-Za-z]+){5}\?", title):
-        return "punctuation or structure violation"
-    initials = [word[0].lower() for word in words]
-    consonants = set("bcdfghjklmnpqrstvwxyz")
-    if initials[0] != initials[1] or initials[0] not in consonants:
-        return "hook alliteration violation"
-    if not any(initials.count(letter) >= 3 for letter in consonants):
-        return "three-word alliteration violation"
     if BANNED.search(title):
         return "banned clickbait"
     return ""
@@ -43,7 +37,7 @@ def generate_title(original_title, analysis, comment):
                          why_it_matters=analysis.get("why_it_matters", ""))
     profile = TITLE_SAMPLING[0]
     try:
-        raw = generate(get_prompt("TITLE_CREATIVE"), inputs, 32, sampling=profile,
+        raw = generate(get_prompt("TITLE_CREATIVE"), inputs, 40, sampling=profile,
                        partial=True, raw_output=True)
     except Exception as exc:
         log(f"WARN | title generation | {type(exc).__name__}")
@@ -52,7 +46,7 @@ def generate_title(original_title, analysis, comment):
     attempt = {"number": 1, "sampling": profile, "raw": raw, "rejection": rejection}
     audit("title_attempt", **attempt)
     log(f"TITLE ATTEMPT 1 | {rejection or 'accepted'} | {raw}")
-    return {"title": None if rejection else raw.strip(),
+    return {"title": None if rejection else raw.strip().replace("’", "'"),
             "status": "rejected" if rejection else "accepted", "attempts": [attempt]}
 
 
@@ -60,9 +54,8 @@ def plan():
     OUT.mkdir(exist_ok=True)
     source = json.loads((OUT / "source.json").read_text(encoding="utf-8"))
     collected = collect_comments(source.get("video_id"))
-    comments = sorted(collected["comments"], key=lambda c: (c["likes"], c["replies"]), reverse=True)
-    sample = [{"text": c["text"], "likes": c["likes"], "replies": c["replies"]}
-              for c in comments[:1]]
+    comments = sorted(collected["comments"], key=lambda c: c["likes"], reverse=True)
+    sample = [{"text": c["text"]} for c in comments[:1]]
     title = source.get("title", "")
     log(f"COLLECTION | video={source.get('video_id', 'unknown')} | collected={len(comments)} | selected={len(sample)}")
     raw = ""
@@ -100,7 +93,7 @@ def plan():
     (OUT / "interest_review.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     log(f"INPUT TITLE | {title}")
     if sample:
-        log(f"INPUT COMMENT | likes={sample[0]['likes']} | {sample[0]['text']}")
+        log(f"INPUT COMMENT | {sample[0]['text']}")
     log(f"INTEREST POINT | {result['point'] or 'insufficient evidence'} | evidence: {result['evidence']} | why: {result['why_it_matters']}")
 
 
