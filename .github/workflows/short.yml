@@ -232,7 +232,9 @@ jobs:
           path: ~/.cache/huggingface/hub/models--HuggingFaceTB--SmolVLM-256M-Instruct
           key: smolvlm-256m-instruct-vision-v1
 
-      - name: Analyze original thumbnail and three captures
+      - name: Analyze original thumbnail, captures and audience comments
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: python -u -m shorts.visual_review analyze
 
       - name: Plan title narration and six scenes
