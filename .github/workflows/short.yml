@@ -159,7 +159,7 @@ jobs:
               try:
                   with urlopen(f"https://i.ytimg.com/vi/{video_id}/{quality}.jpg", timeout=30) as response:
                       data = response.read()
-                  if not data.startswith(b"\\xff\\xd8"):
+                  if not data.startswith(bytes.fromhex("ffd8")):
                       continue
                   Path("output/source-thumbnail.jpg").write_bytes(data)
                   print(f"THUMBNAIL | downloaded {quality}")
