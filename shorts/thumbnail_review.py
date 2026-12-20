@@ -434,8 +434,10 @@ def assemble_scene_prompt(subject, position, anchor, category=None):
                 kept.append(clause.strip())
         subject = ", ".join(kept) if kept else " ".join(words[:35])
     framing = "wide shot" if position == "before" else "close-up"
-    style = RENDER_STYLE.get(str(category), "realistic photography")
-    return f"{subject}, {framing}, {style}, {anchor}, sharp focus, no text, no watermark"
+    cartoon = bool(re.search(r"\b(cartoon|illustration|animated|2D)\b", subject, re.I))
+    style = "flat 2D cartoon, bold outlines, original palette" if cartoon else RENDER_STYLE.get(str(category), "realistic photography")
+    palette = "" if cartoon else f", {anchor}"
+    return f"{subject}, {framing}, {style}{palette}, sharp focus, no text, no watermark"
 
 def plan_scene_images(source, title):
     from .plan import NARRATION, SCENE_GEN_PROMPT, generate, usable_narration, fallback_narration, read_object
@@ -1126,7 +1128,7 @@ def scene_overlay(frame, narration, hook, font_size, color):
     canvas = frame.convert("RGBA")
     overlay = Image.new("RGBA", SIZE)
     draw = ImageDraw.Draw(overlay)
-    hook = " ".join(str(hook).upper().split()[:5])
+    hook = short_thumbnail_hook(str(hook), thumbnail_text(hook))
     hook_size = 56
     face = font(hook_size)
     while draw.textlength(hook, font=face) > 900 and hook_size > 20:
