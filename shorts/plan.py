@@ -48,7 +48,7 @@ invented factual claims and repeated descriptions. The renderer adds framing and
 
 
 
-def generate(system, data, max_tokens, structured=False, partial=False, response_schema=None, temperature=None, sampling=None):
+def generate(system, data, max_tokens, structured=False, partial=False, response_schema=None, temperature=None, sampling=None, raw_output=False):
     base = os.environ.get("LLM_URL", "http://127.0.0.1:8080").rstrip("/")
     payload = {
         "model": "qwen3-4b-instruct-2507",
@@ -60,7 +60,7 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
     if not structured and response_schema is None:
         payload["temperature"] = 0.65 if "description" in data else 0.4
         payload["repeat_penalty"] = 1.05
-        if "description" not in data:
+        if "description" not in data and not raw_output:
             payload["stop"] = ["\n"]
     if structured:
         string = {"type": "string"}
@@ -86,7 +86,7 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
     if temperature is not None:
         payload["temperature"] = temperature
     if sampling:
-        for key in ("temperature", "top_p", "top_k", "presence_penalty", "frequency_penalty"):
+        for key in ("temperature", "top_p", "top_k", "presence_penalty", "frequency_penalty", "repeat_penalty"):
             if key in sampling:
                 payload[key] = sampling[key]
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
