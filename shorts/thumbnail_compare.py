@@ -4,9 +4,7 @@ import re
 from pathlib import Path
 from PIL import Image
 from .progress import log, audit
-from .fresh_direction import panel_prompt, visual_subjects
-from .flag_artwork import flag_code, render_flag
-from .quality_review import reviewed_panel
+from .fresh_direction import visual_subjects
 from .thumbnail_review import (generate_background, engraved_nameplate, comparison,
                                thumbnail_text, short_thumbnail_hook, PIPELINES)
 
@@ -47,26 +45,16 @@ def main():
     try:
         analysis = report.get("analysis", {})
         top_subject, bottom_subject = visual_subjects(title, analysis, source.get("title") or title)
-        top_prompt = panel_prompt(top_subject, title)
-        bottom_prompt = panel_prompt(bottom_subject, source.get("title") or title)
-        codes = [flag_code(top_subject), flag_code(bottom_subject)]
-        panels = []
-        for index, (code, prompt, position) in enumerate(zip(codes, (top_prompt, bottom_prompt), ("top", "bottom"))):
-            if code:
-                log(f"ARTWORK | {position} | verified flag geometry | {code}")
-                panels.append(render_flag(code, variant=index))
-            else:
-                panels.append(reviewed_panel(
-                    lambda current: generate_background(prompt, None, fresh=True, seed=current, panel=position),
-                    position, seed=42+index))
-        top, bottom = panels
-        audit("panel_renderers", flag_codes=codes, renderer="flag_artwork_or_sd_turbo")
-        background = Image.new("RGB", (top.width, top.height + bottom.height))
-        background.paste(top, (0, 0))
-        background.paste(bottom, (0, top.height))
-        top.close()
-        bottom.close()
-        audit("thumbnail_panels", top_prompt=top_prompt, bottom_prompt=bottom_prompt)
+        # Generate the complete split-screen image in one diffusion call.
+        # No per-panel quality assessment or retry is performed.
+        top_prompt = str(top_subject).strip()
+        bottom_prompt = str(bottom_subject).strip()
+        prompt = (f"Vertical split-screen composition, sharp horizontal divider, "
+                  f"top half: {top_prompt}, bottom half: {bottom_prompt}, "
+                  "distinct scenes, cinematic lighting, no text, no watermark")
+        background = generate_background(prompt, None, fresh=True, seed=42)
+        codes = [None, None]
+        audit("thumbnail_single_image", prompt=prompt, attempts=1, quality_review=False)
         result = engraved_nameplate(background, hook, placement="top")
         result.save(OUT / "new_thumbnail.png")
         comparison(original, result, {"original_title": source.get("title", ""), "new_title": title}, [])
@@ -74,7 +62,7 @@ def main():
             "original_title": source.get("title"), "new_title": title,
             "narration": narration, "thumbnail_hook": hook,
             "image_prompt": subject, "panel_prompts": {"top": top_prompt, "bottom": bottom_prompt},
-            "generation": "independent_panels", "flag_artwork_codes": codes,
+            "generation": "single_split_image", "flag_artwork_codes": codes,
             "reference": None, "comparison_source": "source-thumbnail.jpg", "image": "new_thumbnail.png",
             "comparison": "thumbnail_comparison.png"
         }, ensure_ascii=False, indent=2), encoding="utf-8")
