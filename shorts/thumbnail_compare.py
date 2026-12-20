@@ -5,6 +5,7 @@ from pathlib import Path
 from PIL import Image
 from .progress import log, audit
 from .fresh_direction import panel_prompt, visual_subjects
+from .flag_artwork import flag_code, render_flag
 from .thumbnail_review import (generate_background, engraved_nameplate, comparison,
                                thumbnail_text, short_thumbnail_hook, PIPELINES)
 
@@ -47,8 +48,16 @@ def main():
         top_subject, bottom_subject = visual_subjects(title, analysis, source.get("title") or title)
         top_prompt = panel_prompt(top_subject, title)
         bottom_prompt = panel_prompt(bottom_subject, source.get("title") or title)
-        top = generate_background(top_prompt, None, fresh=True, seed=42, panel="top")
-        bottom = generate_background(bottom_prompt, None, fresh=True, seed=43, panel="bottom")
+        codes = [flag_code(top_subject), flag_code(bottom_subject)]
+        panels = []
+        for index, (code, prompt, position) in enumerate(zip(codes, (top_prompt, bottom_prompt), ("top", "bottom"))):
+            if code:
+                log(f"ARTWORK | {position} | verified flag geometry | {code}")
+                panels.append(render_flag(code, variant=index))
+            else:
+                panels.append(generate_background(prompt, None, fresh=True, seed=42+index, panel=position))
+        top, bottom = panels
+        audit("panel_renderers", flag_codes=codes, renderer="flag_artwork_or_sd_turbo")
         background = Image.new("RGB", (top.width, top.height + bottom.height))
         background.paste(top, (0, 0))
         background.paste(bottom, (0, top.height))
@@ -62,7 +71,7 @@ def main():
             "original_title": source.get("title"), "new_title": title,
             "narration": narration, "thumbnail_hook": hook,
             "image_prompt": subject, "panel_prompts": {"top": top_prompt, "bottom": bottom_prompt},
-            "generation": "independent_text_to_image_panels",
+            "generation": "independent_panels", "flag_artwork_codes": codes,
             "reference": None, "comparison_source": "source-thumbnail.jpg", "image": "new_thumbnail.png",
             "comparison": "thumbnail_comparison.png"
         }, ensure_ascii=False, indent=2), encoding="utf-8")
