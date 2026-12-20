@@ -1279,7 +1279,8 @@ def render_stage():
     generated = engraved_nameplate(background, label, placement="top")
     generated.save(OUT / "new_thumbnail.png")
     FEEDBACK_PATH.unlink(missing_ok=True)
-    evaluate_thumbnail_feedback(background, source.get("video_id"), LAST_THUMBNAIL_PROMPT)
+    if os.environ.get("SHORTS_SKIP_FEEDBACK") != "1":
+        evaluate_thumbnail_feedback(background, source.get("video_id"), LAST_THUMBNAIL_PROMPT)
     comparison(original, generated, titles, [])
     log(f"OUTPUT | new_thumbnail.png | seed={seed}")
 
