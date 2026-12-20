@@ -945,7 +945,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     creative = os.environ.get("SHORTS_CREATIVE_STORY") == "1"
     if thumbnail_label and creative:
         subject = re.sub(r'["“][^"”]*["”]', "", str(title)).strip(" ,.")
-        prompt = f"{subject}, cinematic composition, sharp focus, no text, no watermark"
+        prompt = f"{subject}, dramatic lighting, high contrast, cinematic composition, sharp focus, no text, no watermark"
     elif thumbnail_label:
         subject = " ".join(str(title).split()[:34]).strip(" ,.")
         style = RENDER_STYLE.get(str(category), "cinematic photography")
