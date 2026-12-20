@@ -360,3 +360,12 @@ UNIVERSAL_SPLIT = (
     "two separate scenes, no overlap, dramatic studio lighting, "
     "high contrast, realistic textures, sharp focus, no text, no watermark"
 )
+
+DEFAULTS["INTEREST_REVIEW"] += """
+Visual fields describe one subject each, with no labels, signs or text.
+Use a comparable pair in the same visual category when possible.
+For national flag questions, describe each country's standard flag in its normal orientation.
+For a cooking comparison, describe the relevant ingredients or finished dishes.
+Avoid maps or symbols that assert unsupported facts. Never include words to be rendered."""
+PANEL_IMAGE = ("Single centered subject: {subject}, isolated against a dark studio background, "
+               "dramatic rim lighting, high contrast, realistic textures, sharp focus, no text, no watermark")
