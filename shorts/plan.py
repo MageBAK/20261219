@@ -94,7 +94,7 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
     label = ("Audience interest" if "original_title" in data and "comments" in data else
              "Thumbnail direction" if "thumbnail_title" in data else
              "Visual plan" if structured or response_schema is not None else
-             "Narration" if "description" in data else "Title")
+             "Narration" if "description" in data or "new_title" in data else "Title")
     from uuid import uuid4
     audit_id = uuid4().hex
     audit("llm_request", id=audit_id, stage=label, payload=payload)
