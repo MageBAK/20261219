@@ -41,8 +41,6 @@ def collect_comments(video_id):
                     continue
                 seen.add(identity)
                 text = str(snippet.get("textDisplay") or "").strip()
-                text = re.sub(r"https?://\S+|@\w+", "", text)
-                text = " ".join(text.split())[:400]
                 if text:
                     comments.append({"text": text, "likes": snippet.get("likeCount", 0),
                                      "replies": thread.get("totalReplyCount", 0),
