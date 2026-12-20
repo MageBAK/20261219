@@ -44,7 +44,7 @@ def plan():
              "## Main interest point", result["point"] or "Insufficient relevant evidence", "",
              "## Evidence", result["evidence"], "", "## Possible appeal", result["why_it_matters"], "",
              "This analysis reflects one comment and cannot establish audience consensus."]
-    (OUT / "interest_review.md").write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+    (OUT / "interest_review.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     log(f"INPUT TITLE | {title}")
     if sample:
         log(f"INPUT COMMENT | likes={sample[0]['likes']} | {sample[0]['text']}")
