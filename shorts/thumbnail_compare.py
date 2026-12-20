@@ -58,13 +58,34 @@ def main():
         result = engraved_nameplate(background, hook, placement="top")
         result.save(OUT / "new_thumbnail.png")
         comparison(original, result, {"original_title": source.get("title", ""), "new_title": title}, [])
+        input_data = {
+            "video_id": source.get("video_id"),
+            "title": source.get("title"),
+            "description": source.get("description"),
+            "selected_comments": report.get("comment_sample", []),
+            "thumbnail": "source-thumbnail.jpg" if original is not None else None,
+        }
+        output_data = {
+            "title": title, "narration": narration, "thumbnail_hook": hook,
+            "image_prompt": subject, "panel_prompts": {"top": top_prompt, "bottom": bottom_prompt},
+            "image": "new_thumbnail.png",
+        }
+        comparison_data = {
+            "title_changed": title != source.get("title"),
+            "source_title_words": len(str(source.get("title") or "").split()),
+            "output_title_words": len(title.split()),
+            "narration_words": len(narration.split()),
+            "visual_comparison": "thumbnail_comparison.png" if original is not None else None,
+        }
+        audit("input_output_comparison", input=input_data, output=output_data, comparison=comparison_data)
         (OUT / "thumbnail_review.json").write_text(json.dumps({
             "original_title": source.get("title"), "new_title": title,
             "narration": narration, "thumbnail_hook": hook,
             "image_prompt": subject, "panel_prompts": {"top": top_prompt, "bottom": bottom_prompt},
             "generation": "single_split_image", "flag_artwork_codes": codes,
             "reference": None, "comparison_source": "source-thumbnail.jpg", "image": "new_thumbnail.png",
-            "comparison": "thumbnail_comparison.png"
+            "comparison": "thumbnail_comparison.png",
+            "input_data": input_data, "output_data": output_data, "data_comparison": comparison_data
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         log(f"THUMBNAIL | generated | {hook} | new_thumbnail.png")
     except Exception as exc:
