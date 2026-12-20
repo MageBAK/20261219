@@ -1,223 +1,27 @@
-name: Audience Interest Analysis
+name: Read image prompt audit
 on:
   push:
-    branches:
-      - main
-  workflow_dispatch:
-
+    branches: [main]
 permissions:
+  actions: read
   contents: read
-
 jobs:
-  generate:
+  audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
-    env:
-      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
-      HF_HUB_DISABLE_PROGRESS_BARS: '1'
-      HF_HUB_VERBOSITY: error
-      TRANSFORMERS_VERBOSITY: error
-      DIFFUSERS_VERBOSITY: error
-      TQDM_DISABLE: '1'
-      TOKENIZERS_PARALLELISM: 'false'
-      OMP_NUM_THREADS: '2'
-      PYTHONUNBUFFERED: '1'
-      SHORTS_TOPIC: ${{ vars.SHORTS_TOPIC }}
-      SHORTS_TITLE_PROMPT: ${{ vars.SHORTS_TITLE_PROMPT }}
-      SHORTS_THUMBNAIL_PROMPT: ${{ vars.SHORTS_THUMBNAIL_PROMPT }}
     steps:
-      - name: Checkout project
-        uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
         with:
-          persist-credentials: false
-
-      - name: Set up Python and pip cache
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-          cache: pip
-          cache-dependency-path: pyproject.toml
-
-      - name: Select US YouTube source
-        env:
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: python -u -m shorts collect
-
-      - name: Prepare cache directories
-        run: mkdir -p models ~/.cache/huggingface/hub
-
-      - name: Install system tools
-        id: install-system
-        continue-on-error: true
-        run: |
-          python -m shorts.ops run "System package index" -- sudo apt-get update
-          python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends fonts-dejavu-core cmake build-essential
-
-      - name: Restore llama.cpp source
-        id: llama-source-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: llama.cpp
-          key: llama-cpp-source-${{ runner.os }}-${{ vars.LLAMA_REF || 'master' }}-v2
-          restore-keys: |
-            llama-cpp-source-${{ runner.os }}-
-
-      - name: Download shallow llama.cpp source
-        id: download-llama
-        continue-on-error: true
-        if: steps.llama-source-cache.outputs.cache-hit != 'true'
-        env:
-          LLAMA_REF: ${{ vars.LLAMA_REF || 'master' }}
-        run: |
-          rm -rf llama.cpp
-          git init -q llama.cpp
-          git -C llama.cpp remote add origin https://github.com/ggml-org/llama.cpp.git
-          git -C llama.cpp fetch --quiet --no-tags --depth=1 origin "$LLAMA_REF"
-          git -C llama.cpp checkout --quiet --detach FETCH_HEAD
-          echo "llama.cpp source downloaded without tags"
-
-      - name: Record llama.cpp revision
-        id: revision
-        run: |
-          if [ -d llama.cpp/.git ]; then
-            git -C llama.cpp rev-parse --verify HEAD > llama.cpp/.source-revision 2>/dev/null || rm -f llama.cpp/.source-revision
-            rm -rf llama.cpp/.git
-          fi
-          sha=$(cat llama.cpp/.source-revision 2>/dev/null || echo unavailable)
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "llama.cpp revision: $sha"
-
-      - name: Save llama.cpp source cache
-        if: steps.llama-source-cache.outputs.cache-hit != 'true' && steps.download-llama.outcome == 'success' && steps.revision.outputs.sha != 'unavailable'
-        uses: actions/cache/save@v5
-        with:
-          path: llama.cpp
-          key: ${{ steps.llama-source-cache.outputs.cache-primary-key }}
-
-      - name: Restore llama-server build
-        id: build-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: llama-build
-          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v1
-
-      - name: Build llama-server
-        id: build-server
-        continue-on-error: true
-        if: steps.build-cache.outputs.cache-hit != 'true' && steps.revision.outputs.sha != 'unavailable'
-        run: |
-          python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DCMAKE_BUILD_TYPE=Release
-          python -m shorts.ops run "Compile llama-server" -- cmake --build llama-build --target llama-server -j 2
-
-      - name: Save llama-server build cache
-        if: steps.build-cache.outputs.cache-hit != 'true' && steps.build-server.outcome == 'success'
-        uses: actions/cache/save@v5
-        with:
-          path: llama-build
-          key: ${{ steps.build-cache.outputs.cache-primary-key }}
-
-      - name: Restore Qwen
-        id: qwen-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: models/qwen.gguf
-          key: qwen3-4b-instruct-2507-q4-k-m-v1
-
-      - name: Download Qwen
-        id: download-qwen
-        continue-on-error: true
-        if: steps.qwen-cache.outputs.cache-hit != 'true'
-        run: |
-          echo "Downloading Qwen3-4B-Instruct-2507 Q4_K_M"
-          curl -fsSL --retry 3 \
-            'https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf' \
-            -o models/qwen.gguf.tmp
-          test "$(head -c 4 models/qwen.gguf.tmp)" = GGUF
-          echo "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e  models/qwen.gguf.tmp" | sha256sum -c -
-          mv models/qwen.gguf.tmp models/qwen.gguf
-          echo "Qwen ready"
-
-      - name: Save Qwen cache
-        if: steps.qwen-cache.outputs.cache-hit != 'true' && steps.download-qwen.outcome == 'success'
-        uses: actions/cache/save@v5
-        with:
-          path: models/qwen.gguf
-          key: ${{ steps.qwen-cache.outputs.cache-primary-key }}
-
-      - name: Download source thumbnail for visual reference
-        continue-on-error: true
+          name: refined-thumbnail-50618102070
+          run-id: 50618102070
+          github-token: ${{ github.token }}
+          path: review
+      - name: Print SD request
         run: |
           python - <<'PYTHON'
           import json
           from pathlib import Path
-          from urllib.request import urlopen
-          source = json.loads(Path("output/source.json").read_text())
-          video_id = source.get("video_id")
-          if not video_id:
-              raise SystemExit("No source video ID")
-          for quality in ("maxresdefault", "sddefault", "hqdefault"):
-              try:
-                  with urlopen(f"https://i.ytimg.com/vi/{video_id}/{quality}.jpg", timeout=30) as response:
-                      data = response.read()
-                  if not data.startswith(bytes.fromhex("ffd8")):
-                      continue
-                  Path("output/source-thumbnail.jpg").write_bytes(data)
-                  print(f"THUMBNAIL | downloaded {quality}")
-                  break
-              except OSError:
-                  continue
+          for line in Path("review/prompt_audit.jsonl").read_text().splitlines():
+              entry = json.loads(line)
+              if entry.get("event") == "sd_request" or "sd_request" in str(entry.get("type", "")):
+                  print("SD_AUDIT", json.dumps(entry, ensure_ascii=False))
           PYTHON
-
-      - name: Install analysis dependencies
-        run: python -m pip install --quiet .
-
-      - name: Analyze title and audience comments
-        env:
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: python -u -m shorts.ops interest-plan
-
-      - name: Restore SD-Turbo image cache
-        id: sd-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
-          key: sd-turbo-stabilityai-v1
-
-      - name: Install CPU image dependencies
-        run: |
-          python -m pip install --quiet torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install --quiet '.[image]'
-
-      - name: Download SD-Turbo on cache miss
-        id: download-sd
-        if: steps.sd-cache.outputs.cache-hit != 'true'
-        run: python -m shorts.assets
-
-      - name: Save SD-Turbo cache
-        if: steps.sd-cache.outputs.cache-hit != 'true' && steps.download-sd.outcome == 'success'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
-          key: ${{ steps.sd-cache.outputs.cache-primary-key }}
-
-      - name: Generate source-conditioned thumbnail
-        env:
-          HF_HUB_OFFLINE: '1'
-          OMP_NUM_THREADS: '2'
-        run: python -u -m shorts.thumbnail_compare
-
-      - name: Upload audience interest analysis
-        uses: actions/upload-artifact@v6
-        with:
-          name: audience-interest-${{ github.run_id }}
-          path: |
-            output/source.json
-            output/source-thumbnail.jpg
-            output/interest_review.json
-            output/interest_review.md
-            output/prompt_audit.jsonl
-            output/new_thumbnail.png
-            output/thumbnail_comparison.png
-            output/thumbnail_review.json
-          if-no-files-found: error
-          retention-days: 7
