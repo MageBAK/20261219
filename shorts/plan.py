@@ -109,7 +109,8 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
 
 def clean_prose(text):
     """Reject symbol loops and strip lightweight formatting before speech."""
-    text = re.sub(r"\*\*|__|`", "", str(text or ""))
+    text = str(text or "").translate(str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"'}))
+    text = re.sub(r"\*\*|__|`", "", text)
     text = re.sub(r"\[[^\]]{0,12}\]", " ", text)
     text = re.sub(r"[^A-Za-z0-9\s$€£.,!?':;–—-]", " ", text)
     text = " ".join(text.split())
