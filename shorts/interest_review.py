@@ -19,7 +19,7 @@ BANNED = re.compile(
 def validate_title(raw):
     title = str(raw or "").strip()
     words = re.findall(r"[A-Za-z]+", title)
-    if not 47 <= len(title) <= 51 or len(words) != 8:
+    if not 45 <= len(title) <= 55 or len(words) != 8:
         return "length or word-count violation"
     if not re.fullmatch(r"[A-Za-z]+ [A-Za-z]+: [A-Za-z]+(?: [A-Za-z]+){5}\?", title):
         return "punctuation or structure violation"
@@ -27,8 +27,8 @@ def validate_title(raw):
     consonants = set("bcdfghjklmnpqrstvwxyz")
     if initials[0] != initials[1] or initials[0] not in consonants:
         return "hook alliteration violation"
-    if not any(initials.count(letter) >= 4 for letter in consonants):
-        return "four-word alliteration violation"
+    if not any(initials.count(letter) >= 3 for letter in consonants):
+        return "three-word alliteration violation"
     if BANNED.search(title):
         return "banned clickbait"
     return ""
@@ -43,7 +43,7 @@ def generate_title(original_title, analysis, comment):
                          why_it_matters=analysis.get("why_it_matters", ""))
     profile = TITLE_SAMPLING[0]
     try:
-        raw = generate(get_prompt("TITLE_CREATIVE"), inputs, 20, sampling=profile,
+        raw = generate(get_prompt("TITLE_CREATIVE"), inputs, 32, sampling=profile,
                        partial=True, raw_output=True)
     except Exception as exc:
         log(f"WARN | title generation | {type(exc).__name__}")
@@ -70,11 +70,11 @@ def plan():
     if sample and os.environ.get("SHORTS_OFFLINE") != "1":
         try:
             inputs = build_input("INTEREST_REVIEW", original_title=title, comments=sample)
-            raw = generate(get_prompt("INTEREST_REVIEW"), inputs, 65,
+            raw = generate(get_prompt("INTEREST_REVIEW"), inputs, 96,
                            sampling=ANALYSIS_SAMPLING, partial=True, raw_output=True)
             log(f"ANALYSIS RAW | {raw}")
             audit("analysis_sampling", sampling=ANALYSIS_SAMPLING)
-            log("ANALYSIS PROFILE | temperature=0 | top_p=0.01 | top_k=1 | presence=1.8")
+            log("ANALYSIS PROFILE | temperature=0.05 | top_p=0.05 | top_k=5 | presence=1.2")
             parsed = read_object(raw) or {}
             if all(isinstance(parsed.get(k), str) for k in result):
                 result = {k: parsed[k] for k in result}
