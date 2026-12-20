@@ -1,4 +1,4 @@
-name: Thumbnail Quality Review
+name: Audience Interest Review
 on:
   push:
     branches:
@@ -147,19 +147,6 @@ jobs:
       - name: Install base thumbnail dependencies
         run: python -m pip install --quiet .
 
-      - name: Identify thumbnail feedback
-        id: feedback-key
-        run: |
-          python -c 'import json, os, re; v=json.load(open("output/source.json")).get("video_id", ""); v=v if re.fullmatch(r"[A-Za-z0-9_-]{11}", v) else "unknown"; open(os.environ["GITHUB_OUTPUT"], "a").write("video="+v+"\n")'
-
-      - name: Restore matching thumbnail feedback
-        uses: actions/cache/restore@v5
-        with:
-          path: thumbnail-feedback
-          key: thumbnail-feedback-v1-${{ steps.feedback-key.outputs.video }}-${{ github.run_id }}
-          restore-keys: |
-            thumbnail-feedback-v1-${{ steps.feedback-key.outputs.video }}-
-
       - name: Install Python dependencies
         id: install-python
         continue-on-error: true
@@ -190,72 +177,20 @@ jobs:
           path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
           key: ${{ steps.sd-cache.outputs.cache-primary-key }}
 
-      - name: Restore visual feedback model
-        id: clip-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--openai--clip-vit-base-patch32
-          key: clip-vit-base-patch32-feedback-v2
-
-      - name: Download visual feedback model
-        id: download-clip
-        continue-on-error: true
-        if: steps.clip-cache.outputs.cache-hit != 'true'
-        run: |
-          python -c 'from huggingface_hub import snapshot_download; snapshot_download("openai/clip-vit-base-patch32", allow_patterns=["*.json", "pytorch_model.bin", "merges.txt"])'
-
-      - name: Save visual feedback model
-        if: steps.clip-cache.outputs.cache-hit != 'true' && steps.download-clip.outcome == 'success'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--openai--clip-vit-base-patch32
-          key: clip-vit-base-patch32-feedback-v2
-
-      - name: Restore source vision model
-        id: vision-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--HuggingFaceTB--SmolVLM-256M-Instruct
-          key: smolvlm-256m-instruct-vision-v1
-
-      - name: Download source vision model
-        id: download-vision
-        if: steps.vision-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        run: |
-          python -m shorts.ops run "Download source vision model" -- python -c 'from huggingface_hub import snapshot_download; snapshot_download("HuggingFaceTB/SmolVLM-256M-Instruct", allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model", "*.jinja"])'
-
-      - name: Save source vision model
-        if: steps.vision-cache.outputs.cache-hit != 'true' && steps.download-vision.outcome == 'success'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--HuggingFaceTB--SmolVLM-256M-Instruct
-          key: smolvlm-256m-instruct-vision-v1
-
-      - name: Analyze original thumbnail, captures and audience comments
+      - name: Analyze title and audience comments
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: python -u -m shorts.visual_review analyze
+        run: python -u -m shorts.ops interest-plan
 
-      - name: Plan title narration and six scenes
-        run: python -u -m shorts.ops visual-plan
-
-      - name: Generate thumbnail and six captioned scenes
+      - name: Generate English thumbnail comparison
         env:
           HF_HUB_OFFLINE: '1'
-        run: python -u -m shorts.visual_review render
+        run: python -u -m shorts.interest_review render
 
-      - name: Save thumbnail feedback for matching videos
-        if: hashFiles('thumbnail-feedback/feedback.json') != '' && steps.feedback-key.outputs.video != 'unknown'
-        uses: actions/cache/save@v5
-        with:
-          path: thumbnail-feedback
-          key: thumbnail-feedback-v1-${{ steps.feedback-key.outputs.video }}-${{ github.run_id }}
-
-      - name: Upload thumbnail comparison
+      - name: Upload English review
         uses: actions/upload-artifact@v6
         with:
-          name: thumbnail-review-${{ github.run_id }}
+          name: interest-review-${{ github.run_id }}
           path: output/
           if-no-files-found: error
           retention-days: 7
