@@ -1,0 +1,45 @@
+"""Classify thumbnail rendering style without reusing its composition."""
+from functools import lru_cache
+from .progress import log
+
+MODEL = "openai/clip-vit-base-patch32"
+STYLES = (
+    "colorful stylized 3D Roblox video game render, blocky cartoon avatar, glossy game graphics",
+    "stylized 3D animated cartoon render, expressive characters, polished colorful lighting",
+    "Japanese anime illustration, vivid cel shading and clean line art",
+    "2D cartoon illustration, bold outlines and flat colors",
+    "photorealistic live action photography, natural skin and realistic lighting",
+    "realistic 3D video game cinematic render, detailed environments",
+    "pixel art video game graphics, visible square pixels",
+    "graphic design illustration, vector shapes and clean typography",
+)
+
+
+@lru_cache(maxsize=1)
+def classifier():
+    import torch
+    from transformers import CLIPModel, CLIPProcessor
+    torch.set_num_threads(2)
+    processor = CLIPProcessor.from_pretrained(MODEL, local_files_only=True)
+    model = CLIPModel.from_pretrained(MODEL, local_files_only=True, use_safetensors=True).eval()
+    return processor, model
+
+
+def style_cue(image, source):
+    if image is not None:
+        try:
+            import torch
+            processor, model = classifier()
+            inputs = processor(text=["a thumbnail in " + s for s in STYLES],
+                               images=image, return_tensors="pt", padding=True)
+            with torch.inference_mode():
+                scores = model(**inputs).logits_per_image[0].softmax(dim=0)
+            index = int(scores.argmax())
+            log(f"STYLE | {STYLES[index]} | score={float(scores[index]):.3f}")
+            return STYLES[index]
+        except Exception as exc:
+            log(f"WARN | style classifier unavailable | {type(exc).__name__}")
+    context = str(source.get("title") or "") + " " + str(source.get("description") or "")
+    if "roblox" in context.casefold():
+        return STYLES[0]
+    return "polished video thumbnail illustration with clear focal subject"
