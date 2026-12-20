@@ -6,6 +6,7 @@ from PIL import Image
 from .progress import log, audit
 from .fresh_direction import panel_prompt, visual_subjects
 from .flag_artwork import flag_code, render_flag
+from .quality_review import reviewed_panel
 from .thumbnail_review import (generate_background, engraved_nameplate, comparison,
                                thumbnail_text, short_thumbnail_hook, PIPELINES)
 
@@ -55,7 +56,9 @@ def main():
                 log(f"ARTWORK | {position} | verified flag geometry | {code}")
                 panels.append(render_flag(code, variant=index))
             else:
-                panels.append(generate_background(prompt, None, fresh=True, seed=42+index, panel=position))
+                panels.append(reviewed_panel(
+                    lambda current: generate_background(prompt, None, fresh=True, seed=current, panel=position),
+                    position, seed=42+index))
         top, bottom = panels
         audit("panel_renderers", flag_codes=codes, renderer="flag_artwork_or_sd_turbo")
         background = Image.new("RGB", (top.width, top.height + bottom.height))
