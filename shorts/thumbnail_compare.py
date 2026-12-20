@@ -5,7 +5,7 @@ from pathlib import Path
 from PIL import Image
 from .progress import log, audit
 from .fresh_direction import visual_subjects
-from .thumbnail_review import (generate_background, engraved_nameplate, comparison,
+from .thumbnail_review import (generate_background, engraved_nameplate,
                                thumbnail_text, short_thumbnail_hook, PIPELINES)
 
 OUT = Path("output")
@@ -57,7 +57,6 @@ def main():
         audit("thumbnail_single_image", prompt=prompt, attempts=1, quality_review=False)
         result = engraved_nameplate(background, hook, placement="top")
         result.save(OUT / "new_thumbnail.png")
-        comparison(original, result, {"original_title": source.get("title", ""), "new_title": title}, [])
         input_data = {
             "video_id": source.get("video_id"),
             "title": source.get("title"),
@@ -75,7 +74,6 @@ def main():
             "source_title_words": len(str(source.get("title") or "").split()),
             "output_title_words": len(title.split()),
             "narration_words": len(narration.split()),
-            "visual_comparison": "thumbnail_comparison.png" if original is not None else None,
         }
         audit("input_output_comparison", input=input_data, output=output_data, comparison=comparison_data)
         (OUT / "thumbnail_review.json").write_text(json.dumps({
@@ -84,7 +82,6 @@ def main():
             "image_prompt": subject, "panel_prompts": {"top": top_prompt, "bottom": bottom_prompt},
             "generation": "single_split_image", "flag_artwork_codes": codes,
             "reference": None, "comparison_source": "source-thumbnail.jpg", "image": "new_thumbnail.png",
-            "comparison": "thumbnail_comparison.png",
             "input_data": input_data, "output_data": output_data, "data_comparison": comparison_data
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         log(f"THUMBNAIL | generated | {hook} | new_thumbnail.png")
