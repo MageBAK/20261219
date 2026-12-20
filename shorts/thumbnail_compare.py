@@ -2,7 +2,7 @@
 import json
 import re
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageOps
 from .progress import log, audit
 from .fresh_direction import visual_subjects
 from .thumbnail_review import (generate_background, engraved_nameplate,
@@ -52,7 +52,18 @@ def main():
         prompt = (f"Vertical split-screen composition, sharp horizontal divider, "
                   f"top half: {top_prompt}, bottom half: {bottom_prompt}, "
                   "distinct scenes, cinematic lighting, no text, no watermark")
-        background = generate_background(prompt, None, fresh=True, seed=42)
+        # Preserve the source's rendering medium through image-to-image conditioning.
+        prompt = ("Preserve the source image's visual medium, character design and game "
+                  "art style. " + prompt)
+        if original is not None:
+            reference = ImageOps.fit(original, (576, 1024), method=Image.Resampling.LANCZOS)
+            try:
+                background = generate_background(prompt, reference, reference_prepared=True,
+                    reference_strength=0.65, reference_info={"mode": "source_style"}, seed=42)
+            finally:
+                reference.close()
+        else:
+            background = generate_background(prompt, None, fresh=True, seed=42)
         codes = [None, None]
         audit("thumbnail_single_image", prompt=prompt, attempts=1, quality_review=False)
         result = engraved_nameplate(background, hook, placement="top")
@@ -81,7 +92,7 @@ def main():
             "narration": narration, "thumbnail_hook": hook,
             "image_prompt": subject, "panel_prompts": {"top": top_prompt, "bottom": bottom_prompt},
             "generation": "single_split_image", "flag_artwork_codes": codes,
-            "reference": None, "comparison_source": "source-thumbnail.jpg", "image": "new_thumbnail.png",
+            "reference": "source-thumbnail.jpg" if original is not None else None, "comparison_source": "source-thumbnail.jpg", "image": "new_thumbnail.png",
             "input_data": input_data, "output_data": output_data, "data_comparison": comparison_data
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         log(f"THUMBNAIL | generated | {hook} | new_thumbnail.png")
