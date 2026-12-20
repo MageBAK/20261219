@@ -2,6 +2,7 @@
 Image templates accept subject, framing, and style placeholders where present.
 """
 import os
+import json
 
 DEFAULTS = {
  "VISION": ("Describe this video frame in 3 ultra-short bullet points:\n"
@@ -90,6 +91,22 @@ def output_schema(name):
             {"id": {"type": "integer"}, "ko": STRING})}})
     return None  # Vision, narration and image prompts return unstructured output.
 
+OUTPUT_FORMATS = {
+    "VISION": "Plain text: visible subjects, setting and readable text",
+    "COMMENTS": "JSON: reactions, questions, caveats",
+    "STORY": "JSON: " + ", ".join(STORY_FIELDS),
+    "NARRATION": "Plain spoken English prose",
+    "PLAN": "JSON: scenes[6], each with a prompt string",
+    "THUMBNAIL_VISUAL": "Formatted visual prompt string",
+    "THUMBNAIL_IMAGE": "Image generation prompt string",
+    "SCENE_IMAGE": "Image generation prompt string",
+    "TRANSLATION": "JSON: translations with id and ko",
+}
+
 def build_input(name, **values):
     """Select declared runtime inputs in contract order."""
+    if name == "NARRATION" and "description" not in values:
+        details = {key: values.get(key) for key in
+                   ("premise", "character_bible", "visual_style", "twist", "payoff")}
+        values["description"] = json.dumps(details, ensure_ascii=False)
     return {key: values[key] for key in INPUTS[name] if key in values}
