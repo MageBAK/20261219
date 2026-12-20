@@ -6,7 +6,7 @@ from .progress import audit, log
 
 
 def direction(title, narration, analysis, original_title):
-    context = f"{title} {original_title}"
+    context = f"{title} {original_title} {analysis.get('point', '')} {analysis.get('evidence', '')}"
     if (re.search(r"\b(UK|Britain|British)\b", context, re.I)
             and re.search(r"\bAustralia(?:n)?\b", context, re.I)
             and re.search(r"\bflag(?:ged|s)?\b", context, re.I)):
