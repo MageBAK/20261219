@@ -942,7 +942,11 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
     model = os.environ.get("SD_MODEL", SD_MODEL)
-    if thumbnail_label:
+    creative = os.environ.get("SHORTS_CREATIVE_STORY") == "1"
+    if thumbnail_label and creative:
+        subject = re.sub(r'["“][^"”]*["”]', "", str(title)).strip(" ,.")
+        prompt = f"{subject}, cinematic composition, sharp focus, no text, no watermark"
+    elif thumbnail_label:
         subject = " ".join(str(title).split()[:34]).strip(" ,.")
         style = RENDER_STYLE.get(str(category), "cinematic photography")
         palette = anchor or ATMOSPHERE.get(str(category), "natural colors")
@@ -1001,7 +1005,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         else:
             reference, has_text = prepare_reference(original, thumbnail=not scene)
     strength = (0.60 if thumbnail_label else 0.65 if scene else 0.88) if reference is not None else None
-    steps = 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
+    steps = 2 if creative and reference is None else 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
     stage = f"scene_{scene}" if scene else "thumbnail"
     audit("sd_request", stage=stage, model=model, requested_prompt=requested_prompt,
           effective_prompt=prompt, token_count=token_count,
@@ -1204,19 +1208,32 @@ def scene_sequence(original, captures, source, plan):
         actual_index = index if index in by_index else None
         try:
             capture = reference if actual_index is not None else None
-            chained, reference_info = build_chained_reference(
-                capture, original, previous_frame, scene.get("position") == "after")
+            creative = os.environ.get("SHORTS_CREATIVE_STORY") == "1"
+            if creative:
+                chained, reference_info = None, {"mode": "original_fiction"}
+            else:
+                chained, reference_info = build_chained_reference(
+                    capture, original, previous_frame, scene.get("position") == "after")
             frame = generate_background(scene["prompt"], chained, scene=number,
-                                        reference_prepared=True, reference_info=reference_info)
+                                        reference_prepared=True, reference_info=reference_info,
+                                        seed=42 if creative else None)
             previous_frame = frame
             label = f"{number} / AI / REF {actual_index if actual_index is not None else 'ORIGINAL'}"
         except Exception as exc:
             previous_frame = None
             log(f"WARN | scene {number} | {type(exc).__name__}; using reference")
-            if reference is None:
-                continue
-            frame = ImageOps.fit(trim_letterbox(reference), SIZE, method=Image.Resampling.LANCZOS)
-            label = f"{number} / REFERENCE FALLBACK"
+            if os.environ.get("SHORTS_CREATIVE_STORY") == "1":
+                fallback = OUT / "new_thumbnail.png"
+                if not fallback.exists():
+                    continue
+                with Image.open(fallback) as image:
+                    frame = ImageOps.fit(image.convert("RGB"), SIZE, method=Image.Resampling.LANCZOS)
+                label = f"{number} / THUMBNAIL FALLBACK"
+            else:
+                if reference is None:
+                    continue
+                frame = ImageOps.fit(trim_letterbox(reference), SIZE, method=Image.Resampling.LANCZOS)
+                label = f"{number} / REFERENCE FALLBACK"
         frame.save(directory / f"{number:02d}.png")
         preview = scene_overlay(frame, scene.get("narration", ""), hook, size, color)
         preview.save(captions / f"{number:02d}.png")
@@ -1253,7 +1270,8 @@ def render_stage():
     log("REFERENCE | cropped portrait inset" if embedded_portrait(original) is not None else "REFERENCE | thumbnail uses original structure")
     (OUT / "thumbnail_sources.json").write_text(json.dumps(
         {"original_url": original_url, "thumbnail_reference": "original_structure"}, indent=2), encoding="utf-8")
-    logo_card = is_logo_card(original)
+    creative = os.environ.get("SHORTS_CREATIVE_STORY") == "1"
+    logo_card = not creative and is_logo_card(original)
     label = (additional_thumbnail_phrase(titles["new_title"]) if logo_card else
              thumbnail_text(titles["new_title"])).upper()
     if logo_card and re.search(r"\bexpansion\b", titles["original_title"], re.I):
@@ -1266,7 +1284,7 @@ def render_stage():
     anchor = shared_atmosphere(category, plan.get("source_brief", visual))
     seed = 42
     log("THUMBNAIL | generating one image")
-    background = generate_background(visual, original, thumbnail_label=label,
+    background = generate_background(visual, None if creative else original, thumbnail_label=label,
                                      category=category, anchor=anchor, seed=seed,
                                      feedback=plan.get("visual_feedback"))
     audit("thumbnail_generated", seed=seed, candidates=1)
