@@ -3,6 +3,7 @@ from functools import lru_cache
 from .progress import log
 
 MODEL = "openai/clip-vit-base-patch32"
+REVISION = "be35e1cf6ab51bb4daa2b1db53e9f543d4544b47"
 STYLES = (
     "colorful stylized 3D Roblox video game render, blocky cartoon avatar, glossy game graphics",
     "stylized 3D animated cartoon render, expressive characters, polished colorful lighting",
@@ -21,7 +22,7 @@ def classifier():
     from transformers import CLIPModel, CLIPProcessor
     torch.set_num_threads(2)
     from huggingface_hub import snapshot_download
-    local_model = snapshot_download(MODEL, local_files_only=True)
+    local_model = snapshot_download(MODEL, revision=REVISION, local_files_only=True)
     processor = CLIPProcessor.from_pretrained(local_model, local_files_only=True)
     model = CLIPModel.from_pretrained(local_model, local_files_only=True, use_safetensors=True).eval()
     return processor, model
@@ -40,7 +41,7 @@ def style_cue(image, source):
             log(f"STYLE | {STYLES[index]} | score={float(scores[index]):.3f}")
             return STYLES[index]
         except Exception as exc:
-            log(f"WARN | style classifier unavailable | {type(exc).__name__}")
+            log(f"WARN | style classifier unavailable | {type(exc).__name__} | {str(exc)[:250]}")
     context = str(source.get("title") or "") + " " + str(source.get("description") or "")
     if "roblox" in context.casefold():
         return STYLES[0]
