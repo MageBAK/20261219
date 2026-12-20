@@ -418,16 +418,24 @@ def compress_tokens(text):
 
 
 def assemble_scene_prompt(subject, position, anchor, category=None):
-    dense = " ".join(compress_tokens(subject).split()[:22]).strip(" ,.")
-    framing = ("wide establishing view, layered foreground, deep perspective"
-               if position == "before" else
-               "dynamic close-up, deep focus, detailed surroundings")
-    style = RENDER_STYLE.get(str(category), "cinematic photography")
-    rendering = ("intricate concept art, volumetric god rays, UE5 octane render"
-                 if str(category) == "20" else "crisp textures, dimensional lighting")
-    return (f"{dense}, {framing}, {material_cues(dense, category)}, "
-            f"{anchor}, {style}, {rendering}, deep focus, crisp textures, no text")
-
+    """Put the subject first and keep the rendering instructions compact."""
+    subject = re.sub(r"\b(?:text|graphic|lettering|words)\s+(?:reading|saying|with the words).*?(?:[.!?]|$)",
+                     "", str(subject), flags=re.I)
+    subject = re.sub(r'["“][^"”]*["”]', "", subject)
+    subject = re.sub(r"\s+", " ", subject).strip(" ,.")
+    words = subject.split()
+    if len(words) > 35:
+        clauses = re.split(r"[,.;]\s*", subject)
+        kept = []
+        for clause in clauses:
+            if len((" ".join(kept) + " " + clause).split()) > 35:
+                break
+            if clause.strip():
+                kept.append(clause.strip())
+        subject = ", ".join(kept) if kept else " ".join(words[:35])
+    framing = "wide shot" if position == "before" else "close-up"
+    style = RENDER_STYLE.get(str(category), "realistic photography")
+    return f"{subject}, {framing}, {style}, {anchor}, sharp focus, no text, no watermark"
 
 def plan_scene_images(source, title):
     from .plan import NARRATION, SCENE_GEN_PROMPT, generate, usable_narration, fallback_narration, read_object
@@ -586,6 +594,17 @@ def trim_letterbox(image):
     return image
 
 
+def short_thumbnail_hook(text):
+    """Keep whole words within the thumbnail lettering budget."""
+    words = re.findall(r"[\w$£€]+(?:['’-][\w]+)*|&", str(text), re.UNICODE)
+    kept = []
+    for word in words[:4]:
+        if len(" ".join(kept + [word])) > 20:
+            break
+        kept.append(word)
+    return " ".join(kept).upper() or "CLOSER LOOK"
+
+
 def thumbnail_text(title):
     """Use a short subject phrase rather than clipping the opening of a sentence."""
     names = re.search(r"\b([A-Z][a-z]+) and ([A-Z][a-z]+)\b", str(title))
@@ -697,61 +716,40 @@ def prepare_reference(image, thumbnail=False):
     return reference, has_text
 
 
-def fit_clip_prompt(tokenizer, prompt, preserve_layers=False):
+def fit_visual_prompt(tokenizer, prompt, suffix):
+    """Use the actual CLIP tokenizer, reserving space for essential suffixes."""
     limit = min(77, tokenizer.model_max_length)
-    suffix = ", no text" if prompt.endswith(", no text") else ""
-    body = prompt[:-len(suffix)] if suffix else prompt
-
     def fits(value):
         return len(tokenizer(value, add_special_tokens=True, truncation=False,
                              verbose=False)["input_ids"]) <= limit
+    clauses, seen = [], set()
+    for part in str(prompt).split(","):
+        part = part.strip(" ,.")
+        key = part.casefold()
+        if part and key not in seen and key not in {"no text", "no watermark"}:
+            clauses.append(part)
+            seen.add(key)
+    def joined(parts):
+        return ", ".join(parts + suffix)
+    while len(clauses) > 1 and not fits(joined(clauses)):
+        clauses.pop()
+    if clauses and not fits(joined(clauses)):
+        words = clauses[0].split()
+        while words and not fits(joined([" ".join(words)])):
+            words.pop()
+        clauses = [" ".join(words)] if words else []
+    result = joined(clauses)
+    return result if fits(result) else ""
 
-    if fits(prompt):
-        return prompt
-    groups = [group.strip(" ,.") for group in body.split(",") if group.strip(" ,. ")]
-    if preserve_layers and len(groups) >= 5:
-        # Trim long groups first so the later layers survive the CLIP limit.
-        words = [group.split() for group in groups]
-        while True:
-            candidate = ", ".join(" ".join(group) for group in words if group) + suffix
-            if fits(candidate):
-                return candidate
-            eligible = [i for i, group in enumerate(words) if len(group) > (3 if i < 5 else 1)]
-            if not eligible:
-                break
-            longest = max(eligible, key=lambda i: len(words[i]))
-            words[longest].pop()
-    words = body.split()
-    while words:
-        candidate = " ".join(words).rstrip(" ,.") + suffix
-        if fits(candidate):
-            return candidate
-        words.pop()
-    return ""
+
+def fit_clip_prompt(tokenizer, prompt, preserve_layers=False):
+    return fit_visual_prompt(tokenizer, prompt, ["no text", "no watermark"])
 
 
 def fit_thumbnail_prompt(tokenizer, prompt, allow_text=False):
-    """Keep complete visual clauses within the actual CLIP token budget."""
-    limit = min(77, tokenizer.model_max_length)
-    def fits(text):
-        return len(tokenizer(text, add_special_tokens=True, truncation=False,
-                             verbose=False)["input_ids"]) <= limit
-    suffix = [] if allow_text else ["no text"]
-    clauses = [p.strip(" ,.") for p in prompt.split(",") if p.strip(" ,.")
-               and p.strip().lower() != "no text"]
-    kept = []
-    for clause in clauses:
-        candidate = ", ".join(kept + [clause] + suffix)
-        if fits(candidate):
-            kept.append(clause)
-        elif not kept:
-            words = clause.split()
-            while words and not fits(", ".join([" ".join(words)] + suffix)):
-                words.pop()
-            if words:
-                kept.append(" ".join(words))
-    return ", ".join(kept + suffix)
-
+    if allow_text:
+        return fit_visual_prompt(tokenizer, prompt, [])
+    return fit_visual_prompt(tokenizer, prompt, ["no text", "no watermark"])
 
 def thumbnail_palette(image):
     """Extract broad color names without transferring source lettering or shapes."""
@@ -1258,6 +1256,7 @@ def render_stage():
         name = re.split(r"\s+[-–—]\s+", titles["original_title"], maxsplit=1)[0]
         name = name.split(":", 1)[1].strip() if ":" in name else ""
         label = f"{name} EXPANSION".strip().upper()
+    label = short_thumbnail_hook(plan.get("thumbnail_lettering") or label)
     category = source.get("category_id")
     visual = plan["visual_prompt"]
     anchor = shared_atmosphere(category, plan.get("source_brief", visual))
