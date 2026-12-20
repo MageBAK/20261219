@@ -264,6 +264,11 @@ TITLE_SAMPLING = ({
 
 DEFAULTS["NARRATION_CREATIVE"] = """Write an energetic, natural English YouTube Shorts voiceover.
 Use the new title, original title, interest point and one comment as data.
+Identify the comment's actual tone: sarcasm, praise, surprise or criticism.
+If sarcastic, open on the literal situation and the ironic contrast behind the comment.
+Make the final line pay off that same contrast with a natural, understated punchline.
+Do not interpret sarcastic praise as proof of deliberate strategy or hidden motives.
+If the tone is unclear, avoid forcing sarcasm.
 Immediately open a specific question or contradiction that the evidence supports.
 Establish the concrete situation in the next sentence. Develop the curiosity through
 a sequence of distinct, relevant details or a clear comparison. Each sentence must
