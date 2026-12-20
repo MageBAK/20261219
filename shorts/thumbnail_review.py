@@ -935,7 +935,8 @@ def prepare_thumbnail_structure(image):
 
 
 def generate_background(title, original, scene=0, thumbnail_label=None, category=None, anchor=None,
-                        reference_prepared=False, reference_info=None, seed=None, feedback=None, fresh=False, panel=None):
+                        reference_prepared=False, reference_info=None, seed=None, feedback=None, fresh=False, panel=None,
+                        reference_strength=None):
     import torch
     from diffusers import StableDiffusionPipeline, StableDiffusionImg2ImgPipeline
     from .assets import SD_MODEL
@@ -1011,6 +1012,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         else:
             reference, has_text = prepare_reference(original, thumbnail=not scene)
     strength = (0.60 if thumbnail_label else 0.65 if scene else 0.88) if reference is not None else None
+    if reference is not None and reference_strength is not None:
+        strength = max(0.05, min(float(reference_strength), 1.0))
     steps = 6 if fresh else 2 if creative and reference is None else 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
     guidance = 1.2 if fresh else 0.0
     from .prompts import PANEL_NEGATIVE
