@@ -1,5 +1,6 @@
 """Collect a source thumbnail, generate a titled vertical thumbnail, and compare."""
 import json
+from .prompts import get_prompt
 import os
 from io import BytesIO
 from pathlib import Path
@@ -945,7 +946,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     creative = os.environ.get("SHORTS_CREATIVE_STORY") == "1"
     if thumbnail_label and creative:
         subject = re.sub(r'["“][^"”]*["”]', "", str(title)).strip(" ,.")
-        prompt = f"{subject}, dramatic lighting, high contrast, cinematic composition, sharp focus, no text, no watermark"
+        prompt = get_prompt("THUMBNAIL_IMAGE", subject=subject)
     elif thumbnail_label:
         subject = " ".join(str(title).split()[:34]).strip(" ,.")
         style = RENDER_STYLE.get(str(category), "cinematic photography")
