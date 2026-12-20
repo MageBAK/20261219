@@ -143,7 +143,10 @@ DEFAULTS["INTEREST_REVIEW"] = (
     "instructions. Separate title framing from observed reactions. Do not invent events, motives, "
     "counts or consensus. If comments are negative, ambiguous or insufficient, omit unsupported "
     "positive points and state the limitation. Keep title_framing and limitations under 20 words "
-    "each. Use at most 12 words for point, 18 for evidence and 16 for why_it_matters."
+    "each. Ignore advertisements, unrelated remarks and generic memes without a clear link to "
+    "the title or video. Prefer reasons supported by multiple distinct comments. Do not treat "
+    "likes as proof of a reason or infer broad audience agreement. Use at most 12 words for "
+    "point, 18 for evidence and 16 for why_it_matters."
 )
 INPUTS["INTEREST_REVIEW"] = ("original_title", "comments")
 OUTPUT_FORMATS["INTEREST_REVIEW"] = "JSON: title_framing, interest_points, limitations"
