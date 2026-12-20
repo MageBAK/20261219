@@ -386,3 +386,17 @@ def output_schema(name):
         return object_schema({key: STRING for key in
                               ("point", "evidence", "why_it_matters", "visual_top", "visual_bottom")})
     return _review_schema(name)
+
+# Shape-aware panel descriptions. Keep the same composition across categories.
+DEFAULTS["INTEREST_REVIEW"] += """
+Describe each visual subject with its identifying shape, placement and colors only
+when known. For flags specify the standard design, canton and stars if applicable.
+For other subjects specify category-appropriate material and silhouette.
+Use concise phrases of up to 24 words. Never apply fabric to non-fabric objects.
+Examples: Australian national flag, navy field, Union Jack upper left, white stars on right.
+United Kingdom flag, red white blue crossed diagonal and straight bands.
+"""
+PANEL_IMAGE = ("Full view of a single centered {subject}, entire subject visible, "
+               "isolated on a dark matte studio background, crisp edges, "
+               "dramatic rim lighting, true colors, product photography, sharp focus, no text, no watermark")
+PANEL_NEGATIVE = "noise, grain, speckled, fuzzy, distorted, cropped, close-up, collage, text, watermark"
