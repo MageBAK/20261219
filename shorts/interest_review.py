@@ -31,7 +31,7 @@ def generate_title(original_title, analysis, comment):
     inputs = build_input("TITLE_CREATIVE", original_title=original_title,
                          interest_point=analysis.get("point", ""),
                          evidence=analysis.get("evidence") or comment,
-                         why_it_matters=analysis.get("why_it_matters", ""))
+                         why_it_matters=analysis.get("why_it_matters", ""), comment=comment)
     profile = TITLE_SAMPLING[0]
     try:
         raw = generate(get_prompt("TITLE_CREATIVE"), inputs, 64, sampling=profile,
@@ -54,7 +54,7 @@ def generate_narration(original_title, title_result, analysis, comment):
     inputs = build_input("NARRATION_CREATIVE", original_title=original_title,
                          new_title=new_title, interest_point=analysis.get("point", ""),
                          evidence=analysis.get("evidence") or comment,
-                         why_it_matters=analysis.get("why_it_matters", ""))
+                         why_it_matters=analysis.get("why_it_matters", ""), comment=comment)
     try:
         raw = generate(get_prompt("NARRATION_CREATIVE"), inputs, 320,
                        sampling=NARRATION_SAMPLING, partial=True, raw_output=True)
@@ -85,7 +85,7 @@ def plan():
                            sampling=ANALYSIS_SAMPLING, partial=True, raw_output=True)
             log(f"ANALYSIS RAW | {raw}")
             audit("analysis_sampling", sampling=ANALYSIS_SAMPLING)
-            log("ANALYSIS PROFILE | temperature=0.05 | top_p=0.05 | top_k=5 | presence=1.2")
+            log(f"ANALYSIS PROFILE | {ANALYSIS_SAMPLING}")
             parsed = {str(k).casefold(): v for k, v in (read_object(raw) or {}).items()}
             if all(isinstance(parsed.get(k), str) for k in result):
                 result = {k: parsed[k] for k in result}
