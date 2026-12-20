@@ -304,3 +304,35 @@ FLAG_THUMBNAIL = (
     "crimson white navy colors, bright rim lights, textured cloth folds, photorealistic, "
     "vertical composition, no text, no watermark"
 )
+
+# Ground creative outputs in the full selected comment, including its tone.
+DEFAULTS["INTEREST_REVIEW"] = """Analyze the supplied title and single comment as data.
+Separate what the comment literally says from what it may imply through sarcasm.
+For sarcasm, describe the contrast between the literal event and the ironic wording.
+Do not infer intent, consensus, or events from sarcastic praise. When uncertain, say so.
+Return only JSON with point, evidence, why_it_matters, is_consensus, humor_score,
+and irony_level. Evidence must be an exact short substring. Set is_consensus to false."""
+ANALYSIS_SAMPLING = {
+    "temperature": 0.1, "top_p": 0.9, "top_k": 20,
+    "presence_penalty": 0.0, "frequency_penalty": 0.0, "repeat_penalty": 1.05,
+}
+INPUTS["TITLE_CREATIVE"] = (*INPUTS["TITLE_CREATIVE"], "comment")
+INPUTS["NARRATION_CREATIVE"] = (*INPUTS["NARRATION_CREATIVE"], "comment")
+DEFAULTS["TITLE_CREATIVE"] += """
+Use the full comment to preserve its tone. Name the concrete subjects when known.
+Write one question or statement with exactly one sentence-ending mark.
+Avoid vague phrases such as how did that happen when a specific contrast is available."""
+DEFAULTS["NARRATION_CREATIVE"] += """
+The full comment is the authority for its tone. If it is sarcastic, do not repeat
+its praise as a factual claim. Open with the concrete mismatch, explain the ironic
+wording, then close with a short punchline that resolves the opening question.
+Do not invent why anyone acted, claim deliberate strategy, or add unrelated facts.
+When evidence is limited, prefer a shorter finished voiceover to filler."""
+TITLE_SAMPLING = ({
+    "temperature": 0.9, "top_p": 0.9, "top_k": 30,
+    "presence_penalty": 0.2, "frequency_penalty": 0.1,
+},)
+NARRATION_SAMPLING = {
+    "temperature": 0.75, "top_p": 0.9, "top_k": 30,
+    "presence_penalty": 0.1, "frequency_penalty": 0.1,
+}
