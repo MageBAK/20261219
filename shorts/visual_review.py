@@ -223,11 +223,14 @@ def plan():
                 "that makes it interesting. Aim for 150–170 words in 11 short sentences. Use the supplied "
                 "observations and title. Treat visual descriptions and audience guesses as uncertain. "
                 "Do not infer pregnancy, relationships, motives, or unseen actions from comments or appearance. "
-                "Do not invent events or facts. Use plain ASCII punctuation and no emojis. "
+                "Do not invent events or facts, including claims about official records or whether a list exists. "
+                "Use plain ASCII punctuation and no emojis. "
                 "Output only spoken prose, no labels.",
                 {"title": title, "description": json.dumps({"source": context, "analysis": report},
                                                            ensure_ascii=False)}, 800, partial=True)
             narration = usable_narration(raw)
+            narration = " ".join(sentence for sentence in re.split(r"(?<=[.!?])\s+", narration)
+                                 if not re.search(r"\b(?:no official records|does not exist|doesn\x27t exist|never been compiled)\b", sentence, re.I))
             source_text = str(source.get("title", "")) + " " + str(source.get("description") or "")
             risky = re.compile(r"\b(?:baby|babies|pregnan\w*|gender reveal|medical|diagnos\w*|dead|death|died|arrest\w*|criminal|cheat\w*|divorc\w*)\b", re.I)
             narration = " ".join(sentence for sentence in re.split(r"(?<=[.!?])\s+", narration)
@@ -267,10 +270,14 @@ def plan():
         position = "before" if i % 2 == 0 else "after"
         subject = prompts[i] if len(prompts) == 6 and prompts[i] else (
             evidence.get(f"capture_{index}") or evidence.get("thumbnail") or title)
+        if any(re.search(r"\b(cartoon|illustration|animated|2D)\b", value, re.I) for value in evidence.values()):
+            subject += ", flat 2D cartoon illustration, bold outlines, original colors"
         scenes.append({"number": i+1, "reference_capture": index, "position": position,
                        "narration": segment["text"],
                        "prompt": assemble_scene_prompt(subject, position, anchor, source.get("category_id"))})
     thumb = evidence.get("capture_1") or evidence.get("thumbnail") or title
+    if any(re.search(r"\b(cartoon|illustration|animated|2D)\b", value, re.I) for value in evidence.values()):
+        thumb += ", flat 2D cartoon illustration, bold outlines, original colors"
     thumb = re.sub(r'(?:text|graphic|lettering|words)\s+(?:reading|saying|with the words).*?(?:[.!?]|$)', "", thumb, flags=re.I).strip()
     write("visual_theme.json", {"title": title, "analysis": report, "evidence": evidence,
           "popularity_note": "Appeal is a hypothesis; recommendation causes are unknown."})
