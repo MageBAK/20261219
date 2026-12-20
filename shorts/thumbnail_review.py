@@ -1114,12 +1114,12 @@ def comparison(original, generated, titles, captures):
 
 
 def scene_overlay(frame, narration, hook, font_size, color):
-    """Preview the persistent hook and one punctuation-free word."""
+    """Show the entire spoken segment on its corresponding scene preview."""
     canvas = frame.convert("RGBA")
     overlay = Image.new("RGBA", SIZE)
     draw = ImageDraw.Draw(overlay)
-    hook = " ".join(hook.upper().split()[:5])
-    hook_size = 62
+    hook = " ".join(str(hook).upper().split()[:5])
+    hook_size = 56
     face = font(hook_size)
     while draw.textlength(hook, font=face) > 900 and hook_size > 20:
         hook_size -= 2
@@ -1129,23 +1129,31 @@ def scene_overlay(frame, narration, hook, font_size, color):
     draw.rounded_rectangle((540-width/2-22, y-hook_size*.68, 540+width/2+22, y+hook_size*.68),
                            radius=12, fill="#FFD60A")
     draw.text((540, y), hook, font=face, anchor="mm", fill="#111111")
-    words = ["".join(c for c in word if c.isalnum()) for word in str(narration).split()]
-    words = [word.upper() for word in words if word]
-    if words:
-        measure = font(100)
-        word = max(words, key=lambda w: measure.getlength(w))
-        face = font(font_size)
-        draw.text((497, round(SIZE[1]*0.648)), word, font=face, anchor="mm",
-                  fill=color, stroke_width=max(3, font_size//24), stroke_fill="#161616")
+    text = " ".join(str(narration or "").split())
+    if text:
+        size = 54
+        while True:
+            face = font(size)
+            lines = wrap(draw, text, face, 880)
+            line_height = round(size * 1.20)
+            if len(lines) * line_height <= 390 or size <= 30:
+                break
+            size -= 2
+        height = len(lines) * line_height + 44
+        bottom = round(SIZE[1] * .69)
+        top = bottom - height
+        draw.rounded_rectangle((76, top, 1004, bottom), radius=22, fill=(0, 0, 0, 180))
+        for i, line in enumerate(lines):
+            draw.text((540, top + 22 + i*line_height), line, font=face, anchor="mt",
+                      fill="#FFFFFF", stroke_width=2, stroke_fill="#161616")
     return Image.alpha_composite(canvas, overlay).convert("RGB")
-
 
 def build_chained_reference(base_capture, original_thumb, prev_frame, is_after):
     """Combine source geometry, source palette and the previous uncaptioned frame."""
     size = (576, 1024)
     base = None
     if base_capture is not None:
-        base, _ = prepare_reference(base_capture)
+        base = prepare_thumbnail_structure(base_capture)
     palette = None
     if original_thumb is not None:
         palette = ImageOps.fit(trim_letterbox(original_thumb), size, method=Image.Resampling.LANCZOS)
@@ -1161,7 +1169,7 @@ def build_chained_reference(base_capture, original_thumb, prev_frame, is_after):
         return None, {"mode": "text_only"}
     if palette is not None:
         base = Image.blend(base.convert("RGB"), palette.convert("RGB"), 0.20)
-    previous_weight = (0.65 if is_after else 0.40) if prev_frame is not None else 0.0
+    previous_weight = (0.15 if is_after else 0.0) if prev_frame is not None else 0.0
     if prev_frame is not None:
         previous = prev_frame.convert("RGB").resize(size, Image.Resampling.LANCZOS)
         base = Image.blend(base.convert("RGB"), previous, previous_weight)
@@ -1182,7 +1190,7 @@ def scene_sequence(original, captures, source, plan):
     size = word_font_size(plan.get("narration", ""), font(100))
     hook = plan.get("top_hook") or thumbnail_text(source.get("title", "")).upper()
     color = style(source.get("category_id", 24))["color"]
-    log(f"CAPTIONS | one word | size={size} | persistent hook={hook}")
+    log(f"CAPTIONS | full scene text | persistent hook={hook}")
     by_index = {c["index"]: c["image"] for c in captures}
     frames = []
     previous_frame = None
