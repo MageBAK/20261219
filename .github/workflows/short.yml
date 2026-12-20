@@ -245,10 +245,6 @@ jobs:
           HF_HUB_OFFLINE: '1'
         run: python -u -m shorts.visual_review render
 
-      - name: Translate actual inputs for review
-        continue-on-error: true
-        run: python -u -m shorts.ops input-report
-
       - name: Save thumbnail feedback for matching videos
         if: hashFiles('thumbnail-feedback/feedback.json') != '' && steps.feedback-key.outputs.video != 'unknown'
         uses: actions/cache/save@v5
