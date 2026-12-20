@@ -266,7 +266,7 @@ def plan():
         subject = prompts[i] if len(prompts) == 6 and prompts[i] else f"{bible}, {segment['text']}"
         scenes.append({"number": i+1, "reference_capture": i//2+1, "position": position,
                        "narration": segment["text"],
-                       "prompt": assemble_scene_prompt(f"{subject}, {style}", position, style, source.get("category_id"))})
+                       "prompt": f"{subject.strip(' ,.')}, {'wide shot' if position == 'before' else 'close-up'}, {style}, sharp focus, no text, no watermark"})
     hook = short_thumbnail_hook(brief.get("thumbnail_lettering"), "Hidden Clue")
     thumb = brief.get("thumbnail_visual") or f"{bible}, discovering a mysterious clue, {style}"
     write("visual_theme.json", {"mode": "original_fiction", "inspiration": inspiration,
