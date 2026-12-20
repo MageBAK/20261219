@@ -47,10 +47,8 @@ def main():
             palette = ["#%02x%02x%02x" % rgb for _, rgb in
                        sorted(colors.getcolors(96 * 96), reverse=True)[:5]]
             colors.close()
-        context = json.dumps(source, ensure_ascii=False)
-        medium = ("Roblox game rendering, blocky Roblox avatars and game environments"
-                  if re.search(r"\bRoblox\b", context, re.I)
-                  else "match the visual medium and rendering style described by the source")
+        from .style_reference import style_cue
+        medium = style_cue(original, source)
         prompt = (f"{medium}, single cohesive vertical scene, "
                   f"new title: {title}. Scene content: {narration}. "
                   f"Source palette: {', '.join(palette)}. "
