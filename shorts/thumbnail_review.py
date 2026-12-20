@@ -935,10 +935,12 @@ def prepare_thumbnail_structure(image):
 
 
 def generate_background(title, original, scene=0, thumbnail_label=None, category=None, anchor=None,
-                        reference_prepared=False, reference_info=None, seed=None, feedback=None):
+                        reference_prepared=False, reference_info=None, seed=None, feedback=None, fresh=False):
     import torch
     from diffusers import StableDiffusionPipeline, StableDiffusionImg2ImgPipeline
     from .assets import SD_MODEL
+    if fresh and original is not None:
+        raise ValueError("Fresh thumbnails cannot use an image reference")
     torch.set_num_threads(2)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
@@ -989,7 +991,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         PIPELINES[key].set_progress_bar_config(disable=True)
     pipeline = PIPELINES[key]
     requested_prompt = prompt
-    prompt = (fit_thumbnail_prompt(pipeline.tokenizer, requested_prompt, allow_text=is_logo_card(original)) if thumbnail_label else
+    prompt = (fit_thumbnail_prompt(pipeline.tokenizer, requested_prompt) if fresh else
+              fit_thumbnail_prompt(pipeline.tokenizer, requested_prompt, allow_text=is_logo_card(original)) if thumbnail_label else
               fit_clip_prompt(pipeline.tokenizer, requested_prompt, preserve_layers=bool(scene)))
     if thumbnail_label:
         global LAST_THUMBNAIL_PROMPT
@@ -1006,7 +1009,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         else:
             reference, has_text = prepare_reference(original, thumbnail=not scene)
     strength = (0.60 if thumbnail_label else 0.65 if scene else 0.88) if reference is not None else None
-    steps = 2 if creative and reference is None else 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
+    steps = 4 if fresh else 2 if creative and reference is None else 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
     stage = f"scene_{scene}" if scene else "thumbnail"
     audit("sd_request", stage=stage, model=model, requested_prompt=requested_prompt,
           effective_prompt=prompt, token_count=token_count,
