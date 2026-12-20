@@ -3,7 +3,7 @@
 Pixel metrics flag obvious technical defects. They cannot verify semantic accuracy.
 """
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 from .progress import audit, log
 
 
@@ -40,6 +40,18 @@ def reviewed_panel(generate, position, seed, attempts=3):
         current = seed + attempt * 101
         image = generate(current)
         metrics = assess(image)
+        # Try a mild denoise before paying for another generation. Preserve
+        # the original if filtering removes too much edge detail.
+        if metrics["issues"] == ["high_frequency_noise"]:
+            filtered = image.filter(ImageFilter.MedianFilter(3))
+            filtered_metrics = assess(filtered)
+            if (filtered_metrics["score"] > metrics["score"]
+                    and filtered_metrics["edge"] >= metrics["edge"] * 0.85):
+                image.close()
+                image, metrics = filtered, filtered_metrics
+                audit("panel_denoise", panel=position, attempt=attempt+1, **metrics)
+            else:
+                filtered.close()
         audit("panel_quality", panel=position, attempt=attempt+1, seed=current, **metrics)
         log(f"QUALITY | {position} | attempt={attempt+1} | {metrics}")
         if not metrics["issues"]:
