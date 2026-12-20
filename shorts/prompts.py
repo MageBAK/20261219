@@ -369,3 +369,20 @@ For a cooking comparison, describe the relevant ingredients or finished dishes.
 Avoid maps or symbols that assert unsupported facts. Never include words to be rendered."""
 PANEL_IMAGE = ("Single centered subject: {subject}, isolated against a dark studio background, "
                "dramatic rim lighting, high contrast, realistic textures, sharp focus, no text, no watermark")
+
+
+# Visual descriptions should preserve named entities without guessing their attributes.
+DEFAULTS["INTEREST_REVIEW"] += """
+Use names from the title or exact evidence when naming recognizable subjects.
+For example, use "standard national flag of Australia" rather than guessing its colors
+or adding a kangaroo. Use "standard national flag of the United Kingdom" for the UK.
+A flag may contain another flag as part of its official design. Do not remove it.
+For unknown subjects, describe only supported visible details or use a neutral metaphor.
+Do not describe invented logos, symbols, colors, identities or outcomes.
+Keep the JSON on one line."""
+_review_schema = output_schema
+def output_schema(name):
+    if name == "INTEREST_REVIEW":
+        return object_schema({key: STRING for key in
+                              ("point", "evidence", "why_it_matters", "visual_top", "visual_bottom")})
+    return _review_schema(name)
