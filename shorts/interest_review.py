@@ -4,7 +4,7 @@ import os
 import re
 from pathlib import Path
 from .plan import generate, read_object
-from .prompts import build_input, get_prompt, output_schema, TITLE_SAMPLING
+from .prompts import build_input, get_prompt, output_schema, TITLE_SAMPLING, ANALYSIS_SAMPLING
 from .progress import audit, log
 from .visual_review import collect_comments
 
@@ -73,7 +73,9 @@ def plan():
         try:
             inputs = build_input("INTEREST_REVIEW", original_title=title, comments=sample)
             raw = generate(get_prompt("INTEREST_REVIEW"), inputs, 350,
-                           response_schema=output_schema("INTEREST_REVIEW"), temperature=0.3)
+                           response_schema=output_schema("INTEREST_REVIEW"), sampling=ANALYSIS_SAMPLING)
+            audit("analysis_sampling", sampling=ANALYSIS_SAMPLING)
+            log("ANALYSIS PROFILE | temperature=0.05 | top_p=0.1 | presence=0")
             parsed = read_object(raw) or {}
             if all(isinstance(parsed.get(k), str) for k in result):
                 result = {k: parsed[k] for k in result}
