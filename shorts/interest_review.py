@@ -16,8 +16,9 @@ def plan():
     collected = collect_comments(source.get("video_id"))
     comments = sorted(collected["comments"], key=lambda c: (c["likes"], c["replies"]), reverse=True)
     sample = [{"text": c["text"], "likes": c["likes"], "replies": c["replies"]}
-              for c in comments[:20]]
+              for c in comments[:12]]
     title = source.get("title", "")
+    log(f"COLLECTION | video={source.get('video_id', 'unknown')} | collected={len(comments)} | selected={len(sample)}")
     result = {}
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
