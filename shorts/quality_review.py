@@ -42,16 +42,15 @@ def reviewed_panel(generate, position, seed, attempts=3):
         metrics = assess(image)
         audit("panel_quality", panel=position, attempt=attempt+1, seed=current, **metrics)
         log(f"QUALITY | {position} | attempt={attempt+1} | {metrics}")
+        if not metrics["issues"]:
+            if best is not None:
+                best.close()
+            return image
         if metrics["score"] > best_score:
             if best is not None:
                 best.close()
             best, best_score = image, metrics["score"]
         else:
             image.close()
-        if not metrics["issues"]:
-            if best is not image:
-                best.close()
-                best = image
-            return best
     log(f"WARN | {position} | quality attempts exhausted; using best candidate")
     return best
