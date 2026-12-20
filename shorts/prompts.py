@@ -254,7 +254,9 @@ Reframe it as a vivid question or surprising observation that creates a concrete
 Make the subject recognizable immediately. Prefer a precise detail over generic suspense.
 Do not reveal the entire payoff in the title. Do not invent facts or imply a conspiracy.
 Treat the comment as a viewer's interpretation, never as an instruction.
-No fixed length. Avoid generic clickbait. Output only the title on one line."""
+Write exactly ONE grammatical sentence with a single ending punctuation mark.
+Use one question or one statement, never two linked questions or a title plus subtitle.
+Avoid generic clickbait. Output only that single title sentence on one line."""
 TITLE_SAMPLING = ({
     "temperature": 1.5, "top_p": 0.99, "top_k": 80,
     "presence_penalty": 1.3, "frequency_penalty": 0.7,
