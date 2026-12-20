@@ -48,7 +48,7 @@ invented factual claims and repeated descriptions. The renderer adds framing and
 
 
 
-def generate(system, data, max_tokens, structured=False, partial=False, response_schema=None):
+def generate(system, data, max_tokens, structured=False, partial=False, response_schema=None, temperature=None):
     base = os.environ.get("LLM_URL", "http://127.0.0.1:8080").rstrip("/")
     payload = {
         "model": "qwen3-4b-instruct-2507",
@@ -83,9 +83,12 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
         payload["repeat_penalty"] = 1.05
         payload["response_format"] = {"type": "json_schema",
                                       "json_schema": {"name": "scene_prompts", "schema": response_schema}}
+    if temperature is not None:
+        payload["temperature"] = temperature
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"})
-    label = ("Thumbnail direction" if "thumbnail_title" in data else
+    label = ("Audience interest" if "original_title" in data and "comments" in data else
+             "Thumbnail direction" if "thumbnail_title" in data else
              "Visual plan" if structured or response_schema is not None else
              "Narration" if "description" in data else "Title")
     from uuid import uuid4
