@@ -1,4 +1,4 @@
-name: Audience Interest Review
+name: Audience Interest Analysis
 on:
   push:
     branches:
@@ -144,53 +144,22 @@ jobs:
           path: models/qwen.gguf
           key: ${{ steps.qwen-cache.outputs.cache-primary-key }}
 
-      - name: Install base thumbnail dependencies
+      - name: Install analysis dependencies
         run: python -m pip install --quiet .
-
-      - name: Install Python dependencies
-        id: install-python
-        continue-on-error: true
-        run: |
-          python -m shorts.ops run "CPU PyTorch" -- python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
-          python -m shorts.ops run "Python image dependencies" -- python -m pip install --disable-pip-version-check '.[image]'
-
-      - name: Restore SD-Turbo
-        id: sd-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
-          key: sd-turbo-stabilityai-diffusers-v2
-          restore-keys: |
-            sd-turbo-stabilityai-diffusers-
-
-      - name: Download SD-Turbo
-        id: download-sd
-        continue-on-error: true
-        if: steps.sd-cache.outputs.cache-hit != 'true'
-        run: |
-          python -m shorts.assets
-
-      - name: Save SD-Turbo cache
-        if: steps.sd-cache.outputs.cache-hit != 'true' && steps.download-sd.outcome == 'success'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
-          key: ${{ steps.sd-cache.outputs.cache-primary-key }}
 
       - name: Analyze title and audience comments
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: python -u -m shorts.ops interest-plan
 
-      - name: Generate English thumbnail comparison
-        env:
-          HF_HUB_OFFLINE: '1'
-        run: python -u -m shorts.interest_review render
-
-      - name: Upload English review
+      - name: Upload audience interest analysis
         uses: actions/upload-artifact@v6
         with:
-          name: interest-review-${{ github.run_id }}
-          path: output/
+          name: audience-interest-${{ github.run_id }}
+          path: |
+            output/source.json
+            output/interest_review.json
+            output/interest_review.md
+            output/prompt_audit.jsonl
           if-no-files-found: error
           retention-days: 7
