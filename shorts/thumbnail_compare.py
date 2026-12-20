@@ -2,9 +2,8 @@
 import json
 import re
 from pathlib import Path
-from PIL import Image, ImageOps
+from PIL import Image
 from .progress import log, audit
-from .fresh_direction import visual_subjects
 from .thumbnail_review import (generate_background, engraved_nameplate,
                                thumbnail_text, short_thumbnail_hook, PIPELINES)
 
@@ -39,43 +38,27 @@ def main():
     except OSError:
         log("WARN | thumbnail | original unavailable; comparison will omit it")
     hook = hook_from_title(title)
-    subject = report.get("image_prompt", "")
-    if not subject:
-        raise ValueError("Fresh thumbnail direction is missing")
     try:
-        analysis = report.get("analysis", {})
-        top_subject, bottom_subject = visual_subjects(title, analysis, source.get("title") or title)
-        # Generate the complete split-screen image in one diffusion call.
-        # No per-panel quality assessment or retry is performed.
-        top_prompt = str(top_subject).strip()
-        bottom_prompt = str(bottom_subject).strip()
-        prompt = (f"Vertical split-screen composition, sharp horizontal divider, "
-                  f"top half: {top_prompt}, bottom half: {bottom_prompt}, "
-                  "distinct scenes, cinematic lighting, no text, no watermark")
-        # Preserve the source's rendering medium through image-to-image conditioning.
-        prompt = ("Preserve the source image's visual medium, character design and game "
-                  "art style. " + prompt)
+        # Extract only palette and rendering-medium cues from the source.
+        # The source composition is never used as the generation canvas.
+        palette = []
         if original is not None:
-            # Keep the entire source frame visible in the conditioning canvas.
-            # The lower half provides a closer view of the same visual style.
-            reference = Image.new("RGB", (576, 1024), "#181818")
-            upper = ImageOps.pad(original, (576, 512), method=Image.Resampling.LANCZOS,
-                                 color="#181818")
-            lower = ImageOps.fit(original, (576, 512), method=Image.Resampling.LANCZOS,
-                                 centering=(0.35, 0.5))
-            reference.paste(upper, (0, 0))
-            reference.paste(lower, (0, 512))
-            upper.close()
-            lower.close()
-            try:
-                background = generate_background(prompt, reference, reference_prepared=True,
-                    reference_strength=0.55, reference_info={"mode": "source_style"}, seed=42)
-            finally:
-                reference.close()
-        else:
-            background = generate_background(prompt, None, fresh=True, seed=42)
-        codes = [None, None]
-        audit("thumbnail_single_image", prompt=prompt, attempts=1, quality_review=False)
+            colors = original.resize((96, 96)).quantize(colors=5).convert("RGB")
+            palette = ["#%02x%02x%02x" % rgb for _, rgb in
+                       sorted(colors.getcolors(96 * 96), reverse=True)[:5]]
+            colors.close()
+        context = json.dumps(source, ensure_ascii=False)
+        medium = ("Roblox game rendering, blocky Roblox avatars and game environments"
+                  if re.search(r"\bRoblox\b", context, re.I)
+                  else "match the visual medium and rendering style described by the source")
+        prompt = (f"{medium}, single cohesive vertical scene, "
+                  f"new title: {title}. Scene content: {narration}. "
+                  f"Source palette: {', '.join(palette)}. "
+                  "Reimagine the scene from the narration, cinematic composition, no text, no watermark.")
+        subject = prompt
+        background = generate_background(prompt, None, fresh=True, seed=42)
+        audit("thumbnail_single_image", prompt=prompt, attempts=1, quality_review=False,
+              style_palette=palette, source_medium=medium)
         result = engraved_nameplate(background, hook, placement="top")
         result.save(OUT / "new_thumbnail.png")
         input_data = {
@@ -87,7 +70,7 @@ def main():
         }
         output_data = {
             "title": title, "narration": narration, "thumbnail_hook": hook,
-            "image_prompt": subject, "panel_prompts": {"top": top_prompt, "bottom": bottom_prompt},
+            "image_prompt": subject, "style_palette": palette,
             "image": "new_thumbnail.png",
         }
         comparison_data = {
@@ -100,9 +83,9 @@ def main():
         (OUT / "thumbnail_review.json").write_text(json.dumps({
             "original_title": source.get("title"), "new_title": title,
             "narration": narration, "thumbnail_hook": hook,
-            "image_prompt": subject, "panel_prompts": {"top": top_prompt, "bottom": bottom_prompt},
-            "generation": "single_split_image", "flag_artwork_codes": codes,
-            "reference": "source-thumbnail.jpg" if original is not None else None, "comparison_source": "source-thumbnail.jpg", "image": "new_thumbnail.png",
+            "image_prompt": subject, "style_palette": palette,
+            "generation": "single_scene",
+            "style_reference": "source-thumbnail.jpg" if original is not None else None, "comparison_source": "source-thumbnail.jpg", "image": "new_thumbnail.png",
             "input_data": input_data, "output_data": output_data, "data_comparison": comparison_data
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         log(f"THUMBNAIL | generated | {hook} | new_thumbnail.png")
