@@ -75,7 +75,9 @@ def plan_with_server(mode="plan"):
                     print(tail(path), flush=True)
                     raise RuntimeError("Qwen server did not become ready")
                 log("ENGINE | Qwen ready")
-                if mode == "visual-plan":
+                if mode == "input-report":
+                    command = [sys.executable, "-u", "-m", "shorts.input_review"]
+                elif mode == "visual-plan":
                     command = [sys.executable, "-u", "-m", "shorts.visual_review", "plan"]
                 elif mode == "thumbnail-title":
                     command = [sys.executable, "-u", "-m", "shorts.thumbnail_review", "title"]
@@ -93,13 +95,15 @@ def main():
     def terminate(signum, frame):
         raise SystemExit(128 + signum)
     signal.signal(signal.SIGTERM, terminate)
-    if sys.argv[1:] in (["plan"], ["thumbnail-title"], ["visual-plan"]):
+    if sys.argv[1:] in (["plan"], ["thumbnail-title"], ["visual-plan"], ["input-report"]):
         mode = sys.argv[1]
         try:
             plan_with_server(mode)
         except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
             log(f"WARNING | Qwen unavailable | {type(exc).__name__}; using input-based plan")
-            if mode == "visual-plan":
+            if mode == "input-report":
+                command = [sys.executable, "-u", "-m", "shorts.input_review"]
+            elif mode == "visual-plan":
                 command = [sys.executable, "-u", "-m", "shorts.visual_review", "plan"]
             elif mode == "thumbnail-title":
                 command = [sys.executable, "-u", "-m", "shorts.thumbnail_review", "title"]
