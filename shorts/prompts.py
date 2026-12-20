@@ -53,3 +53,43 @@ DEFAULTS = {
 def get_prompt(name, **values):
     template = os.environ.get(f"SHORTS_{name}_PROMPT") or DEFAULTS[name]
     return template.format(**values) if values else template
+
+# Model input keys and output contracts live beside the prompt text.
+# Values are supplied at runtime by the pipeline.
+INPUTS = {
+    "VISION": ("image",),
+    "COMMENTS": ("comment_sample", "sample_size"),
+    "STORY": ("original_title", "description", "visual_observations", "audience_reactions", "category_id"),
+    "NARRATION": ("title", "description"),
+    "PLAN": ("title", "premise", "character_bible", "visual_style", "scene_lines"),
+    "THUMBNAIL_VISUAL": ("subject", "style"),
+    "THUMBNAIL_IMAGE": ("subject",),
+    "SCENE_IMAGE": ("subject", "framing", "style"),
+    "TRANSLATION": ("items",),
+}
+
+STORY_FIELDS = ("theme", "curiosity", "title", "premise", "character_bible", "visual_style",
+                "twist", "payoff", "thumbnail_visual", "thumbnail_lettering")
+STRING = {"type": "string"}
+
+def object_schema(properties):
+    return {"type": "object", "properties": properties, "required": list(properties),
+            "additionalProperties": False}
+
+def output_schema(name):
+    if name == "STORY":
+        return object_schema({key: STRING for key in STORY_FIELDS})
+    if name == "COMMENTS":
+        return object_schema({key: {"type": "array", "items": STRING, "maxItems": 4}
+                              for key in ("reactions", "questions", "caveats")})
+    if name == "PLAN":
+        return object_schema({"scenes": {"type": "array", "minItems": 6, "maxItems": 6,
+                                        "items": object_schema({"prompt": STRING})}})
+    if name == "TRANSLATION":
+        return object_schema({"translations": {"type": "array", "items": object_schema(
+            {"id": {"type": "integer"}, "ko": STRING})}})
+    return None  # Vision, narration and image prompts return unstructured output.
+
+def build_input(name, **values):
+    """Select declared runtime inputs in contract order."""
+    return {key: values[key] for key in INPUTS[name] if key in values}
