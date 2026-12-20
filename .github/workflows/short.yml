@@ -200,6 +200,27 @@ jobs:
           path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
           key: ${{ steps.sd-cache.outputs.cache-primary-key }}
 
+      - name: Restore style classifier cache
+        id: style-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/huggingface/hub/models--openai--clip-vit-base-patch32
+          key: clip-vit-base-patch32-style-v1
+
+      - name: Download style classifier
+        id: download-style
+        if: steps.style-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          python -c "from huggingface_hub import snapshot_download; snapshot_download('openai/clip-vit-base-patch32', allow_patterns=['*.json', '*.txt', '*.safetensors', '*.model'])"
+
+      - name: Save style classifier cache
+        if: steps.style-cache.outputs.cache-hit != 'true' && steps.download-style.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/huggingface/hub/models--openai--clip-vit-base-patch32
+          key: ${{ steps.style-cache.outputs.cache-primary-key }}
+
       - name: Generate fresh text-only thumbnail
         env:
           HF_HUB_OFFLINE: '1'
