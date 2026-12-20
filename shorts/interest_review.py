@@ -20,7 +20,7 @@ def recover_analysis(raw):
     """Recover complete string fields when a JSON response ends early."""
     decoder = json.JSONDecoder()
     fields = {}
-    for key in ("point", "evidence", "why_it_matters"):
+    for key in ("point", "evidence", "why_it_matters", "visual_top", "visual_bottom"):
         match = re.search(r'"' + key + r'"\s*:\s*', raw or "", re.I)
         if match:
             try:
@@ -93,27 +93,31 @@ def plan():
     title = source.get("title", "")
     log(f"COLLECTION | video={source.get('video_id', 'unknown')} | collected={len(comments)} | selected={len(sample)}")
     raw = ""
-    result = {"point": "", "evidence": "", "why_it_matters": "No usable comment was available."}
+    result = {"point": "", "evidence": "", "why_it_matters": "", "visual_top": "", "visual_bottom": ""}
     if sample and os.environ.get("SHORTS_OFFLINE") != "1":
         try:
             inputs = build_input("INTEREST_REVIEW", original_title=title, comments=sample)
-            raw = generate(get_prompt("INTEREST_REVIEW"), inputs, 192,
+            raw = generate(get_prompt("INTEREST_REVIEW"), inputs, 256,
                            sampling=ANALYSIS_SAMPLING, partial=True, raw_output=True)
-            log(f"ANALYSIS RAW | {raw}")
+            log(f"ANALYSIS RAW | {' '.join(raw.split())}")
+            audit("analysis_raw", raw=raw)
             audit("analysis_sampling", sampling=ANALYSIS_SAMPLING)
             log(f"ANALYSIS PROFILE | {ANALYSIS_SAMPLING}")
             parsed = {str(k).casefold(): v for k, v in (read_object(raw) or {}).items()}
             if not all(isinstance(parsed.get(k), str) for k in result):
                 parsed.update(recover_analysis(raw))
-            if all(isinstance(parsed.get(k), str) for k in result):
-                result = {k: parsed[k] for k in result}
-            else:
+            for key in result:
+                if isinstance(parsed.get(key), str):
+                    result[key] = parsed[key].strip()
+            if not result["point"]:
                 result["why_it_matters"] = "The model did not return a complete analysis."
         except Exception as exc:
             log(f"WARN | audience analysis | {type(exc).__name__}")
             result["why_it_matters"] = "Audience analysis was unavailable."
     elif sample:
         result["why_it_matters"] = "Audience analysis was offline."
+    log("ANALYSIS JSON | " + json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+    audit("analysis_result", **result)
     comment = sample[0]["text"] if sample else ""
     title_result = generate_title(title, result, comment)
     narration = generate_narration(title, title_result, result, comment)
