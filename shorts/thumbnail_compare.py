@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 from PIL import Image
 from .progress import log, audit
-from .fresh_direction import panel_prompt
+from .fresh_direction import panel_prompt, visual_subjects
 from .thumbnail_review import (generate_background, engraved_nameplate, comparison,
                                thumbnail_text, short_thumbnail_hook, PIPELINES)
 
@@ -44,8 +44,9 @@ def main():
         raise ValueError("Fresh thumbnail direction is missing")
     try:
         analysis = report.get("analysis", {})
-        top_prompt = panel_prompt(analysis.get("visual_top"), title)
-        bottom_prompt = panel_prompt(analysis.get("visual_bottom"), source.get("title") or title)
+        top_subject, bottom_subject = visual_subjects(title, analysis, source.get("title") or title)
+        top_prompt = panel_prompt(top_subject, title)
+        bottom_prompt = panel_prompt(bottom_subject, source.get("title") or title)
         top = generate_background(top_prompt, None, fresh=True, seed=42, panel="top")
         bottom = generate_background(bottom_prompt, None, fresh=True, seed=43, panel="bottom")
         background = Image.new("RGB", (top.width, top.height + bottom.height))
