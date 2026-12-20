@@ -287,3 +287,20 @@ NARRATION_SAMPLING = {
     "temperature": 1.3, "top_p": 0.98, "top_k": 70,
     "presence_penalty": 0.8, "frequency_penalty": 0.4,
 }
+
+# Text-only thumbnail direction. Source imagery is never used as SD conditioning.
+DEFAULTS["FRESH_THUMBNAIL"] = """Write one concrete English image prompt for a new vertical YouTube thumbnail.
+Base it on the generated title and narration. Describe visible subjects first, then
+their placement, action, setting, lighting and materials. Create a single clear focal
+contrast that expresses the title's curiosity. Use 35 to 50 words, comma-separated
+visual phrases. No source-image preservation, captions, logos, lettering or watermark.
+Output only the image prompt."""
+INPUTS["FRESH_THUMBNAIL"] = ("new_title", "narration", "interest_point")
+OUTPUT_FORMATS["FRESH_THUMBNAIL"] = "One English visual prompt"
+FLAG_THUMBNAIL = (
+    "British Union Jack flag on the left, Australian national blue ensign flag on the right, "
+    "Australian flag with small Union Jack in upper hoist and white Southern Cross stars, "
+    "two billowing woven fabric flags in a dramatic dark television quiz studio, "
+    "crimson white navy colors, bright rim lights, textured cloth folds, photorealistic, "
+    "vertical composition, no text, no watermark"
+)
