@@ -20,8 +20,10 @@ def classifier():
     import torch
     from transformers import CLIPModel, CLIPProcessor
     torch.set_num_threads(2)
-    processor = CLIPProcessor.from_pretrained(MODEL, local_files_only=True)
-    model = CLIPModel.from_pretrained(MODEL, local_files_only=True, use_safetensors=True).eval()
+    from huggingface_hub import snapshot_download
+    local_model = snapshot_download(MODEL, local_files_only=True)
+    processor = CLIPProcessor.from_pretrained(local_model, local_files_only=True)
+    model = CLIPModel.from_pretrained(local_model, local_files_only=True, use_safetensors=True).eval()
     return processor, model
 
 
