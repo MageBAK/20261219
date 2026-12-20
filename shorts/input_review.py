@@ -70,7 +70,10 @@ def report():
     from .plan import generate, read_object
     entries = collect_inputs()
     unique = list(dict.fromkeys(value for _, value in entries if language_text(value)))
-    translations = {}
+    from .prompts import default_translations
+    known = default_translations()
+    translations = {value: known[value] for value in unique if value in known}
+    unique_to_translate = [value for value in unique if value not in translations]
     batch, size = [], 0
 
     def translate(items):
@@ -89,7 +92,7 @@ def report():
         except Exception as exc:
             log(f"WARN | input translation | {type(exc).__name__}")
 
-    for value in unique:
+    for value in unique_to_translate:
         if batch and (size + len(value) > 2200 or len(batch) >= 12):
             translate(batch)
             batch, size = [], 0
