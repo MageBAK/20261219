@@ -75,10 +75,14 @@ def plan_with_server(mode="plan"):
                     print(tail(path), flush=True)
                     raise RuntimeError("Qwen server did not become ready")
                 log("ENGINE | Qwen ready")
-                command = ([sys.executable, "-u", "-m", "shorts.thumbnail_review", "title"]
-                           if mode == "thumbnail-title" else [sys.executable, "-u", "-m", "shorts", "plan"])
-                if mode == "plan" and Path("output/source.json").exists():
-                    command.extend(["--source", "output/source.json"])
+                if mode == "visual-plan":
+                    command = [sys.executable, "-u", "-m", "shorts.visual_review", "plan"]
+                elif mode == "thumbnail-title":
+                    command = [sys.executable, "-u", "-m", "shorts.thumbnail_review", "title"]
+                else:
+                    command = [sys.executable, "-u", "-m", "shorts", "plan"]
+                    if Path("output/source.json").exists():
+                        command.extend(["--source", "output/source.json"])
                 subprocess.run(command, check=True)
             finally:
                 stop(server)
@@ -89,16 +93,20 @@ def main():
     def terminate(signum, frame):
         raise SystemExit(128 + signum)
     signal.signal(signal.SIGTERM, terminate)
-    if sys.argv[1:] in (["plan"], ["thumbnail-title"]):
+    if sys.argv[1:] in (["plan"], ["thumbnail-title"], ["visual-plan"]):
         mode = sys.argv[1]
         try:
             plan_with_server(mode)
         except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
             log(f"WARNING | Qwen unavailable | {type(exc).__name__}; using input-based plan")
-            command = ([sys.executable, "-u", "-m", "shorts.thumbnail_review", "title"]
-                       if mode == "thumbnail-title" else [sys.executable, "-u", "-m", "shorts", "plan"])
-            if mode == "plan" and Path("output/source.json").exists():
-                command.extend(["--source", "output/source.json"])
+            if mode == "visual-plan":
+                command = [sys.executable, "-u", "-m", "shorts.visual_review", "plan"]
+            elif mode == "thumbnail-title":
+                command = [sys.executable, "-u", "-m", "shorts.thumbnail_review", "title"]
+            else:
+                command = [sys.executable, "-u", "-m", "shorts", "plan"]
+                if Path("output/source.json").exists():
+                    command.extend(["--source", "output/source.json"])
             subprocess.run(command, env={**os.environ, "SHORTS_OFFLINE": "1"}, check=False)
     elif len(sys.argv) >= 5 and sys.argv[1] == "run" and sys.argv[3] == "--":
         run_quiet(sys.argv[2], sys.argv[4:])
