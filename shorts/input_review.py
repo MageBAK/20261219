@@ -1,6 +1,6 @@
 """Export actual pipeline inputs with Korean translations for review."""
 import json
-from .prompts import get_prompt
+from .prompts import get_prompt, build_input, output_schema
 from pathlib import Path
 import re
 
@@ -77,15 +77,11 @@ def report():
         if not items:
             return
         payload = [{"id": index, "text": value} for index, value in enumerate(items)]
-        schema = {"type": "object", "properties": {"translations": {
-            "type": "array", "items": {"type": "object", "properties": {
-                "id": {"type": "integer"}, "ko": {"type": "string"}},
-                "required": ["id", "ko"], "additionalProperties": False}}},
-            "required": ["translations"], "additionalProperties": False}
+        schema = output_schema("TRANSLATION")
         try:
             raw = generate(
                 get_prompt("TRANSLATION"),
-                {"items": payload}, 2400, response_schema=schema)
+                build_input("TRANSLATION", items=payload), 2400, response_schema=schema)
             for item in read_object(raw).get("translations", []):
                 index = item.get("id")
                 if isinstance(index, int) and 0 <= index < len(items) and isinstance(item.get("ko"), str):
