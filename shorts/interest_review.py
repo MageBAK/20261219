@@ -22,7 +22,7 @@ def plan():
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
             inputs = build_input("INTEREST_REVIEW", original_title=title, comments=sample)
-            raw = generate(get_prompt("INTEREST_REVIEW"), inputs, 700,
+            raw = generate(get_prompt("INTEREST_REVIEW"), inputs, 1100,
                            response_schema=output_schema("INTEREST_REVIEW"))
             result = read_object(raw) or {}
         except Exception as exc:
@@ -48,6 +48,13 @@ def plan():
     lines.extend(["", "## Limitations", result["limitations"],
                   f"Comment sample: {len(sample)} of {len(comments)} collected; status: {collected['status']}."])
     (OUT / "interest_review.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    log(f"INPUT TITLE | {title}")
+    for index, comment in enumerate(sample, 1):
+        log(f"INPUT COMMENT {index} | likes={comment['likes']} | {comment['text']}")
+    log(f"TITLE FRAMING | {result['title_framing']}")
+    for point in result["interest_points"]:
+        log(f"INTEREST POINT | {point.get('point', '')} | evidence: {point.get('evidence', '')} | why: {point.get('why_it_matters', '')}")
+    log(f"LIMITATIONS | {result['limitations']}")
     log(f"INTEREST | {len(sample)} comments | {len(result['interest_points'])} points")
 
 
