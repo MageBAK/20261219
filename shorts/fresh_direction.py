@@ -16,6 +16,18 @@ def direction(title, narration, analysis, original_title):
     top = clean_subject(analysis.get("visual_top"), title or original_title)
     bottom = clean_subject(analysis.get("visual_bottom"),
                            analysis.get("point") or original_title or title)
+    # Preserve explicit named comparisons in flag quizzes even if visual descriptions drift.
+    if re.search(r"\bflags?\b", str(original_title), re.I):
+        match = re.search(r"\bcall(?:ing|ed)?\s+(?:the\s+)?([A-Za-z ]+?)\s+['\"]([A-Za-z ]+)['\"]",
+                          str(analysis.get("evidence", "")), re.I)
+        if match:
+            names = [part.strip() for part in match.groups()]
+            descriptions = {
+                "uk": "United Kingdom Union Jack, red upright cross over white diagonal crosses on navy",
+                "united kingdom": "United Kingdom Union Jack, red upright cross over white diagonal crosses on navy",
+                "australia": "Australian national flag, navy field, Union Jack upper left, white stars on right and lower left",
+            }
+            top, bottom = (descriptions.get(name.casefold(), f"national flag of {name}") for name in names)
     if not analysis.get("visual_top") or not analysis.get("visual_bottom"):
         log("WARN | visual contrast incomplete | using available context")
     prompt = UNIVERSAL_SPLIT.format(visual_top=top, visual_bottom=bottom)
