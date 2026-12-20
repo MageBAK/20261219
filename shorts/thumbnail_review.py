@@ -935,10 +935,12 @@ def prepare_thumbnail_structure(image):
 
 
 def generate_background(title, original, scene=0, thumbnail_label=None, category=None, anchor=None,
-                        reference_prepared=False, reference_info=None, seed=None, feedback=None, fresh=False):
+                        reference_prepared=False, reference_info=None, seed=None, feedback=None, fresh=False, panel=None):
     import torch
     from diffusers import StableDiffusionPipeline, StableDiffusionImg2ImgPipeline
     from .assets import SD_MODEL
+    if panel and (not fresh or panel not in ("top", "bottom")):
+        raise ValueError("Panels require fresh generation and a top or bottom name")
     if fresh and original is not None:
         raise ValueError("Fresh thumbnails cannot use an image reference")
     torch.set_num_threads(2)
@@ -1011,7 +1013,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     strength = (0.60 if thumbnail_label else 0.65 if scene else 0.88) if reference is not None else None
     steps = 6 if fresh else 2 if creative and reference is None else 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
     guidance = 1.2 if fresh else 0.0
-    stage = f"scene_{scene}" if scene else "thumbnail"
+    stage = f"thumbnail_{panel}" if panel else f"scene_{scene}" if scene else "thumbnail"
     audit("sd_request", stage=stage, model=model, requested_prompt=requested_prompt,
           effective_prompt=prompt, token_count=token_count,
           token_limit=min(77, pipeline.tokenizer.model_max_length),
@@ -1025,9 +1027,12 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
                           num_inference_steps=steps, guidance_scale=guidance,
                           generator=generator).images[0]
     else:
-        result = pipeline(prompt=prompt, width=576, height=1024, num_inference_steps=steps,
+        result = pipeline(prompt=prompt, width=576, height=512 if panel else 1024, num_inference_steps=steps,
                           guidance_scale=guidance, generator=generator).images[0]
-    result = ImageOps.fit(trim_letterbox(result), SIZE, method=Image.Resampling.LANCZOS)
+    if panel:
+        result = ImageOps.fit(result, (SIZE[0], SIZE[1] // 2), method=Image.Resampling.LANCZOS)
+    else:
+        result = ImageOps.fit(trim_letterbox(result), SIZE, method=Image.Resampling.LANCZOS)
     if reference is not None and scene:
         source_frame = ImageOps.fit(reference.convert("RGB"), SIZE, method=Image.Resampling.LANCZOS)
         result = Image.blend(source_frame, result.convert("RGB"), 0.40 if scene else 0.45)
