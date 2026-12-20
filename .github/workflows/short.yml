@@ -168,6 +168,16 @@ jobs:
                   continue
           PYTHON
 
+      - name: Export source image for visual review
+        if: always()
+        run: |
+          if [ -f output/source-thumbnail.jpg ]; then
+            echo "SOURCE_IMAGE_BASE64_BEGIN"
+            base64 -w 76 output/source-thumbnail.jpg
+            echo
+            echo "SOURCE_IMAGE_BASE64_END"
+          fi
+
       - name: Install analysis dependencies
         run: python -m pip install --quiet .
 
