@@ -67,14 +67,15 @@ def analyze():
 
 def plan():
     from .plan import TITLE, generate, clean_prose, usable_narration, read_object
-    from .thumbnail_review import assemble_scene_prompt, shared_atmosphere
+    from .thumbnail_review import assemble_scene_prompt, shared_atmosphere, visual_brief
     from .timing import scene_segments
     source = json.loads((OUT / "source.json").read_text(encoding="utf-8"))
     analysis = json.loads((OUT / "visual_analysis.json").read_text(encoding="utf-8"))
     observations = analysis.get("observations", {})
     evidence = {k: v["description"] for k, v in observations.items() if v.get("description")}
     context = {"original_title": source.get("title", ""), "visual_observations": evidence,
-               "category_id": source.get("category_id"), "description": str(source.get("description") or "")[:600]}
+               "category_id": source.get("category_id"), "description": visual_brief(source),
+               "popularity_metrics": {k: source.get(k) for k in ("chart_rank", "rank_source", "statistics", "weighted_score", "score_components", "published_at", "selection_reason")}}
     title = str(source.get("title") or "A Closer Look")
     narration = ""
     report = {}
@@ -141,11 +142,12 @@ def plan():
         scenes.append({"number": i+1, "reference_capture": index, "position": position,
                        "narration": segment["text"],
                        "prompt": assemble_scene_prompt(subject, position, anchor, source.get("category_id"))})
-    thumb = report.get("thumbnail_strategy") or evidence.get("thumbnail") or title
+    thumb = evidence.get("thumbnail") or evidence.get("capture_1") or title
     write("visual_theme.json", {"title": title, "analysis": report, "evidence": evidence,
           "popularity_note": "Appeal is a hypothesis; recommendation causes are unknown."})
     write("thumbnail_title.json", {"original_title": source.get("title", ""), "new_title": title})
     write("thumbnail_plan.json", {"title": title, "source_brief": title, "visual_prompt": thumb,
+                                  "thumbnail_strategy": report.get("thumbnail_strategy", ""),
                                   "visual_feedback": {}})
     write("scene_plan.json", {"narration": narration, "top_hook": title, "scenes": scenes})
     log(f"PLAN | title={title} | {len(narration.split())} words | six scenes")
@@ -153,6 +155,7 @@ def plan():
 
 def render():
     from .thumbnail_review import render_stage, download_captures, download_source, scene_sequence
+    os.environ["SHORTS_SKIP_FEEDBACK"] = "1"
     render_stage()
     source = json.loads((OUT / "source.json").read_text(encoding="utf-8"))
     plan_data = json.loads((OUT / "scene_plan.json").read_text(encoding="utf-8"))
