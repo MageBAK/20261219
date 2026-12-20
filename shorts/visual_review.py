@@ -25,7 +25,7 @@ def collect_comments(video_id):
     if not key or not re.fullmatch(r"[A-Za-z0-9_-]{11}", str(video_id or "")):
         return {"comments": [], "status": "unavailable"}
     comments, seen, errors = [], set(), []
-    for order, limit in (("relevance", 30), ("time", 20)):
+    for order, limit in (("relevance", 100),):
         params = {"part": "snippet", "videoId": video_id, "order": order,
                   "maxResults": limit, "textFormat": "plainText", "key": key}
         try:
