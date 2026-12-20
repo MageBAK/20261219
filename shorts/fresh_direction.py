@@ -12,7 +12,7 @@ def clean_subject(value, fallback):
     return " ".join((value or fallback).split()[:24]).strip(" .")
 
 
-def direction(title, narration, analysis, original_title):
+def visual_subjects(title, analysis, original_title):
     top = clean_subject(analysis.get("visual_top"), title or original_title)
     bottom = clean_subject(analysis.get("visual_bottom"),
                            analysis.get("point") or original_title or title)
@@ -28,6 +28,11 @@ def direction(title, narration, analysis, original_title):
                 "australia": "Australian national flag, navy field, Union Jack upper left, white stars on right and lower left",
             }
             top, bottom = (descriptions.get(name.casefold(), f"national flag of {name}") for name in names)
+    return top, bottom
+
+
+def direction(title, narration, analysis, original_title):
+    top, bottom = visual_subjects(title, analysis, original_title)
     if not analysis.get("visual_top") or not analysis.get("visual_bottom"):
         log("WARN | visual contrast incomplete | using available context")
     prompt = UNIVERSAL_SPLIT.format(visual_top=top, visual_bottom=bottom)
