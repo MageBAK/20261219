@@ -99,7 +99,9 @@ def plan():
     comment = sample[0]["text"] if sample else ""
     title_result = generate_title(title, result, comment)
     narration = generate_narration(title, title_result, result, comment)
-    report = {"original_title": title, "title_generation": title_result, "narration": narration, "comment_status": collected["status"],
+    from .fresh_direction import direction
+    image_prompt = direction(title_result.get("title") or title, narration.get("text", ""), result, title)
+    report = {"image_prompt": image_prompt, "original_title": title, "title_generation": title_result, "narration": narration, "comment_status": collected["status"],
               "analysis_raw": raw, "sample_size": len(sample), "collected_count": len(comments),
               "comment_sample": sample, "analysis": result}
     (OUT / "interest_review.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
