@@ -179,8 +179,6 @@ def plan():
                               audience_reactions=reactions, category_id=source.get("category_id"))
     brief = {}
     online = os.environ.get("SHORTS_OFFLINE") != "1"
-    fields = ("theme", "curiosity", "title", "premise", "character_bible", "visual_style",
-              "twist", "payoff", "thumbnail_visual", "thumbnail_lettering")
     if online:
         try:
             schema = output_schema("STORY")
@@ -200,9 +198,8 @@ def plan():
         try:
             raw = generate(
                 get_prompt("NARRATION"),
-                build_input("NARRATION", title=title, description=json.dumps(
-                    {"premise": premise, "character_bible": bible, "visual_style": style,
-                     "twist": brief.get("twist"), "payoff": brief.get("payoff")}, ensure_ascii=False)),
+                build_input("NARRATION", title=title, premise=premise, character_bible=bible,
+                            visual_style=style, twist=brief.get("twist"), payoff=brief.get("payoff")),
                 800, partial=True)
             narration = usable_narration(raw)
         except Exception as exc:
