@@ -954,8 +954,10 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
                       "soft light entering from the top edge, continuous smooth light gradient, "
                       "subtle dimensional shadow on lettering only, clean background")
         else:
+            subject = re.sub(r'["“][^"”]*["”]', "", subject)
+            subject = re.sub(r"\b(?:text|graphic|lettering|words)\s+(?:reading|saying|with the words).*?(?:[.!?]|$)", "", subject, flags=re.I)
             prompt = (f"{subject}, preserve source silhouette and composition, "
-                  "remove existing overlaid captions, preserve faces and actions, "
+                  "photographic scene, preserve faces and actions, "
                   "dimensional surfaces, coherent perspective, realistic depth, "
                   "directional light and contact shadows, "
                   f"{palette}, {style}, no text")
@@ -989,12 +991,13 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     reference, has_text = None, False
     if use_image_reference:
         if thumbnail_label:
-            reference = prepare_thumbnail_structure(original)
+            reference = (prepare_thumbnail_structure(original) if is_logo_card(original)
+                         else photo_reference(original))
         elif reference_prepared:
             reference = original
         else:
             reference, has_text = prepare_reference(original, thumbnail=not scene)
-    strength = (0.60 if thumbnail_label else 0.84 if scene else 0.88) if reference is not None else None
+    strength = (0.60 if thumbnail_label else 0.65 if scene else 0.88) if reference is not None else None
     steps = 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
     stage = f"scene_{scene}" if scene else "thumbnail"
     audit("sd_request", stage=stage, model=model, requested_prompt=requested_prompt,
@@ -1012,7 +1015,11 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     else:
         result = pipeline(prompt=prompt, width=576, height=1024, num_inference_steps=steps,
                           guidance_scale=0.0, generator=generator).images[0]
-    return ImageOps.fit(trim_letterbox(result), SIZE, method=Image.Resampling.LANCZOS)
+    result = ImageOps.fit(trim_letterbox(result), SIZE, method=Image.Resampling.LANCZOS)
+    if reference is not None and (scene or (thumbnail_label and not is_logo_card(original))):
+        source_frame = ImageOps.fit(reference.convert("RGB"), SIZE, method=Image.Resampling.LANCZOS)
+        result = Image.blend(source_frame, result.convert("RGB"), 0.40 if scene else 0.45)
+    return result
 
 
 def engraved_nameplate(image, label, placement="lower"):
@@ -1148,38 +1155,31 @@ def scene_overlay(frame, narration, hook, font_size, color):
                       fill="#FFFFFF", stroke_width=2, stroke_fill="#161616")
     return Image.alpha_composite(canvas, overlay).convert("RGB")
 
+def photo_reference(image):
+    """Remove the embedded video's top caption band before adding our own overlays."""
+    if image is None:
+        return None
+    inset = embedded_portrait(image)
+    if inset is None:
+        return prepare_thumbnail_structure(image)
+    # The source frame frequently contains a burned-in heading near its top.
+    # Crop the band and restore the vertical canvas without stretching people.
+    inset = inset.crop((0, round(inset.height * .13), inset.width, inset.height))
+    return ImageOps.fit(inset.convert("RGB"), (576, 1024), method=Image.Resampling.LANCZOS)
+
+
 def build_chained_reference(base_capture, original_thumb, prev_frame, is_after):
-    """Combine source geometry, source palette and the previous uncaptioned frame."""
-    size = (576, 1024)
-    base = None
-    if base_capture is not None:
-        base = prepare_thumbnail_structure(base_capture)
-    palette = None
-    if original_thumb is not None:
-        palette = ImageOps.fit(trim_letterbox(original_thumb), size, method=Image.Resampling.LANCZOS)
-        # Preserve colors while suppressing source thumbnail lettering.
-        palette = palette.resize((24, 42), Image.Resampling.BOX).resize(size, Image.Resampling.BICUBIC)
-        palette = palette.filter(ImageFilter.GaussianBlur(12))
-    if base is None:
-        base, palette = palette, None
-    if base is None and prev_frame is not None:
-        base = prev_frame.resize(size, Image.Resampling.LANCZOS)
-        prev_frame = None
+    """Keep each source capture dominant; use a closer crop for its paired shot."""
+    base = photo_reference(base_capture or original_thumb)
     if base is None:
         return None, {"mode": "text_only"}
-    if palette is not None:
-        base = Image.blend(base.convert("RGB"), palette.convert("RGB"), 0.20)
-    previous_weight = (0.15 if is_after else 0.0) if prev_frame is not None else 0.0
-    if prev_frame is not None:
-        previous = prev_frame.convert("RGB").resize(size, Image.Resampling.LANCZOS)
-        base = Image.blend(base.convert("RGB"), previous, previous_weight)
-    return base.convert("RGB"), {
-        "mode": "chained", "base_capture": base_capture is not None,
-        "source_palette": palette is not None, "previous_frame": prev_frame is not None,
-        "palette_blend": 0.20 if palette is not None else 0.0,
-        "previous_blend": previous_weight,
-    }
-
+    if is_after:
+        w, h = base.size
+        margin_x, margin_y = round(w * .055), round(h * .055)
+        base = base.crop((margin_x, margin_y, w - margin_x, h - margin_y)).resize(
+            (w, h), Image.Resampling.LANCZOS)
+    return base, {"mode": "source_capture", "base_capture": base_capture is not None,
+                  "close_crop": bool(is_after), "previous_blend": 0.0}
 
 def scene_sequence(original, captures, source, plan):
     directory = OUT / "scene_images"
@@ -1199,7 +1199,7 @@ def scene_sequence(original, captures, source, plan):
         index = scene["reference_capture"]
         reference = by_index.get(index, original)
         actual_index = index if index in by_index else None
-        if actual_index is not None and prepare_reference(reference)[1]:
+        if False and actual_index is not None and prepare_reference(reference)[1]:
             # Title cards contain no scene geometry. Use the nearest usable capture.
             alternatives = sorted(by_index, key=lambda n: abs(n - index))
             for alternative in alternatives:
