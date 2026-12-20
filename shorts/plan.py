@@ -108,17 +108,22 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
 
 
 def clean_prose(text):
-    """Reject symbol loops and strip lightweight formatting before speech."""
+    """Remove emoji while preserving punctuation and English contractions."""
     text = str(text or "").translate(str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"'}))
-    text = re.sub(r"\*\*|__|`", "", text)
+    text = re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0E\uFE0F\u200D\u20E3]", "", text)
+    text = re.sub(r"\*\*|__|\x60", "", text)
     text = re.sub(r"\[[^\]]{0,12}\]", " ", text)
-    text = re.sub(r"[^A-Za-z0-9\s$€£.,!?':;–—-]", " ", text)
+    text = re.sub(r"\b(that|it|he|she|there|what|who|here|where|how|let|we|you|they|I)\s+(s|re|ve|ll|d)\b",
+                  r"\1'\2", text, flags=re.I)
+    text = re.sub(r"[^\w\s$€£.,!?':;–—-]", " ", text, flags=re.UNICODE)
+    text = re.sub(r"\b(?:with|and|or)\s+(?:and|or)\s*(?=[,.!?]|$)", "", text, flags=re.I)
+    text = re.sub(r"\s+([,.!?;:])", r"\1", text)
+    text = re.sub(r",\s*,+", ",", text)
     text = " ".join(text.split())
     words = re.findall(r"[A-Za-z]+", text.lower())
     if len(words) < 4 or len(set(words)) < 4:
         return ""
     return text
-
 
 def usable_narration(raw):
     """Keep complete, non-repeating sentences from a long model response."""
