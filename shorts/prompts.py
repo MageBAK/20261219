@@ -298,8 +298,8 @@ Output only the image prompt."""
 INPUTS["FRESH_THUMBNAIL"] = ("new_title", "narration", "interest_point")
 OUTPUT_FORMATS["FRESH_THUMBNAIL"] = "One English visual prompt"
 FLAG_THUMBNAIL = (
-    "British Union Jack flag on the left, Australian national blue ensign flag on the right, "
-    "Australian flag with small Union Jack in upper hoist and white Southern Cross stars, "
+    "Two distinct national flags, left a British Union Jack, right an Australian blue ensign, "
+    "right flag white Southern Cross stars on navy field, small Union Jack in upper corner, "
     "two billowing woven fabric flags in a dramatic dark television quiz studio, "
     "crimson white navy colors, bright rim lights, textured cloth folds, photorealistic, "
     "vertical composition, no text, no watermark"
