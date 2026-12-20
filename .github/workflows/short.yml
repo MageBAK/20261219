@@ -205,14 +205,14 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/huggingface/hub/models--openai--clip-vit-base-patch32
-          key: clip-vit-base-patch32-style-v1
+          key: clip-vit-base-patch32-style-v2
 
       - name: Download style classifier
         id: download-style
         if: steps.style-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         run: |
-          python -c "from huggingface_hub import snapshot_download; snapshot_download('openai/clip-vit-base-patch32', allow_patterns=['*.json', '*.txt', '*.safetensors', '*.model'])"
+          python -c "from huggingface_hub import snapshot_download; snapshot_download('openai/clip-vit-base-patch32', revision='be35e1cf6ab51bb4daa2b1db53e9f543d4544b47', allow_patterns=['*.json', '*.txt', '*.safetensors', '*.model'])"
 
       - name: Save style classifier cache
         if: steps.style-cache.outputs.cache-hit != 'true' && steps.download-style.outcome == 'success'
