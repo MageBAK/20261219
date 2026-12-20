@@ -217,7 +217,6 @@ jobs:
             output/interest_review.md
             output/prompt_audit.jsonl
             output/new_thumbnail.png
-            output/thumbnail_comparison.png
             output/thumbnail_review.json
           if-no-files-found: error
           retention-days: 7
