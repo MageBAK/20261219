@@ -16,6 +16,22 @@ BANNED = re.compile(
     r"you won't believe|watch till the end|viral|crazy|hilarious|funny)\b", re.I)
 
 
+def recover_analysis(raw):
+    """Recover complete string fields when a JSON response ends early."""
+    decoder = json.JSONDecoder()
+    fields = {}
+    for key in ("point", "evidence", "why_it_matters"):
+        match = re.search(r'"' + key + r'"\s*:\s*', raw or "", re.I)
+        if match:
+            try:
+                value, _ = decoder.raw_decode(raw[match.end():])
+                if isinstance(value, str) and value.strip():
+                    fields[key] = value
+            except ValueError:
+                pass
+    return fields
+
+
 def validate_title(raw):
     title = str(raw or "").strip().replace("’", "'")
     if not title or "\n" in title or "\r" in title:
@@ -81,12 +97,14 @@ def plan():
     if sample and os.environ.get("SHORTS_OFFLINE") != "1":
         try:
             inputs = build_input("INTEREST_REVIEW", original_title=title, comments=sample)
-            raw = generate(get_prompt("INTEREST_REVIEW"), inputs, 96,
+            raw = generate(get_prompt("INTEREST_REVIEW"), inputs, 192,
                            sampling=ANALYSIS_SAMPLING, partial=True, raw_output=True)
             log(f"ANALYSIS RAW | {raw}")
             audit("analysis_sampling", sampling=ANALYSIS_SAMPLING)
             log(f"ANALYSIS PROFILE | {ANALYSIS_SAMPLING}")
             parsed = {str(k).casefold(): v for k, v in (read_object(raw) or {}).items()}
+            if not all(isinstance(parsed.get(k), str) for k in result):
+                parsed.update(recover_analysis(raw))
             if all(isinstance(parsed.get(k), str) for k in result):
                 result = {k: parsed[k] for k in result}
             else:
