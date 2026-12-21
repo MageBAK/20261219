@@ -26,16 +26,14 @@ def request(url, *, token=None, method="GET", body=None):
 
 
 def eligible(item, now):
+    """Use duration as the Shorts proxy, within the requested 24-hour chart window."""
     from datetime import datetime
-    from .collect import duration_seconds, english
+    from .collect import duration_seconds
     try:
-        snippet = item["snippet"]
-        published = datetime.fromisoformat(snippet["publishedAt"].replace("Z", "+00:00"))
+        published = datetime.fromisoformat(item["snippet"]["publishedAt"].replace("Z", "+00:00"))
         age_hours = (now - published).total_seconds() / 3600
         duration = duration_seconds(item["contentDetails"]["duration"])
-        return (0 <= age_hours <= 24 and 0 < duration <= 60 and english(snippet)
-                and snippet.get("liveBroadcastContent", "none") == "none"
-                and not item.get("liveStreamingDetails"))
+        return 0 <= age_hours <= 24 and 0 < duration <= 60
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return False
 
