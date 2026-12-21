@@ -17,9 +17,29 @@ Return only the JSON object with scene_visual."""
 UI = re.compile(r"\b(?:banner|logo|caption|subtitle|chat|interface|screen|clock|timestamp|overlay|lettering|watermark|text|ui|live\s+stream)\b", re.I)
 
 
+RENDER_TERMS = re.compile(r"\b(?:3D|2D|8K|4K|1080p|720p)\b", re.I)
+TIMESTAMP = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
+WRITTEN = re.compile(r"\b(?:neon\s+signs?|signs?\s+(?:flash|reading)|written|slogan|spells?\s+out)\b|[\"“”]", re.I)
+
+
+def scene_rejection(value):
+    if not isinstance(value, str) or not value.strip():
+        return "empty"
+    if TIMESTAMP.search(value):
+        return "timestamp"
+    if UI.search(value) or WRITTEN.search(value):
+        return "interface"
+    if re.search(r"\b[A-Za-z]+\d+\w*|\b\d+[A-Za-z]+\w*", RENDER_TERMS.sub("", value)):
+        return "numeric"
+    if not 12 <= len(value.split()) <= 20:
+        return "word_count"
+    if len(value.splitlines()) > 1:
+        return "multiline"
+    return ""
+
+
 def valid_scene(value):
-    return (isinstance(value, str) and 12 <= len(value.split()) <= 20
-            and not UI.search(value) and not re.search(r"[\d\n]", value))
+    return not scene_rejection(value)
 
 
 def fallback_scene(title, narration, style):
@@ -31,6 +51,8 @@ def fallback_scene(title, narration, style):
                 sentence, re.I):
             return sentence
     context = (title + " " + narration).lower()
+    if "roblox" in style.lower():
+        return "A single blocky Roblox avatar explores a colorful game town, framed waist-up with an expressive face."
     if "town" in context or "city" in context:
         subject = "a blocky avatar" if "roblox" in style.lower() else "a curious figure"
         return f"A {subject[2:] if subject.startswith('a ') else subject} explores a lively town square surrounded by colorful buildings."
@@ -61,7 +83,6 @@ def extract_style():
 
 def main():
     from PIL import Image
-    from .style_reference import style_cue
     from .plan import generate, read_object
 
     report = json.loads((OUT / "interest_review.json").read_text(encoding="utf-8"))
@@ -80,11 +101,13 @@ def main():
             scene = str(read_object(raw).get("scene_visual") or "").strip()
         except Exception as exc:
             log(f"WARN | scene planning | {type(exc).__name__}")
-    fallback = not valid_scene(scene)
+    rejected_scene = scene
+    reason = scene_rejection(scene)
+    fallback = bool(reason)
     if fallback:
         scene = fallback_scene(title, narration, style)
     result = {"rendering_style": style, "palette": palette, "scene_visual": scene,
-              "used_fallback": fallback}
+              "used_fallback": fallback, "rejection_reason": reason, "model_scene": rejected_scene}
     audit("single_scene_plan", input=data, **result)
     (OUT / "scene_plan.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     log(f"SCENE | {scene} | fallback={fallback}")
