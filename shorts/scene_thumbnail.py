@@ -95,11 +95,14 @@ def plan():
         words = [w for w in words if w not in {"THE", "A", "AN", "THAT", "IS", "IT"} and not has_profanity(w)]
         top = top or clean_label(" ".join(words[:2]), 1, 2) or "HIDDEN STORY"
         badge = badge or clean_label(" ".join(words[2:5]), 1, 3, emphatic=True) or "WHAT CHANGED?"
-    from .creative_story import date_error
+    from .creative_story import date_error, fiction_error
     story_input = story.get("input", {})
     seed = story_input.get("core_seed", "")
     if date_error(top + " " + badge, story_input.get("subject_context", ""), seed):
         top, badge = "RELEASE DATE", "FAN THEORY?"
+    elif story.get("mode") == "story" and fiction_error(top + " " + badge):
+        top = clean_label(" ".join(story["title"].split()[:2]), 1, 2) or "HIDDEN CLUE"
+        badge = "WHAT CHANGED?"
     if cue and "roblox" in style.lower():
         visual = re.sub(r"\b(?:overhead view|bird['’]?s[- ]eye view|top[- ]down view|above a mysterious town)\b",
                         "", visual, flags=re.I).strip(" ,.")
@@ -113,6 +116,7 @@ def plan():
         visual = anchor + (", " + visual if visual else "")
     if story.get("fallback") == "bridge_clock":
         top, badge = "ONE STEP", "REWINDS TIME?"
+    if story.get("fallback") == "bridge_clock" or (story_input.get("setting") and "roblox" in style.lower()):
         visual = ("a lone blocky adventurer in a scarlet hoodie, black hair, on a wooden "
                   "suspension bridge in a moonlit pine forest, golden pocket watch, teal mist")
     prompt = f"{style}, {visual.rstrip(' .')}, cinematic lighting"

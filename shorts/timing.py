@@ -108,6 +108,11 @@ def scene_segments(text, count=6):
     from functools import lru_cache
     words = str(text or "").split()
     n = len(words)
+    # Match Piper sentence boundaries exactly for the standard one-sentence-per-shot story.
+    stops = [i for i, word in enumerate(words, 1) if word.endswith((".", "?", "!"))]
+    if len(stops) == count and stops[-1] == n:
+        return [{"text": " ".join(words[a:b]), "word_start": a, "word_end": b}
+                for a, b in zip([0] + stops, stops)]
     ideal = n / count
     minimum = min(3, n // count)
 
@@ -141,6 +146,7 @@ def caption_groups(words, segments, spans=()):
                 seconds = words[b-1]["end"] - words[a]["start"]
                 score = 80 if b == a+1 else abs(3 - (b-a))
                 score += max(0, length-19) * 2 + max(0, 0.58-seconds) * 24
+                score += 9 * (normalized(texts[b-1]) in {"this", "that", "these", "your", "the", "a", "an"})
                 score += 10 * sum(t.endswith((".", "?", "!")) for t in texts[a:b-1])
                 # Keep the model's highlighted phrase contiguous and last when possible.
                 for first, last in spans:

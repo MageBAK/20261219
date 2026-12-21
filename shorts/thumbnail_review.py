@@ -1016,7 +1016,12 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     strength = (0.60 if thumbnail_label else 0.65 if scene else 0.88) if reference is not None else None
     if reference is not None and reference_strength is not None:
         strength = max(0.05, min(float(reference_strength), 1.0))
+    portrait = fresh and not panel and not square
+    width, height = (576, 1024) if not (panel or square) else (512 if fresh and square else 576, 512)
     steps = 2 if fresh else 2 if creative and reference is None else 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
+    if portrait:
+        steps = int(os.environ.get("SD_THUMBNAIL_STEPS", "6"))
+        pipeline.enable_vae_tiling()
     guidance = 0.0
     from .prompts import PANEL_NEGATIVE
     negative = PANEL_NEGATIVE if panel else None
@@ -1032,18 +1037,21 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
           prompt_modified=prompt != requested_prompt, reference_used=reference is not None,
           reference_has_text=has_text, strength=strength, steps=steps,
           guidance_scale=guidance, negative_prompt=negative, seed=seed, reference_info=reference_info,
-          width=512 if fresh and not panel else 576, height=512 if panel or square else 768 if fresh else 1024,
+          width=width, height=height,
           source_structure_used=bool(thumbnail_label and reference is not None))
-    log(f"IMAGE INPUT | {stage} | {token_count} tokens")
+    log(f"IMAGE INPUT | {stage} | {token_count} tokens | native={width}x{height} | steps={steps}")
     with timed("sd_infer"):
         if reference is not None:
             result = pipeline(prompt=prompt, image=reference, strength=strength,
                               num_inference_steps=steps, guidance_scale=guidance,
                               negative_prompt=negative, generator=generator).images[0]
         else:
-            result = pipeline(prompt=prompt, width=512 if fresh and not panel else 576,
-                              height=512 if panel or square else 768 if fresh else 1024, num_inference_steps=steps,
+            result = pipeline(prompt=prompt, width=width, height=height, num_inference_steps=steps,
                               guidance_scale=guidance, negative_prompt=negative, generator=generator).images[0]
+    if portrait:
+        from .images import finish_portrait
+        with result:
+            return finish_portrait(result, SIZE)
     if square and not panel:
         return result.convert("RGB")
     if panel:

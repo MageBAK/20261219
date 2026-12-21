@@ -291,7 +291,7 @@ def render(narration, plan, images, output, category=24):
             "-af", f"apad,atrim=duration={duration:.6f}", fitted)
         frame_counts = scene_frame_counts(narration, words, speech_duration, FPS, total_seconds=duration)
         segments = scene_segments(narration)
-        clock_story = creative and "clock" in narration.lower() and "bridge" in narration.lower()
+        clock_story = creative and plan.get("clock_reversal", False)
         clips = []
         for i, frame_count in enumerate(frame_counts):
             log(f"VIDEO | scene {i+1}/6 | {frame_count/FPS:.2f}s | pan and zoom")
@@ -354,6 +354,9 @@ def render(narration, plan, images, output, category=24):
         subs = tmp / "captions.ass"
         if creative:
             stream = overlays.caption_cards(words, segments, plan.get("highlights", []))
+            # The encoded video rounds up to a full frame. Hold the last card through that frame.
+            if stream and 0 <= duration - stream[-1]["end"] < 1 / FPS:
+                stream[-1]["end"] = duration
             inputs = overlays.frame_sequence(tmp / "cards", stream, total_frames)
             caption_args = ["-framerate", str(FPS), "-i", inputs, "-filter_complex_threads", "1",
                             "-filter_complex", f"[0:v][2:v]overlay=0:{overlays.STRIP_Y}:shortest=1[v]",

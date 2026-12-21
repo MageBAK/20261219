@@ -15,19 +15,37 @@ class OverlayTests(unittest.TestCase):
     sentence = "The hands jump forward with every step."
 
     @patch("shorts.plan.generate")
-    def test_copy_and_tag_boundaries(self, generate):
+    def test_json_phrase_boundaries(self, generate):
         scenes = scene_segments(self.sentence, 1)
-        generate.return_value = "The hands <hl>jump forward</hl> with every step."
+        generate.return_value = json.dumps({"highlights": ["jump forward"]})
         spans = overlays.tag_spans(scenes)
         self.assertEqual(spans, [[2, 4]])
         words = word_times(self.sentence, [], 2.8)
         cards = overlays.caption_cards(words, scenes, spans)
         self.assertEqual(cards[0]["lines"], ["THE HANDS", "JUMP FORWARD"])
         self.assertEqual(" ".join(c["text"] for c in cards), self.sentence)
-        for bad in ("The hands <hl>jump</hl>.", "The hands j<hl>ump</hl> forward with every step.",
-                    "The hands <hl>jump forward with</hl> every step."):
-            generate.return_value = bad
-            self.assertEqual(overlays.tag_spans(scenes), [])
+        schema = generate.call_args.kwargs["response_schema"]["properties"]["highlights"]
+        self.assertEqual((schema["minItems"], schema["maxItems"]), (1, 1))
+        self.assertIn("jump forward", schema["items"]["enum"])
+        for bad in ("jumps", "ump", "jump forward with", None, [], "unrelated"):
+            generate.return_value = json.dumps({"highlights": [bad]})
+            self.assertEqual(overlays.tag_spans(scenes), [[6, 7]])
+
+    @patch("shorts.plan.generate")
+    def test_invalid_picks_recover_independently(self, generate):
+        text = "Could that clock be hiding a release date? " + self.sentence
+        scenes = scene_segments(text, 2)
+        generate.return_value = json.dumps({"highlights": ["hide", "jump forward"]})
+        self.assertEqual(overlays.tag_spans(scenes), [[7, 8], [10, 12]])
+        generate.return_value = json.dumps({"highlights": ["release date", "jump forward"]})
+        spans = overlays.tag_spans(scenes)
+        self.assertEqual(spans, [[6, 8], [10, 12]])
+        cards = overlays.caption_cards(word_times(text, [], 5), scenes, spans)
+        self.assertEqual(" ".join(c["text"] for c in cards), text)
+        for span in spans:
+            self.assertIn(span, [[c["emphasis_start"], c["word_end"]] for c in cards])
+        generate.side_effect = OSError
+        self.assertEqual(overlays.tag_spans(scenes), [[7, 8], [14, 15]])
 
     def test_no_reordering_or_lost_words(self):
         words = word_times(self.sentence, [], 2.8)

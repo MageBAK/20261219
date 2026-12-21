@@ -168,6 +168,7 @@ jobs:
 
       - name: Generate one new thumbnail
         env:
+          SD_THUMBNAIL_STEPS: '6'
           HF_HUB_DISABLE_PROGRESS_BARS: '1'
         run: python -u -m shorts.scene_thumbnail render
 
@@ -178,9 +179,9 @@ jobs:
 
       - name: Render narrated vertical video
         env:
-          SD_WIDTH: '512'
-          SD_HEIGHT: '768'
-          SD_STEPS: '2'
+          SD_WIDTH: '576'
+          SD_HEIGHT: '1024'
+          SD_STEPS: '4'
           SD_GUIDANCE_SCALE: '0'
         run: python -u -m shorts.creative_video render
 

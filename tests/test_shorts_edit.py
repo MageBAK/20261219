@@ -33,6 +33,35 @@ class EditTests(unittest.TestCase):
             phrase_captions(path, words, segments)
             self.assertNotIn("NARRATOR", path.read_text())
 
+    def test_fiction_prompt_safeguards(self):
+        from shorts.creative_story import fiction_error, FICTION_SCHEMA
+        import re
+        pattern = FICTION_SCHEMA["properties"]["narration"]["pattern"]
+        for invalid in ("The clock reads 3:14 AM.", "Tomorrow: the clock stops.", "Day 4"):
+            self.assertIsNone(re.fullmatch(pattern, invalid))
+            self.assertTrue(fiction_error(invalid))
+        for invalid in ("June first", "Last DECEMBER", "at midnight", "At five o'clock"):
+            self.assertTrue(fiction_error(invalid))
+        self.assertIsNone(fiction_error("Could the clock hold a clue?"))
+        self.assertIsNotNone(re.fullmatch(pattern, "Could the clock hold a clue?"))
+
+    def test_native_portrait_and_sharpening(self):
+        from shorts.images import finish_portrait
+        from PIL import Image, ImageDraw, ImageFilter, ImageChops
+        image = Image.new("RGB", (576, 1024), "#707070")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((0, 0, 10, 1023), fill="red")
+        draw.rectangle((565, 0, 575, 1023), fill="blue")
+        draw.line((300, 0, 300, 1024), fill="#a8a8a8", width=2)
+        result = finish_portrait(image)
+        enlarged = image.resize((1080, 1920), Image.Resampling.LANCZOS)
+        self.assertEqual(result.size, (1080, 1920))
+        self.assertEqual(result.getpixel((0, 0)), (255, 0, 0))
+        self.assertEqual(result.getpixel((1079, 1919)), (0, 0, 255))
+        expected = enlarged.filter(ImageFilter.UnsharpMask(radius=1.5, percent=130, threshold=3))
+        self.assertIsNone(ImageChops.difference(expected, result).getbbox())
+        self.assertIsNotNone(ImageChops.difference(enlarged, result).getbbox())
+
     def test_unverified_date(self):
         seed = "Release date speculation: December 27th"
         self.assertIsNotNone(date_error("It launches on December 26.", "", seed))

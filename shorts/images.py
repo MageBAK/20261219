@@ -7,6 +7,16 @@ from .styles import NEGATIVE, style, WIDTH, HEIGHT
 from .progress import log, activity, audit
 
 
+def finish_portrait(image, size=(WIDTH, HEIGHT)):
+    """Preserve the full native 9:16 composition and sharpen once, before overlays."""
+    from PIL import Image, ImageFilter, ImageOps
+
+    if image.size == size:
+        return image.copy()
+    with ImageOps.fit(image, size, method=Image.Resampling.LANCZOS) as scaled:
+        return scaled.filter(ImageFilter.UnsharpMask(radius=1.5, percent=130, threshold=3))
+
+
 def fallback_images(directory, plan):
     from PIL import Image, ImageDraw
     directory = Path(directory)
@@ -42,15 +52,13 @@ def generate_images(plan, directory, category=None, strict=False):
         import torch
         from diffusers import StableDiffusionPipeline
 
-        from PIL import Image
-
         device = "cuda" if torch.cuda.is_available() else "cpu"
         dtype = torch.float16 if device == "cuda" else torch.float32
         model = os.environ.get("SD_MODEL", SD_MODEL)
         config = {"requires_safety_checker": False, "use_safetensors": True} if model == SD_MODEL else {}
         image_width = int(os.environ.get("SD_WIDTH", "576"))
         image_height = int(os.environ.get("SD_HEIGHT", "1024"))
-        steps = int(os.environ.get("SD_STEPS", "1"))
+        steps = int(os.environ.get("SD_STEPS", "4"))
         log(f"MODEL | SD-Turbo | device={device} | native={image_width}x{image_height} | output={WIDTH}x{HEIGHT} | steps={steps}")
         with activity("SD-Turbo / loading model"):
             pipeline = StableDiffusionPipeline.from_pretrained(model, torch_dtype=dtype, **config).to(device)
@@ -86,16 +94,15 @@ def generate_images(plan, directory, category=None, strict=False):
                 style_cue = str(plan.get("rendering_style") or "")
                 prompt = f"{style_cue}, {subject}, {lighting}, clean composition" if style_cue else f"{subject}, {continuity}, {lighting}, {framing}, unmarked surfaces, no signs or lettering"
                 seed = 42 + i - 1
-            audit("video_image", scene=i, prompt=prompt, seed=seed)
+            audit("video_image", scene=i, prompt=prompt, seed=seed, width=image_width,
+                  height=image_height, steps=steps, resize="lanczos_unsharp")
             options = {"negative_prompt": NEGATIVE} if guidance > 1 else {}
             with activity(f"Image / scene {i}/{len(plan['scenes'])}"):
                 image = pipeline(prompt=prompt, width=image_width, height=image_height, num_inference_steps=steps,
                                  guidance_scale=guidance, generator=torch.Generator(device=device).manual_seed(seed),
                                  **options).images[0]
-            from PIL import ImageOps
-            with ImageOps.fit(image, (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS) as full_size:
-                full_size.save(directory / f"{i:02d}.png")
-            image.close()
+            with image, finish_portrait(image) as full_size:
+                full_size.save(directory / f"{i:02d}.png", compress_level=2)
     except Exception as exc:
         if strict:
             raise
