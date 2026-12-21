@@ -66,8 +66,8 @@ def eligible(item, now):
         return False
 
 
-def choose(seen, now, chart):
-    """Choose the first eligible unseen video in YouTube's chart order."""
+def choose(now, chart):
+    """Choose the first eligible video in YouTube's chart order."""
     page = None
     rank = 0
     for _ in range(4):
@@ -75,7 +75,7 @@ def choose(seen, now, chart):
         for item in result.get("items", []):
             rank += 1
             video_id = item.get("id", "")
-            if ID.fullmatch(video_id) and video_id not in seen and eligible(item, now):
+            if ID.fullmatch(video_id) and eligible(item, now):
                 return video_id, rank
         page = result.get("nextPageToken")
         if not page:
@@ -93,8 +93,9 @@ def main():
         if page:
             params["pageToken"] = page
         return request("https://www.googleapis.com/youtube/v3/videos?" + urlencode(params))
-    video_id, rank = choose(seen, datetime.now(timezone.utc), chart)
-    seen.append(video_id)
+    video_id, rank = choose(datetime.now(timezone.utc), chart)
+    if video_id not in seen:
+        seen.append(video_id)
     content = base64.b64encode(json.dumps({"video_ids": seen}, indent=2).encode()).decode()
     body = {"message": "Record selected YouTube video " + video_id, "branch": BRANCH, "content": content}
     if sha:
@@ -102,7 +103,7 @@ def main():
     request(base + "/contents/" + PATH, token=token, method="PUT", body=body)
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
         env.write("SOURCE_VIDEO_ID=" + video_id + "\n")
-    print("Selected new video:", video_id, "| US mostPopular rank:", rank, "| age <= 24h")
+    print("Selected video:", video_id, "| US mostPopular rank:", rank, "| age <= 24h")
 
 
 if __name__ == "__main__":
