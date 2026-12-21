@@ -1,4 +1,5 @@
 """Classify thumbnail rendering style without reusing its composition."""
+import re
 from functools import lru_cache
 from .progress import log, timed
 
@@ -46,6 +47,10 @@ def style_cue(image, source):
                     scores = model(**inputs).logits_per_image[0].softmax(dim=0)
             index = int(scores.argmax())
             log(f"STYLE | {STYLES[index]} | score={float(scores[index]):.3f}")
+            context = " ".join(str(source.get(k) or "") for k in ("title", "description"))
+            if re.search(r"\broblox\b", context, re.I) and index in (0, 1, 2, 3, 5):
+                log("STYLE | Roblox source context disambiguates 3D classification")
+                return STYLES[0]
             return STYLES[index]
         except Exception as exc:
             log(f"WARN | style classifier unavailable | {type(exc).__name__} | {str(exc)[:250]}")
