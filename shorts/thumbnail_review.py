@@ -984,14 +984,16 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     generator = torch.Generator(device=device).manual_seed(seed)
     # The thumbnail now uses the source image as structural conditioning.
     use_image_reference = original is not None
+    from .progress import timed
     key = (model, device, use_image_reference)
-    if key not in PIPELINES:
-        if use_image_reference:
-            PIPELINES[key] = StableDiffusionImg2ImgPipeline.from_pretrained(model, **options).to(device)
-        else:
-            PIPELINES[key] = StableDiffusionPipeline.from_pretrained(
-                model, requires_safety_checker=False, **options).to(device)
-        PIPELINES[key].set_progress_bar_config(disable=True)
+    with timed("sd_load"):
+        if key not in PIPELINES:
+            if use_image_reference:
+                PIPELINES[key] = StableDiffusionImg2ImgPipeline.from_pretrained(model, **options).to(device)
+            else:
+                PIPELINES[key] = StableDiffusionPipeline.from_pretrained(
+                    model, requires_safety_checker=False, **options).to(device)
+            PIPELINES[key].set_progress_bar_config(disable=True)
     pipeline = PIPELINES[key]
     requested_prompt = prompt
     prompt = (fit_thumbnail_prompt(pipeline.tokenizer, requested_prompt) if fresh else
@@ -1014,8 +1016,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     strength = (0.60 if thumbnail_label else 0.65 if scene else 0.88) if reference is not None else None
     if reference is not None and reference_strength is not None:
         strength = max(0.05, min(float(reference_strength), 1.0))
-    steps = 6 if fresh else 2 if creative and reference is None else 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
-    guidance = 1.2 if fresh else 0.0
+    steps = 2 if fresh else 2 if creative and reference is None else 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
+    guidance = 0.0
     from .prompts import PANEL_NEGATIVE
     negative = PANEL_NEGATIVE if panel else None
     stage = f"thumbnail_{panel}" if panel else f"scene_{scene}" if scene else "thumbnail"
@@ -1027,13 +1029,14 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
           guidance_scale=guidance, negative_prompt=negative, seed=seed, reference_info=reference_info,
           source_structure_used=bool(thumbnail_label and reference is not None))
     log(f"IMAGE INPUT | {stage} | {token_count} tokens")
-    if reference is not None:
-        result = pipeline(prompt=prompt, image=reference, strength=strength,
-                          num_inference_steps=steps, guidance_scale=guidance,
-                          negative_prompt=negative, generator=generator).images[0]
-    else:
-        result = pipeline(prompt=prompt, width=576, height=512 if panel else 1024, num_inference_steps=steps,
-                          guidance_scale=guidance, negative_prompt=negative, generator=generator).images[0]
+    with timed("sd_infer"):
+        if reference is not None:
+            result = pipeline(prompt=prompt, image=reference, strength=strength,
+                              num_inference_steps=steps, guidance_scale=guidance,
+                              negative_prompt=negative, generator=generator).images[0]
+        else:
+            result = pipeline(prompt=prompt, width=576, height=512 if panel else 1024, num_inference_steps=steps,
+                              guidance_scale=guidance, negative_prompt=negative, generator=generator).images[0]
     if panel:
         result = ImageOps.fit(result, (SIZE[0], SIZE[1] // 2), method=Image.Resampling.LANCZOS)
     else:
@@ -1067,7 +1070,8 @@ def engraved_nameplate(image, label, placement="lower"):
         energy = float(np.mean(np.hypot(gx[sl], gy[sl])))
         return energy + abs(ratio - 0.70) * 3
 
-    ratio = (min((0.10, 0.15, 0.19), key=region_cost) if placement == "top" else
+    ratio = (min((0.10, 0.15, 0.19, 0.65, 0.72, 0.80), key=region_cost) if placement == "auto" else
+             min((0.10, 0.15, 0.19), key=region_cost) if placement == "top" else
              min((0.62, 0.68, 0.74, 0.80), key=region_cost))
     cy = round(SIZE[1] * ratio)
     sl = np.s_[max(0, cy-half_h):min(SIZE[1], cy+half_h), 110:970]
