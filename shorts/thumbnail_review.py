@@ -1027,8 +1027,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     width, height = (576, 1024) if not (panel or square) else (512 if fresh and square else 576, 512)
     steps = 2 if fresh else 2 if creative and reference is None else 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
     if portrait:
-        width = int(os.environ.get("SD_THUMBNAIL_WIDTH", "792"))
-        height = int(os.environ.get("SD_THUMBNAIL_HEIGHT", "1408"))
+        width = int(os.environ.get("SD_THUMBNAIL_WIDTH", "720"))
+        height = int(os.environ.get("SD_THUMBNAIL_HEIGHT", "1280"))
         steps = int(os.environ.get("SD_THUMBNAIL_STEPS", "6"))
         pipeline.enable_vae_tiling()
     guidance = 0.0

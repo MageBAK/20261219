@@ -137,6 +137,79 @@ class UniversalTests(unittest.TestCase):
         self.assertNotIn("person in blue coat", prompt)
         self.assertIn("red clock",prompt)
 
+    def test_subject_appears_once_when_action_and_background_repeat_it(self):
+        profile = self.profile("angular matte 3d render", "blue light", "a brass bell", "studio")
+        for action, background, expected in [
+            ("the silver bell swings gently", "dark wall", "swings gently"),
+            ("a bell swings against a dark wall", "a dark wall", "swings against a dark wall"),
+            ("silver bell", "the silver bell", "one silver bell"),
+        ]:
+            with self.subTest(action=action):
+                prompt = build_universal_sd_prompt(
+                    profile, action, "tight close-up", "detail", FakeTokenizer(),
+                    shot_subject="a single silver bell", shot_background=background)
+                self.assertIn("one silver bell", prompt)
+                self.assertIn(expected, prompt)
+                self.assertEqual(prompt.split().count("one"), 1)
+                self.assertEqual(prompt.count("bell"), 1)
+                self.assertLessEqual(prompt.count("dark wall"), 1)
+                self.assertIn("blue light", prompt)
+
+    def test_distinct_action_detail_survives_subject_cleanup(self):
+        profile = self.profile("matte 3d render", "blue light", "a brass bell", "studio")
+        prompt = build_universal_sd_prompt(
+            profile, "a bell-shaped pendant reflects light", "side view", "detail", FakeTokenizer(),
+            shot_subject="a silver bell", shot_background="tall grass")
+        self.assertIn("bell-shaped pendant reflects light", prompt)
+        self.assertIn("tall grass", prompt)
+
+    def test_fragmented_field_cannot_overrun_clip_or_displace_subject(self):
+        for medium in ("matte " + "x-" * 100, "x-" * 100):
+            profile = self.profile(medium, "blue light", "a silver bell", "studio")
+            prompt = build_universal_sd_prompt(profile, "swinging", "side view", tokenizer=FakeTokenizer())
+            self.assertLessEqual(len(FakeTokenizer()(prompt)["input_ids"]), 77)
+            self.assertIn("silver bell", prompt)
+            self.assertIn("blue light", prompt)
+
+    def test_style_observation_fills_only_missing_medium(self):
+        from shorts.universal import recover_profile
+        evidence = frame_evidence({
+            "first": {"description": "silver bell", "style_observation": "unknown"},
+            "second": {"style_observation": "Faceted matte surfaces"},
+        })
+        recovered = recover_profile({"art_medium": "not visible"}, evidence, ())
+        self.assertEqual(recovered["art_medium"], "faceted matte surfaces")
+        known = recover_profile({"art_medium": "ink on paper"}, evidence, ())
+        self.assertEqual(known["art_medium"], "ink on paper")
+
+    def test_evidence_retains_articles_and_withheld_reading(self):
+        names = identifiers({"description": "JOIN THE NEWS from The Channel"})
+        self.assertNotIn("the", [n.lower() for n in names])
+        ev = frame_evidence({"a": {"description": "The reading on the dial is 11:10."}}, names)
+        self.assertEqual(ev[0]["description"], "the reading on the dial is an unverified reading")
+        self.assertNotIn("11:10", json.dumps(ev))
+
+    def test_sentence_lives_with_its_shot_and_remains_aligned(self):
+        from shorts.universal import STORY_SCHEMA
+        self.assertNotIn("sentences", STORY_SCHEMA["required"])
+        schema = STORY_SCHEMA["properties"]["shots"]
+        self.assertEqual((schema["minItems"], schema["maxItems"]), (6, 6))
+        self.assertIn("sentence", schema["items"]["required"])
+        raw = self.story(self.profile("3d render", "blue light", "silver bell", "studio"))
+        for shot, line in zip(raw["shots"], raw.pop("sentences")):
+            shot["sentence"] = line
+        raw["shots"][2].update(subject="silver bell", sentence="The silver bell glows under the blue light.")
+        for gap in (False, True):
+            if gap:
+                raw["shots"][1]["sentence"] = ""
+            out = normalize_joint(raw, [], ())
+            self.assertEqual(out["format_recovery"], gap)
+            self.assertEqual(len(out["sentences"]), 6)
+            scenes = direct_shots(out, {}, scene_segments(out["narration"]))["scenes"]
+            self.assertEqual(scenes[2]["shot_subject"], "silver bell")
+            self.assertEqual(scenes[2]["narration"], raw["shots"][2]["sentence"])
+            self.assertTrue(out["sentences"][-1].endswith("?"))
+
 
 if __name__=="__main__":
     unittest.main()

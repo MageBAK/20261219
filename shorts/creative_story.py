@@ -43,11 +43,15 @@ def describe(images):
                     audit("visual_observation", image=name, prompt=question, response=answer)
                     return answer
                 answer = observe(VISION_PROMPT, 110)
-                style_answer = observe(STYLE_OBSERVATION_PROMPT, 45)
                 parsed = read_object(answer)
                 physical = {k: parsed[k] for k in FIELDS if isinstance(parsed.get(k), str)}
                 observations[name] = {"description": answer, "physical": physical,
-                                      "style_observation": style_answer}
+                                      "style_observation": ""}
+                try:
+                    observations[name]["style_observation"] = observe(STYLE_OBSERVATION_PROMPT, 45)
+                except Exception as exc:
+                    # Keep the first observation even when the optional style answer fails.
+                    audit("style_observation_error", image=name, error=type(exc).__name__)
             except Exception as exc:
                 observations[name] = {"error": type(exc).__name__}
     finally:

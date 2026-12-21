@@ -77,8 +77,8 @@ def generate_images(plan, directory, category=None, strict=False):
         dtype = torch.float16 if device == "cuda" else torch.float32
         model = os.environ.get("SD_MODEL", SD_MODEL)
         config = {"requires_safety_checker": False, "use_safetensors": True} if model == SD_MODEL else {}
-        image_width = int(os.environ.get("SD_WIDTH", "792"))
-        image_height = int(os.environ.get("SD_HEIGHT", "1408"))
+        image_width = int(os.environ.get("SD_WIDTH", "720"))
+        image_height = int(os.environ.get("SD_HEIGHT", "1280"))
         steps = int(os.environ.get("SD_STEPS", "4"))
         log(f"MODEL | SD-Turbo | device={device} | native={image_width}x{image_height} | output={WIDTH}x{HEIGHT} | steps={steps}")
         with activity("SD-Turbo / loading model"):
