@@ -70,8 +70,8 @@ def plan():
         visual = re.sub(r"\b(?:points?|pointing|reaches?|reaching)(?:\s+(?:upward|up|at|toward|towards))?\b",
                         "looks toward", visual, flags=re.I)
         visual = ("one single blocky Roblox avatar, close-up waist-up front portrait, looking at viewer, "
-                  "shocked expression, arms down, centered in frame, " + visual.rstrip(" .") +
-                  ", clear dark sky at top")
+                  "shocked expression, arms down, centered in lower half of the square, " + visual.rstrip(" .") +
+                  ", clear dark night sky in upper half of square")
         prompt = f"{visual}, {style}, cinematic lighting"
     else:
         prompt = f"{style}, {visual.rstrip(' .')}, face visible, subject in lower two thirds, clear sky in upper quarter, dramatic lighting"
@@ -82,6 +82,28 @@ def plan():
     log("SCENE | " + visual)
 
 
+def compose_portrait(square):
+    """Preserve the complete square and feather its upper edge into a sky-colored canvas."""
+    from PIL import Image, ImageDraw, ImageStat
+    square = square.convert("RGB")
+    width, height, boundary, feather = 1080, 1920, 840, 200
+    tile = square.resize((width, width), Image.Resampling.LANCZOS)
+    sample = tile.crop((0, 0, width, 10))
+    color = tuple(round(c) for c in ImageStat.Stat(sample).mean[:3])
+    canvas = Image.new("RGB", (width, height), color)
+    draw = ImageDraw.Draw(canvas)
+    for y in range(boundary):
+        brightness = 0.70 + 0.30 * y / boundary
+        draw.line((0, y, width, y), fill=tuple(round(c * brightness) for c in color))
+    mask = Image.new("L", tile.size, 255)
+    md = ImageDraw.Draw(mask)
+    for y in range(feather):
+        alpha = round(255 * y / max(1, feather - 1))
+        md.line((0, y, width, y), fill=alpha)
+    canvas.paste(tile, (0, boundary), mask)
+    return canvas
+
+
 def render():
     from .thumbnail_review import generate_background, font
     from PIL import ImageDraw
@@ -89,7 +111,7 @@ def render():
     # One fresh text-to-image inference. The source image is never passed to the generator.
     background = generate_background(data["image_prompt"], None, fresh=True, square=True, seed=42)
     background.save(OUT / "thumbnail_background.png")
-    final = background.convert("RGBA")
+    final = compose_portrait(background).convert("RGBA")
     from PIL import Image, ImageDraw
     from PIL import ImageFont
     top, badge = data["lettering_top"], data["lettering_badge"]
@@ -115,7 +137,7 @@ def render():
     top_h = top_box[3] - top_box[1]
     badge_h = badge_box[3] - badge_box[1]
     # Keep both lines within the top quarter, including padding and rotation.
-    center_x, center_y = final.width // 2, round(final.height * 0.18)
+    center_x, center_y = final.width // 2, round(final.height * 0.22)
     top_y = center_y - (badge_h + 2 * pad) // 2
     badge_y = top_y + top_h + pad
     badge_w = round(draw.textlength(badge, font=badge_face)) + 2 * (pad + badge_stroke)
@@ -133,10 +155,11 @@ def render():
     group = group.rotate(4, resample=Image.Resampling.BICUBIC, center=(center_x, center_y))
     final = Image.alpha_composite(final, group).convert("RGB")
     final.save(OUT / "new_thumbnail.png")
-    audit("thumbnail_final", candidates=1, seed=42, lettering_top=top, lettering_badge=badge, y_ratio=0.18, top_font_size=top_size, badge_font_size=badge_size, rotation=4)
+    audit("thumbnail_final", candidates=1, seed=42, lettering_top=top, lettering_badge=badge, y_ratio=0.22, top_font_size=top_size, badge_font_size=badge_size, rotation=4)
     log("OUTPUT | new_thumbnail.png")
 
 
 if __name__ == "__main__":
     {"plan": plan, "render": render}[sys.argv[1]]()
+
 
