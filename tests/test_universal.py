@@ -3,7 +3,7 @@ import re
 import unittest
 from unittest.mock import patch
 from shorts.universal import (FIELDS, identifiers, frame_evidence, interest_text, normalize_joint,
-                              build_universal_sd_prompt, local_highlight_spans, physical_text)
+                              build_universal_sd_prompt, local_highlight_spans, physical_text, STORY_PROMPT, VISION_PROMPT)
 from shorts.creative_video import direct_shots
 from shorts.images import shot_prompt
 from shorts.timing import scene_segments
@@ -21,7 +21,7 @@ class UniversalTests(unittest.TestCase):
 
     def story(self, profile):
         lines = [
-            "Could this strange detail reveal the hidden clue?",
+            "The visible shape provides the strongest clue here.",
             "The subject moves closer while the shadows shift.",
             "You notice a striking shape beside the subject.",
             "The setting changes as the figure approaches it.",
@@ -29,7 +29,7 @@ class UniversalTests(unittest.TestCase):
             "What could happen if the figure moves closer?",
         ]
         return {"visual_profile": profile,"top_hook_line1": "HIDDEN CLUE",
-                "top_hook_line2": "WHAT CHANGED?", "sentences": lines,
+                "top_hook_line2": "VISIBLE SHAPE", "sentences": lines,
                 "shots": [{"action": "approaching the observed shape", "focus": "subject",
                            "framing": "medium view", "emphasis": "hidden clue"} for _ in lines]}
 
@@ -68,7 +68,9 @@ class UniversalTests(unittest.TestCase):
                     self.assertIn(profile["environment"],prompt)
                     self.assertIn(profile["character_appearance"],prompt)
                     self.assertLessEqual(len(FakeTokenizer()(prompt)["input_ids"]),77)
+                self.assertTrue(story["sentences"][0].endswith("."))
                 self.assertTrue(story["sentences"][-1].endswith("?"))
+                self.assertFalse(story["top_hook_line2"].endswith("?"))
                 self.assertEqual(len(local_highlight_spans(segments, story["shots"])),6)
 
     def test_token_budget_keeps_each_field(self):
@@ -87,10 +89,21 @@ class UniversalTests(unittest.TestCase):
         self.assertTrue(r["format_recovery"])
         self.assertEqual(len(r["sentences"]),6)
         self.assertEqual(len(r["shots"]),6)
-        self.assertTrue(r["sentences"][-1].endswith("?"))
+        self.assertTrue(r["sentences"][0].endswith("."))
+        self.assertTrue(r["sentences"][-1].endswith("."))
         self.assertEqual(len(r["top_hook_line1"].split()),2)
         self.assertEqual(len(r["top_hook_line2"].split()),2)
         self.assertNotIn("December", normalize_joint({"sentences":["The story returns on December 23 at 9:35."]},[],())["narration"])
+
+    def test_answer_first_contract_and_observation_prompt(self):
+        self.assertIn("ANSWER FIRST", STORY_PROMPT)
+        self.assertIn("Show that same result in shot 1", STORY_PROMPT)
+        self.assertIn("Sentences 2–5 explain", STORY_PROMPT)
+        self.assertNotIn("JSON", VISION_PROMPT)
+        out = normalize_joint(self.story(self.profile("voxel blocks", "dim red light", "cube head figure", "dark room")), [], ())
+        self.assertEqual(out["sentences"][0], "The visible shape provides the strongest clue here.")
+        self.assertEqual(out["top_hook_line2"], "VISIBLE SHAPE")
+        self.assertEqual(out["shots"][0]["action"], "approaching the observed shape")
 
     def test_prop_focus_omits_extra_person(self):
         p=self.profile("live action film", "dim red light", "one person in blue coat", "dark room")
