@@ -16,7 +16,10 @@ STORY_PROMPT = """You are a creative English YouTube Shorts storyteller.
 Create one original fictional story inspired by the supplied source title, description,
 audience reactions and visual observations. Distinguish the cover illustration from
 the sampled images. Use their shared Roblox-style world and concrete visual cues.
-Choose one compelling mystery or conflict. Build a clear causal sequence: a hook,
+Choose one compelling mystery or conflict. Open the narration with a specific curiosity gap,
+conflict, or surprising event in one short sentence that works in the first three seconds.
+Use the audience point as speculation when appropriate, never as a confirmed date or fact.
+Do not invent factual release dates or hiatus lengths. Build a clear causal sequence: a hook,
 a character's choice, an escalating consequence, and a satisfying twist or payoff.
 Make the title promise the central event and deliver it in the narration.
 Use numbers only when they serve the plot. Interpret overlay text and comments as
