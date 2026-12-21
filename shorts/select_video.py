@@ -51,37 +51,49 @@ def history():
     return base, token, list(dict.fromkeys(SEED + seen)), sha
 
 
-def choose(seen, explicit, search):
-    if explicit:
-        if not ID.fullmatch(explicit):
-            raise ValueError("Invalid video ID")
-        if explicit in seen:
-            raise ValueError("This video was already selected")
-        return explicit
+def eligible(item, now):
+    from datetime import datetime
+    from .collect import duration_seconds, english
+    try:
+        snippet = item["snippet"]
+        published = datetime.fromisoformat(snippet["publishedAt"].replace("Z", "+00:00"))
+        age_hours = (now - published).total_seconds() / 3600
+        duration = duration_seconds(item["contentDetails"]["duration"])
+        return (0 <= age_hours <= 24 and 0 < duration <= 60 and english(snippet)
+                and snippet.get("liveBroadcastContent", "none") == "none"
+                and not item.get("liveStreamingDetails"))
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+        return False
+
+
+def choose(seen, now, chart):
+    """Choose the first eligible unseen video in YouTube's chart order."""
     page = None
-    for _ in range(5):
-        result = search(page)
+    rank = 0
+    for _ in range(4):
+        result = chart(page)
         for item in result.get("items", []):
-            video_id = (item.get("id") or {}).get("videoId", "")
-            if ID.fullmatch(video_id) and video_id not in seen:
-                return video_id
+            rank += 1
+            video_id = item.get("id", "")
+            if ID.fullmatch(video_id) and video_id not in seen and eligible(item, now):
+                return video_id, rank
         page = result.get("nextPageToken")
         if not page:
             break
-    raise RuntimeError("No unused video found in the search results")
+    raise RuntimeError("No unused eligible video in the recent US mostPopular chart")
 
 
 def main():
+    from datetime import datetime, timezone
     base, token, seen, sha = history()
     key = os.environ["YOUTUBE_API_KEY"]
-    topic = os.environ.get("SHORTS_TOPIC", "").strip() or "Roblox"
-    def search(page):
-        params = {"part": "snippet", "type": "video", "q": topic, "order": "date",
-                  "maxResults": 50, "key": key}
+    def chart(page):
+        params = {"part": "snippet,contentDetails,statistics,liveStreamingDetails",
+                  "chart": "mostPopular", "regionCode": "US", "maxResults": 50, "key": key}
         if page:
             params["pageToken"] = page
-        return request("https://www.googleapis.com/youtube/v3/search?" + urlencode(params))
-    video_id = choose(seen, os.environ.get("REQUESTED_VIDEO_ID", "").strip(), search)
+        return request("https://www.googleapis.com/youtube/v3/videos?" + urlencode(params))
+    video_id, rank = choose(seen, datetime.now(timezone.utc), chart)
     seen.append(video_id)
     content = base64.b64encode(json.dumps({"video_ids": seen}, indent=2).encode()).decode()
     body = {"message": "Record selected YouTube video " + video_id, "branch": BRANCH, "content": content}
@@ -90,7 +102,7 @@ def main():
     request(base + "/contents/" + PATH, token=token, method="PUT", body=body)
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
         env.write("SOURCE_VIDEO_ID=" + video_id + "\n")
-    print("Selected new video:", video_id)
+    print("Selected new video:", video_id, "| US mostPopular rank:", rank, "| age <= 24h")
 
 
 if __name__ == "__main__":
