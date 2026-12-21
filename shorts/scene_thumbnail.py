@@ -14,9 +14,9 @@ condition, and setting. Choose framing appropriate to the subject. A person is o
 rendering_style: a short description of the observed art or photographic style.
 lettering_top: 1–2 punchy uppercase words naming the central clue, event or number.
 Avoid weak openings such as IS IT, THE, or WHAT IS. Use dates only when supported.
-lettering_badge: 1–3 uppercase words delivering the twist or tension, such as
+lettering_badge: 1–5 uppercase words delivering the twist or tension, such as
 TOO LATE! or IS A LIE?! Use a question for unconfirmed claims.
-rendering_style: describe the source visual style faithfully; never substitute a different medium.
+rendering_style: use the supplied rendering_style when present. Keep the main subject centered.
 Use new story concepts and keep lettering separate from visual description.
 Avoid profanity and abbreviated profanity in both lettering fields.
 Describe visible physical details without interface elements, written words or timestamps.
@@ -38,15 +38,32 @@ def plan():
     from .creative_story import story_inputs
     visual_record = json.loads((OUT / "creative_visuals.json").read_text(encoding="utf-8"))
     visuals = story_inputs({}, visual_record.get("observations", {}), {}, {})["visual_observations"]
+    source = json.loads((OUT / "source_api.json").read_text(encoding="utf-8")).get("snippet", {})
+    style_source = "scene_evidence"
+    cue = ""
+    try:
+        from PIL import Image
+        from .style_reference import style_cue
+        with Image.open(OUT / "original_thumbnail.png") as image:
+            cue = style_cue(image.convert("RGB"), source) or ""
+        if cue:
+            style_source = "clip_with_source_context"
+    except (OSError, ImportError):
+        pass
     data = {"category_name": story.get("input", {}).get("category_name", "Other"),
-            "title": story["title"], "narration": story["narration"],
+            "subject_context": story.get("input", {}).get("subject_context", ""),
+            "rendering_style": cue, "title": story["title"], "narration": story["narration"],
             "visual_observations": visuals}
     raw = generate(SYSTEM, data, 220, response_schema=SCHEMA, temperature=0.3)
     result = read_object(raw)
     visual = str(result.get("scene_visual") or "").strip()
-    style = str(result.get("rendering_style") or "").strip()
+    style = cue or str(result.get("rendering_style") or "").strip()
     forbidden = r"\b(?:screens?|captions?|subtitles?|logos?|watermarks?|banners?|lettering|timestamps?|interfaces?|text)\b|[\u201c\u201d\"]|\d{1,2}:\d{2}"
-    if not visual or re.search(forbidden, visual, re.I):
+    # Remove interface and clock-face text locally, retaining the physical scene and labels.
+    visual = re.sub(r"\b\d{1,2}:\d{2}(?::\d{2})?\b", "", visual)
+    visual = re.sub(r"""["“”']+""", "", visual)
+    visual = re.sub(forbidden, " ", visual, flags=re.I).strip(" ,.")
+    if not visual:
         # Use a clean visual observation if the model returns an unusable scene.
         candidates = [sentence.strip() for desc in visuals.values()
                       for sentence in re.split(r"(?<=[.!?])\s+", desc)
@@ -65,38 +82,30 @@ def plan():
         if not min_words <= len(words) <= max_words:
             return ""
         label = " ".join(words)
-        if len(label) > 24:
+        if len(label) > 36:
             return ""
         punctuation = re.search(r"[!?]+$", raw)
         return label + (punctuation.group()[:2] if punctuation else "!" if emphatic else "")
     top = clean_label(result.get("lettering_top"), 1, 2)
-    badge = clean_label(result.get("lettering_badge"), 1, 3, emphatic=True)
+    badge = clean_label(result.get("lettering_badge"), 1, 5, emphatic=True)
     if top.split()[:1] and top.split()[0] in {"IS", "IT", "THE", "WHAT", "DOES", "ARE"}:
         top = ""
     if not top or not badge:
         words = re.findall(r"[A-Za-z0-9]+(?:'[A-Za-z]+)?", story["title"].upper())
         words = [w for w in words if w not in {"THE", "A", "AN", "THAT", "IS", "IT"} and not has_profanity(w)]
-        top = clean_label(" ".join(words[:2]), 1, 2) or "HIDDEN STORY"
-        badge = clean_label(" ".join(words[2:5]), 1, 3, emphatic=True) or "WHAT CHANGED?"
-    # Style comes from the source image when the classifier has a clear result.
-    # Otherwise the scene planner's description remains available for any category.
-    style_source = "scene_evidence"
-    try:
-        from PIL import Image
-        from .style_reference import style_cue
-        with Image.open(OUT / "original_thumbnail.png") as image:
-            cue = style_cue(image.convert("RGB"), {})
-        if cue:
-            style = cue
-            style_source = "clip"
-    except (OSError, ImportError):
-        pass
-    if style_source == "clip" and "roblox" in style.lower():
+        top = top or clean_label(" ".join(words[:2]), 1, 2) or "HIDDEN STORY"
+        badge = badge or clean_label(" ".join(words[2:5]), 1, 3, emphatic=True) or "WHAT CHANGED?"
+    if cue and "roblox" in style.lower():
         visual = re.sub(r"\b(?:overhead view|bird['’]?s[- ]eye view|top[- ]down view|above a mysterious town)\b",
                         "", visual, flags=re.I).strip(" ,.")
         visual = re.sub(r"^.*?\b(?:avatar|character|figure)\b(?:\s+in the foreground)?\s*,?\s*",
                         "", visual, count=1, flags=re.I) if re.search(r"^\s*(?:a|one|the)\s+.{0,35}\b(?:avatar|character|figure)\b", visual, re.I) else visual
-        visual = "medium shot of one blocky Roblox avatar in the foreground" + (", " + visual if visual else "")
+        evidence = " ".join(visuals.values()).lower()
+        red_clock = "clock" in evidence and "red" in evidence
+        anchor = "centered medium shot of one blocky Roblox avatar in the foreground"
+        if red_clock:
+            anchor += ", glowing red clock beside the avatar"
+        visual = anchor + (", " + visual if visual else "")
     prompt = f"{style}, {visual.rstrip(' .')}, cinematic lighting"
     result = {"scene_visual": visual, "rendering_style": style, "lettering_top": top, "lettering_badge": badge,
               "image_prompt": prompt, "style_source": style_source, "story_title": story["title"]}
