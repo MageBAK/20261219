@@ -51,12 +51,17 @@ def main():
         medium = scene_plan["rendering_style"]
         direction = scene_plan["scene_visual"]
         palette_names = scene_plan["palette"]
-        prompt = f"{medium}, {direction}, {palette_names}, cinematic lighting"
+        framing = ""
+        if "roblox" in medium.lower() and re.search(r"\b(avatar|character|person)\b", direction, re.I):
+            framing = "close-up front view, single character, waist-up framing, softly blurred background, "
+        prompt = f"{medium}, {framing}{direction.rstrip(' .')}, {palette_names}, cinematic lighting"
         subject = prompt
         background = generate_background(prompt, None, fresh=True, seed=42)
         audit("thumbnail_single_image", prompt=prompt, attempts=1, quality_review=False,
               style_palette=palette, source_medium=medium, scene_visual=direction)
-        result = engraved_nameplate(background, hook, placement="top")
+        from .progress import timed
+        with timed("compose"):
+            result = engraved_nameplate(background, hook, placement="auto")
         result.save(OUT / "new_thumbnail.png")
         input_data = {
             "video_id": source.get("video_id"),
