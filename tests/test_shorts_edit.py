@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from shorts.creative_story import date_error
+from shorts.creative_story import date_error, clock_story
 from shorts.creative_video import direct_shots
 from shorts.images import shot_prompt
 from shorts.timing import scene_segments, scene_frame_counts, word_times, caption_groups
@@ -52,6 +52,14 @@ class EditTests(unittest.TestCase):
         self.assertIn("tripwire", shots[2])
         thumbnail["rendering_style"] = "photography"
         self.assertEqual(direct_shots(story, thumbnail, scene_segments(self.narration))["subject"], "a striped cat")
+
+    def test_clock_fallback_requires_visible_props(self):
+        self.assertIsNone(clock_story("A Game", "Release date?", {"original": "a clock"}))
+        case = clock_story("A Game", "Release date?", {"original": "a clock", "capture_1": "a bridge"})
+        self.assertEqual(len(scene_segments(case["narration"])), 6)
+        self.assertEqual(case["narration"].count(".") + case["narration"].count("?"), 6)
+        self.assertNotRegex(case["narration"], r"\d")
+        self.assertIn("Imagine", case["narration"])
 
     def test_mix(self):
         with tempfile.TemporaryDirectory() as temp:

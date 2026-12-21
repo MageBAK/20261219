@@ -164,6 +164,27 @@ def date_error(text, context, seed):
     return None
 
 
+def clock_story(title, seed, visuals):
+    """A hypothetical clue sequence for a clock mystery when calendar claims fail validation."""
+    import re
+    evidence = " ".join(visuals.values()).lower()
+    if not (re.search(r"\b(?:clock|time|date|release|countdown)\b", seed, re.I)
+            and re.search(r"\bclock\b", evidence) and re.search(r"\bbridge\b", evidence)):
+        return None
+    name = re.split(r"\s+[-–—|]\s+", title, maxsplit=1)[0].strip()
+    if name.isupper():
+        name = name.title()
+    if not name or len(name) > 32 or re.search(r"\d|https?", name, re.I):
+        name = "The Bridge"
+    return {"title": f"{name} — What Makes the Clock Tick?",
+            "narration": "Could that clock be hiding a release date? "
+                         "Imagine stepping onto the bridge after dark. "
+                         "The hands jump forward with every step. "
+                         "You freeze, and the ticking stops. "
+                         "You take one step back, and the hands reverse. "
+                         "What happens if you run to the other side?"}
+
+
 def main():
     from .thumbnail_review import download_source, download_captures
     from .plan import generate, read_object
@@ -253,6 +274,7 @@ def main():
                     return "thumbnail text overlap"
         return None
     result = {}
+    failures = []
     for attempt in range(2):
         instruction = STORY_PROMPT + "\n" + GUIDANCE[category["narrative_mode"]]
         if attempt:
@@ -263,11 +285,24 @@ def main():
         error = story_error(result)
         if not error:
             break
+        failures.append(error)
         log("STORY VALIDATION | " + error)
     else:
-        raise RuntimeError("Creative story failed validation: " + str(error))
+        fallback = None
+        if category["narrative_mode"] == "story" and all(
+            reason in {"timestamp", "unsupported calendar date", "audience date presented as fact",
+                       "unsupported confirmation"} for reason in failures
+        ):
+            fallback = clock_story(title, seed, cleaned["visual_observations"])
+        if not fallback or story_error(fallback):
+            raise RuntimeError("Creative story failed validation: " + str(error))
+        result = fallback
+        audit("story_fallback", reason=failures, scene="bridge_clock")
+        log("STORY | hypothetical clock and bridge sequence")
     report = {"mode": category["narrative_mode"], "video_id": source["id"], "input": payload,
               "title": result["title"].strip(), "narration": re.sub(r"\s*—\s*", ", ", result["narration"].strip())}
+    if len(failures) == 2:
+        report["fallback"] = "bridge_clock"
     write("creative_story.json", report)
     (OUT / "creative_story.md").write_text("# " + report["title"] + "\n\n" +
         report["narration"] + "\n", encoding="utf-8")
