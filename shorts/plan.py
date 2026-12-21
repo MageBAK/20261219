@@ -107,12 +107,13 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
     try:
         with activity(f"LLM / {label}"):
             with urlopen(request, timeout=1800) as response:
-                choice = json.load(response)["choices"][0]
+                completion = json.load(response)
+                choice = completion["choices"][0]
     except Exception as exc:
         audit("llm_error", id=audit_id, stage=label, error=type(exc).__name__)
         raise
     audit("timing", name=f"qwen_{label}", seconds=round(time.monotonic() - started, 3))
-    audit("llm_response", id=audit_id, stage=label, choice=choice)
+    audit("llm_response", id=audit_id, stage=label, choice=choice, usage=completion.get("usage"))
     if choice.get("finish_reason") == "length":
         log(f"WARNING | {label} reached token limit")
         if not partial:
