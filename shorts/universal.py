@@ -41,7 +41,7 @@ STORY_SCHEMA = {"type": "object", "properties": {
 STORY_PROMPT = """[SYSTEM / UNIVERSAL ANSWER-FIRST SHORTS DIRECTOR]
 Use only the supplied visual observations, core viewer interest and context. A mention in a comment is not a verified feature.
 ANSWER FIRST: Sentence 1 directly answers the viewer's actual question. Show that same result in shot 1.
-If images cannot settle the claim, say it is unconfirmed in sentence 1 and the headline. Never infer identity, meaning or confirmation from a symbol or motion from a still. Cover art, lettering and graphics are not evidence of a specific feature.
+For future events, absence of visual proof is never a negative prediction. State only what the frames cannot establish; do not invent a link to incidental objects. If images cannot settle the claim, say it is unconfirmed in sentence 1 and the headline. Never infer identity, meaning or confirmation from a symbol or motion from a still. Cover art, lettering and graphics are not evidence of a specific feature.
 Explain the conclusion by linking each supporting observation to the same viewer question; do not describe unrelated scenery as filler.
 For one character use a centered medium shot with a plain background. Reuse the same shape and colors whenever a clue returns.
 If answer_constraint is provided, use it for the opening only. Pick the object most directly related
@@ -386,7 +386,7 @@ def build_universal_sd_prompt(vision, scene_action, framing="", focus="subject",
         action = _isolated_action(action)
         # Use the subject before style; a named physical silhouette is more
         # important than a global style token when the scene is a close shot.
-        frame = "centered medium shot, complete silhouette" if focus == "subject" else "centered close-up, complete silhouette"
+        frame = "single continuous scene, centered medium shot, fully visible solid form with surface detail" if focus == "subject" else "single continuous scene, centered close-up, fully visible solid form with surface detail"
         parts = [subject, medium, action, environment, mood, frame, "crisp edges, sharp focus"]
     else:
         parts = [medium, subject, action, environment, mood, frame, "clear silhouette, natural depth, crisp edges, sharp focus"]
