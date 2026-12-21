@@ -54,7 +54,7 @@ jobs:
         continue-on-error: true
         run: |
           python -m shorts.ops run "System package index" -- sudo apt-get update
-          python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends fonts-dejavu-core cmake build-essential
+          python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends fonts-dejavu-core cmake build-essential ffmpeg espeak-ng libespeak-ng1
 
       - name: Restore llama.cpp source
         id: llama-source-cache
@@ -160,6 +160,7 @@ jobs:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           SHORTS_CREATIVE_STORY: '1'
           SHORTS_SCENE_THUMBNAIL: '1'
+          SHORTS_CREATIVE_VIDEO: '1'
         run: python -u -m shorts.ops interest-only
 
       - name: Install image generation dependencies
@@ -169,6 +170,19 @@ jobs:
         env:
           HF_HUB_DISABLE_PROGRESS_BARS: '1'
         run: python -u -m shorts.scene_thumbnail render
+
+      - name: Prepare narration voice
+        run: |
+          python -m pip install --quiet 'piper-tts==1.9.2'
+          python -u -m shorts.piper_voice download
+
+      - name: Render narrated vertical video
+        env:
+          SD_WIDTH: '512'
+          SD_HEIGHT: '768'
+          SD_STEPS: '2'
+          SD_GUIDANCE_SCALE: '0'
+        run: python -u -m shorts.creative_video render
 
       - name: Upload API data and thumbnail
         uses: actions/upload-artifact@v6
@@ -185,6 +199,13 @@ jobs:
             output/scene_visual.json
             output/thumbnail_background.png
             output/new_thumbnail.png
+            output/video_plan.json
+            output/video_images/*.png
+            output/speech.wav
+            output/speech_timing.json
+            output/background.wav
+            output/short.mp4
+            output/word_stream.json
             output/original_thumbnail.png
             output/captures/*.png
             output/prompt_audit.jsonl
