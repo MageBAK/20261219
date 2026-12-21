@@ -1021,10 +1021,15 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     from .prompts import PANEL_NEGATIVE
     negative = PANEL_NEGATIVE if panel else None
     stage = f"thumbnail_{panel}" if panel else f"scene_{scene}" if scene else "thumbnail"
+    requested_token_count = len(pipeline.tokenizer(requested_prompt, add_special_tokens=True,
+                                                    truncation=False, verbose=False)["input_ids"])
+    retained = all(part.strip().casefold() in prompt.casefold()
+                   for part in requested_prompt.split(",") if part.strip())
     audit("sd_request", stage=stage, model=model, requested_prompt=requested_prompt,
           effective_prompt=prompt, token_count=token_count,
           token_limit=min(77, pipeline.tokenizer.model_max_length),
-          truncated=prompt != requested_prompt, reference_used=reference is not None,
+          requested_token_count=requested_token_count, truncated=not retained,
+          prompt_modified=prompt != requested_prompt, reference_used=reference is not None,
           reference_has_text=has_text, strength=strength, steps=steps,
           guidance_scale=guidance, negative_prompt=negative, seed=seed, reference_info=reference_info,
           width=512 if fresh and not panel else 576, height=512 if panel or square else 768 if fresh else 1024,
