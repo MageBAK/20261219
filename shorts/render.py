@@ -305,6 +305,20 @@ def render(narration, plan, images, output, category=24):
                        f"d={frame_count}:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1[base];")
             incoming = []
             base_label = "[base]"
+            if creative and i in (0, 2, 3, 4) and "clock" in narration.lower() and "bridge" in narration.lower():
+                from PIL import Image, ImageDraw
+                dial = Image.new("RGBA", (144, 144))
+                pen = ImageDraw.Draw(dial)
+                pen.ellipse((6, 6, 138, 138), fill=(22, 12, 24, 210), outline="#ff5349", width=6)
+                pen.line((72, 72, 72, 19), fill="white", width=7)
+                pen.ellipse((64, 64, 80, 80), fill="#ffbd48")
+                icon = tmp / "clock.png"
+                dial.save(icon)
+                speed = {0: 1, 2: 2, 3: 0, 4: -2}[i]
+                filters += (f"movie='{icon}',format=rgba,loop=loop=-1:size=1:start=0,"
+                            f"setpts=N/({FPS}*TB),rotate=angle='{speed}*t':c=none[watch];"
+                            "[base][watch]overlay=x=64:y=540:shortest=1[timed];")
+                base_label = "[timed]"
             if i + 1 < len(frame_counts) and frame_count > 2 and i in (1, 4):
                 # Dissolve within the current scene so the speech timeline stays unchanged.
                 fade_frames = min(round(0.22 * FPS), max(1, frame_count // 3))
