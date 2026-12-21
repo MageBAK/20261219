@@ -100,7 +100,7 @@ def story_inputs(snippet, observations, interest, comments):
     raw.extend(str(r.get("text") or "") for t in comments.get("comments", []) for r in t.get("replies", []))
     def scrub(text):
         text = timestamp.sub(" ", str(text or ""))
-        text = re.sub(r'[“”"][^“”"]*[“”"]|(?<!\\w)\x27[^\x27\n]+\x27(?!\\w)', " ", text)
+        text = re.sub(r"""[“”"][^“”"]*[“”"]|'[^'\n]+'""", " ", text)
         for original in sorted(raw, key=len, reverse=True):
             if len(original.strip()) >= 3:
                 tokens = re.findall(r"[A-Za-z0-9]+", original)
@@ -167,10 +167,34 @@ def main():
     from .plan import generate, read_object
     interest = json.loads((OUT / "interest_analysis.json").read_text(encoding="utf-8"))
     payload = story_inputs(snippet, observations, interest, comments)
-    raw = generate(STORY_PROMPT, payload, 700, response_schema=STORY_SCHEMA, temperature=0.7)
-    result = read_object(raw)
-    if not all(isinstance(result.get(k), str) and result[k].strip() for k in ("title", "narration")):
-        raise RuntimeError("Creative model did not return a valid title and narration")
+    import re
+    def valid_story(result):
+        if not all(isinstance(result.get(k), str) and result[k].strip() for k in ("title", "narration")):
+            return False
+        output = " ".join(result[k] for k in ("title", "narration"))
+        if re.search(r"\b\d{1,2}:\d{2}(?::\d{2})?\b", output):
+            return False
+        normalized = " ".join(re.findall(r"[a-z0-9]+", output.lower()))
+        phrases = [c.get("text", "") for c in all_comments]
+        for item in observations.values():
+            desc = str(item.get("description") or "")
+            phrases.extend(re.findall(r"(?:reads|overlay text includes|text reads)\s+([^.!?]+)", desc, re.I))
+        for phrase in phrases:
+            words = re.findall(r"[a-z0-9]+", phrase.lower())
+            if len(words) >= 3 and " ".join(words) in normalized:
+                return False
+        return True
+    result = {}
+    for attempt in range(2):
+        instruction = STORY_PROMPT
+        if attempt:
+            instruction += "\nRewrite with an original plot. Avoid quotations and clock times."
+        raw = generate(instruction, payload, 700, response_schema=STORY_SCHEMA, temperature=0.7)
+        result = read_object(raw)
+        if valid_story(result):
+            break
+    else:
+        raise RuntimeError("Creative story failed timestamp or copied-text validation")
     report = {"mode": "original_fiction", "video_id": source["id"], "input": payload,
               "title": result["title"].strip(), "narration": result["narration"].strip()}
     write("creative_story.json", report)
@@ -181,3 +205,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
