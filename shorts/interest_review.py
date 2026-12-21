@@ -107,7 +107,8 @@ def plan():
                 "Write a distinct concise English title and an engaging narration about the core topic. "
                 "Use only supported details. Preserve relevant names, dates and numbers. "
                  "Focus on the subject and story, with relevant names, dates and details. "
-                "Distinguish speculation from facts. You have no video frames or audio. "
+                 "Distinguish speculation from facts. You have no video frames or audio. "
+                "Avoid claiming a screen, message, sound or event unless the source describes it. "
                 "If information is sparse, keep the narration short and acknowledge uncertainty. "
                  "Create a story-focused narration from the title and description. "
                 "Return the requested JSON fields.",
