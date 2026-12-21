@@ -1,4 +1,4 @@
-name: Audience Interest Analysis
+name: Audience Story Creation
 on:
   push:
     branches:
@@ -157,7 +157,14 @@ jobs:
       - name: Install analysis dependencies
         run: python -m pip install --quiet .
 
-      - name: Analyze audience interest only
+      - name: Install CPU vision dependencies
+        run: |
+          python -m pip install --quiet 'torch>=2.2,<3' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --quiet 'transformers==4.48.3' 'safetensors>=0.4' 'num2words'
+
+      - name: Analyze interest and create original story
+        env:
+          SHORTS_CREATIVE_STORY: '1'
         run: python -u -m shorts.ops interest-only
 
       - name: Upload API data and interest analysis
@@ -169,6 +176,11 @@ jobs:
             output/comments_api.json
             output/interest_analysis.json
             output/interest_analysis.md
+            output/creative_visuals.json
+            output/creative_story.json
+            output/creative_story.md
+            output/original_thumbnail.png
+            output/captures/*.png
             output/prompt_audit.jsonl
           if-no-files-found: error
           retention-days: 7
