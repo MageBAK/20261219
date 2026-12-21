@@ -8,11 +8,15 @@ on:
       video_id:
         description: YouTube video ID
         required: false
-        default: w4WHK5tYjB0
+        default: ''
         type: string
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: youtube-video-selection-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   generate:
@@ -47,10 +51,16 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
+      - name: Select a new YouTube video
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          REQUESTED_VIDEO_ID: ${{ inputs.video_id }}
+        run: python -u -m shorts.select_video
+
       - name: Fetch video and public comments from YouTube Data API
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-          SOURCE_VIDEO_ID: ${{ inputs.video_id || 'w4WHK5tYjB0' }}
         run: python -u -m shorts.interest_only collect
 
       - name: Compute interest input fingerprint
