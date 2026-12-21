@@ -100,10 +100,17 @@ def story_inputs(snippet, observations, interest, comments):
     raw.extend(str(r.get("text") or "") for t in comments.get("comments", []) for r in t.get("replies", []))
     def scrub(text):
         text = timestamp.sub(" ", str(text or ""))
-        text = re.sub(r"""[“”"][^“”"]*[“”"]|'[^'\n]+'""", " ", text)
+        text = re.sub(r'[“”"][^“”"]*[“”"]|(?<!\\w)\x27[^\x27\n]+\x27(?!\\w)', " ", text)
         for original in sorted(raw, key=len, reverse=True):
             if len(original.strip()) >= 3:
-                text = re.sub(r"(?<!\w)" + re.escape(original.strip()) + r"(?!\w)", " ", text, flags=re.I)
+                tokens = re.findall(r"[A-Za-z0-9]+", original)
+                if len(tokens) >= 2:
+                    pattern = r"\b" + r"\W*".join(map(re.escape, tokens)) + r"\b"
+                elif tokens:
+                    pattern = r"\b" + re.escape(tokens[0]) + r"\b"
+                else:
+                    continue
+                text = re.sub(pattern, " ", text, flags=re.I)
         return " ".join(text.split())
     visuals = {}
     for name, item in observations.items():
