@@ -5,6 +5,7 @@ from .progress import log, timed
 MODEL = "openai/clip-vit-base-patch32"
 REVISION = "be35e1cf6ab51bb4daa2b1db53e9f543d4544b47"
 STYLES = (
+    "stylized 3D Roblox video game render, blocky geometry and glossy game graphics",
     "stylized 3D video game render, blocky geometry and glossy game graphics",
     "stylized 3D animated cartoon render, expressive characters, polished colorful lighting",
     "Japanese anime illustration, vivid cel shading and clean line art",
@@ -27,10 +28,8 @@ def classifier():
     import torch
     from transformers import CLIPModel, CLIPProcessor
     torch.set_num_threads(2)
-    from huggingface_hub import snapshot_download
-    local_model = snapshot_download(MODEL, revision=REVISION, local_files_only=True)
-    processor = CLIPProcessor.from_pretrained(local_model, local_files_only=True)
-    model = CLIPModel.from_pretrained(local_model, local_files_only=True, use_safetensors=True).eval()
+    processor = CLIPProcessor.from_pretrained(MODEL, revision=REVISION)
+    model = CLIPModel.from_pretrained(MODEL, revision=REVISION, use_safetensors=True).eval()
     return processor, model
 
 
@@ -47,10 +46,6 @@ def style_cue(image, source):
                     scores = model(**inputs).logits_per_image[0].softmax(dim=0)
             index = int(scores.argmax())
             log(f"STYLE | {STYLES[index]} | score={float(scores[index]):.3f}")
-            top = torch.topk(scores, 2).values
-            if float(top[0] - top[1]) < 0.04:
-                log("STYLE | uncertain classification; use scene evidence")
-                return None
             return STYLES[index]
         except Exception as exc:
             log(f"WARN | style classifier unavailable | {type(exc).__name__} | {str(exc)[:250]}")
