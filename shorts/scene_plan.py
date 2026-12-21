@@ -44,12 +44,14 @@ def valid_scene(value):
 
 
 def fallback_scene(title, narration, style):
-    # Prefer a physical sentence from the story when available.
+    # Narration can discuss missing information. Only reuse a sentence
+    # when it explicitly describes a visible action and physical subject.
     for sentence in re.split(r"(?<=[.!?])\s+", narration):
         sentence = sentence.strip()
-        if valid_scene(sentence) and re.search(
-                r"\b(?:avatar|person|people|character|town|city|forest|car|building|animal|landscape)\b",
-                sentence, re.I):
+        if (valid_scene(sentence)
+            and not re.search(r"\b(?:no|not|unknown|unclear|metadata|title|description|word|phrase)\b", sentence, re.I)
+            and re.search(r"\b(?:avatar|person|character|animal|car)\b", sentence, re.I)
+            and re.search(r"\b(?:walks|runs|looks|watches|stands|holds|explores|moves|turns)\b", sentence, re.I)):
             return sentence
     context = (title + " " + narration).lower()
     if "roblox" in style.lower() and ("town" in context or "city" in context):
@@ -103,9 +105,9 @@ def main():
             raw = generate(SCENE_SYSTEM, data, 100, response_schema=schema, temperature=0.3)
             obj = read_object(raw)
             slots = {key: str(obj.get(key) or "").strip(" .,") for key in keys}
-            if all(2 <= len(value.split()) <= 6 and not UI.search(value)
-                   and not WRITTEN.search(value) and not TIMESTAMP.search(value)
-                   for value in slots.values()):
+            if all(2 <= len(value.split()) <= (10 if key == "action" else 8)
+                   and not UI.search(value) and not WRITTEN.search(value)
+                   and not TIMESTAMP.search(value) for key, value in slots.items()):
                 scene = " ".join(slots[key] for key in keys)
         except Exception as exc:
             log(f"WARN | scene planning | {type(exc).__name__}")
