@@ -42,6 +42,7 @@ def choose(now, chart, comment_sample):
     """Ask once across five current candidates, with at most one comment each."""
     import math
     from .plan import generate, read_object
+    from .text_hooks import useful_signal
     candidates, page, rank = [], None, 0
     for _ in range(4):
         result = chart(page)
@@ -74,6 +75,7 @@ def choose(now, chart, comment_sample):
         except RuntimeError:
             sample = []
         comment = ((sample[0].get("snippet") or {}).get("textDisplay") or "") if sample else ""
+        comment = comment if useful_signal(comment) else ""
         data.append({"id": video_id, "rank": rank, "engagement_score": round(score, 2),
                      "title": snippet.get("title", ""), "description": str(snippet.get("description") or "")[:400],
                      "comment": str(comment)[:500]})
