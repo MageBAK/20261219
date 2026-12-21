@@ -21,7 +21,8 @@ def grow_state(before, after, sigma_from, sigma_to, detail_noise, ops):
 def portrait_options(pipeline, width, height, steps, generator):
     """Keep the ordinary one-grid call for other sizes, schedules and models."""
     plain = dict(width=width, height=height)
-    if (steps != 4 or width % 16 or height % 16 or width < 720
+    if (os.environ.get("SD_PROGRESSIVE_GRID", "0") != "1"
+            or steps != 4 or width % 16 or height % 16 or width < 720
             or type(pipeline.scheduler).__name__ != "EulerDiscreteScheduler"):
         return plain
     saved = None

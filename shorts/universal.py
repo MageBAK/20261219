@@ -9,7 +9,7 @@ from .progress import audit, log
 FIELDS = ("art_medium", "lighting_mood", "character_appearance", "environment")
 # Keep caption questions short. Qwen translates visual evidence into a joint plan.
 VISION_PROMPT = "What is the main subject? Describe its color, shape and surroundings in one short sentence."
-STYLE_OBSERVATION_PROMPT = "Describe the art style, geometric shapes and background lighting in one sentence."
+STYLE_OBSERVATION_PROMPT = "Is this a real photo, a 3D rendered scene, a flat 2D drawing, pixel art or a graphic poster? Describe the visible medium and shapes briefly."
 
 PROFILE_SCHEMA = {"type": "object", "properties": {k: {"type": "string"} for k in FIELDS},
                   "required": list(FIELDS), "additionalProperties": False}
@@ -39,9 +39,10 @@ STORY_SCHEMA = {"type": "object", "properties": {
     "additionalProperties": False}
 
 STORY_PROMPT = """[SYSTEM / UNIVERSAL ANSWER-FIRST SHORTS DIRECTOR]
-Use only the supplied visual observations, core viewer interest and context.
+Use only the supplied visual observations, core viewer interest and context. A mention in a comment is not a verified feature.
 ANSWER FIRST: Sentence 1 directly answers the viewer's actual question. Show that same result in shot 1.
-If images cannot settle the claim, say it is unconfirmed in sentence 1 and the headline. Never infer meaning from a symbol or motion from a still.
+If images cannot settle the claim, say it is unconfirmed in sentence 1 and the headline. Never infer identity, meaning or confirmation from a symbol or motion from a still. Cover art, lettering and graphics are not evidence of a specific feature.
+Explain the conclusion by linking each supporting observation to the same viewer question; do not describe unrelated scenery as filler.
 For one character use a centered medium shot with a plain background. Reuse the same shape and colors whenever a clue returns.
 If answer_constraint is provided, use it for the opening only. Pick the object most directly related
 to the question for the thumbnail and shot 1, ahead of general scenery.
@@ -55,20 +56,20 @@ Exact readings are withheld. Never infer that a display is blank or has no marki
 technical subtypes and transcribed values. Describe the visible shape, color and light instead.
 Make two uppercase headline lines (2 words then 2–3 words) together stating the conclusion.
 Do not open with a question. Do not write incomplete phrases. Keep the original observed mood.
-visual_profile: use the medium stated by multiple style observations. Prefer recurring shapes and surfaces,
+visual_profile: use the medium stated by multiple style observations of the actual captures rather than cover art. Prefer recurring shapes and surfaces,
 lighting_mood from the overall illumination. Put local colors, objects and effects only in
 their own shots. Give character_appearance and environment for the opening shot.
 Preserve a figure's body and pose even when made of geometric shapes.
 No game/movie/brand names, copied characters, exact dates/times, logos, text or UI.
 Create original compositions based on physical features only.
 Each of six aligned shots must have subject (one concrete physical noun phrase, including its shape/color),
-background (brief physical setting for THAT shot; use a plain dark/bright background for isolated details),
+background (brief physical setting for THAT shot; for a single figure or object give only a simple background color and light),
 action (a short verb phrase describing the visible state or motion, omit the subject and background), framing (varied),
 focus (subject for a figure, environment for scenery, detail for a small object),
 and emphasis (1–3 words from its sentence).
 The thumbnail and shot 1 show the key clue large and unmistakable.
 Open with the answer to the headline, not a list of objects. Use only supporting observations in shots 2-5.
-For a single clue or figure in any shot, use a centered close-up, a plain contrasting backdrop and a static pose. Never import props from another observation. Repeat the identical subject phrase when revisiting it. Use different subjects or viewpoints
+For a single clue use a centered close-up; for a figure use a centered medium shot with its whole silhouette visible, a plain contrasting backdrop and a static pose. Never import props from another observation. Repeat the identical subject phrase when revisiting it. Use different subjects or viewpoints
 where the observations differ. Do not carry one unrelated environment or figure into every shot.
 Prefer clear silhouettes and simple backgrounds with enough detail to show depth, not patterns or repeated objects.
 Return ONLY JSON with visual_profile, top_hook_line1, top_hook_line2 and shots.
@@ -132,8 +133,22 @@ def timing_answer(raw):
     return {}
 
 
+def ambiguous_feature_answer(raw):
+    """A bare, name-like comment does not establish the identity of a visible feature."""
+    raw = str(raw or "").strip()
+    words = re.findall(r"[A-Za-z]+", raw)
+    if (2 <= len(words) <= 6 and raw.upper() == raw
+            and not re.search(r"[?!.:]", raw)
+            and not re.search(r"\b(?:WHAT|WHY|WHEN|WHERE|HOW|IS|ARE|WILL|DO|DOES|CAN|THE|NOT|CONFIRMED)\b", raw)):
+        return {"sentence": "The available frames do not confirm that named feature.",
+                "headline": ["FEATURE IDENTITY", "NOT CONFIRMED"]}
+    return {}
+
+
 def interest_text(raw, names=()):
     raw = str(raw or "")
+    if ambiguous_feature_answer(raw):
+        return "Viewers are curious about a named feature; its visible identity is unconfirmed."
     text = scrub_names(_TIME.sub("unconfirmed time", _DATE.sub("unconfirmed date", raw)), names)
     if timing_answer(raw):
         text = re.sub(r"\b\d{1,2}(?:st|nd|rd|th)\b", "unconfirmed date", text, flags=re.I)
@@ -166,7 +181,10 @@ def frame_evidence(observations, names=()):
             if isinstance(item.get("midtone"), int) and item["midtone"] < 55:
                 frame["lighting"] = "dark surroundings, deep shadows"
             result.append(frame)
-    return result
+    captures = [item for item in result if item["frame"].startswith("capture_")]
+    # Cover art often contains promotional lettering, emblems and unrelated montage
+    # elements. Do not use it as a claim about the video when actual captures exist.
+    return captures or result
 
 
 def recover_profile(raw, evidence, names):
@@ -313,6 +331,31 @@ def _compact_shot(subject, action, background):
     return action, background
 
 
+# Keep only light/color descriptors for isolated shots. This is a deterministic
+# prompt compiler, not an image validator or genre-specific branch.
+_BACKDROP_ADJECTIVES = re.compile(
+    r"\b(?:dark|dim|bright|light|muted|warm|cool|soft|black|white|gray|grey|red|orange|yellow|green|blue|purple|pink|brown|beige|cream|teal|cyan|navy|neutral)\b")
+_LOCATION = re.compile(r"\s+(?:in|on|at|against|beside|near|behind|among|within|under|over|next to)\s+")
+
+
+def _isolated_backdrop(background, mood):
+    # Only take color/light words BEFORE a competing object's introduction.
+    prefix = re.split(r"\b(?:with|featuring|containing|behind|beside|near|among|against|and)\b", background, maxsplit=1)[0]
+    # If the model supplies a setting rather than a backdrop, use only its light/color.
+    colors = list(dict.fromkeys(_BACKDROP_ADJECTIVES.findall(prefix)))[:3]
+    if not colors:
+        colors = list(dict.fromkeys(_BACKDROP_ADJECTIVES.findall(mood)))[:2]
+    if len(colors) > 1 and colors[-1] == "light":
+        colors.pop()
+    return "plain " + (" ".join(colors) + " " if colors else "") + "backdrop"
+
+
+def _isolated_action(action):
+    # Preserve the action itself and any held object, but not a competing location.
+    action = _LOCATION.split(action, maxsplit=1)[0].strip(" ,")
+    return ", ".join(c.strip() for c in action.split(",") if c.strip() and c.strip() not in {"centered", "clearly visible"})
+
+
 def build_universal_sd_prompt(vision, scene_action, framing="", focus="subject", tokenizer=None, *, shot_subject="", shot_background=""):
     """Style → physical subject → action → setting → light → quality. Actual token budget
     includes BOS/EOS; shorten longest clauses rather than letting CLIP silently drop light."""
@@ -338,8 +381,15 @@ def build_universal_sd_prompt(vision, scene_action, framing="", focus="subject",
         environment = re.split(r"\s+(?:with|featuring)\s+", environment, maxsplit=1)[0]
     if shot_subject:
         action, environment = _compact_shot(subject, action, environment)
-    composition = "clear silhouette, natural depth"
-    parts = [medium, subject, action, environment, mood, frame, composition + ", crisp edges, sharp focus"]
+    if shot_subject and focus in ("subject", "detail"):
+        environment = _isolated_backdrop(environment, mood)
+        action = _isolated_action(action)
+        # Use the subject before style; a named physical silhouette is more
+        # important than a global style token when the scene is a close shot.
+        frame = "centered medium shot, complete silhouette" if focus == "subject" else "centered close-up, complete silhouette"
+        parts = [subject, medium, action, environment, mood, frame, "crisp edges, sharp focus"]
+    else:
+        parts = [medium, subject, action, environment, mood, frame, "clear silhouette, natural depth, crisp edges, sharp focus"]
     # Framing words can be repeated inside the action. Retain each clause once.
     seen = set()
     for i, part in enumerate(parts):
@@ -360,7 +410,9 @@ def build_universal_sd_prompt(vision, scene_action, framing="", focus="subject",
             words[:] = [w for w in words if len(w) < 16 or length(w) <= 16]
         # Preserve at least the first few words from each essential observed field.
         parts[-1] = "crisp edges, sharp focus".split()
-        minimum = [2, len(parts[1]), 2, 2, 2, 2, len(parts[-1])]
+        subject_index = 0 if shot_subject and focus in ("subject", "detail") else 1
+        minimum = [2, 2, 2, 2, 2, 2, len(parts[-1])]
+        minimum[subject_index] = len(parts[subject_index])
         while length(joined()) > limit:
             eligible = [i for i, p in enumerate(parts) if len(p) > minimum[i]]
             if not eligible:
@@ -370,7 +422,7 @@ def build_universal_sd_prompt(vision, scene_action, framing="", focus="subject",
         # Even one whitespace-delimited word can use more than a whole CLIP window.
         while length(joined()) > limit and any(parts):
             longest = max((p for p in parts if p), key=lambda p: length(" ".join(p)))
-            longest.pop(0 if longest is parts[1] else -1)
+            longest.pop(0 if longest is parts[subject_index] else -1)
     return joined()
 
 

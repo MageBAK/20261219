@@ -108,13 +108,13 @@ def main():
               "observations": observations, "note": "Thumbnail candidates have unknown timestamps."}
     write("creative_visuals.json", visual)
     from .universal import (identifiers, frame_evidence, interest_text, neutral_context,
-                            STORY_PROMPT as JOINT_PROMPT, STORY_SCHEMA as JOINT_SCHEMA, normalize_joint, timing_answer)
+                            STORY_PROMPT as JOINT_PROMPT, STORY_SCHEMA as JOINT_SCHEMA, normalize_joint, timing_answer, ambiguous_feature_answer)
     from .category_settings import profile
     category = profile(snippet.get("categoryId"))
     raw_interest = json.loads((OUT / "interest_analysis.json").read_text(encoding="utf-8")).get("point")
     names = identifiers(snippet)
     evidence = frame_evidence(observations, names)
-    answer_constraint = timing_answer(raw_interest)
+    answer_constraint = timing_answer(raw_interest) or ambiguous_feature_answer(raw_interest)
     payload = {"core_viewer_interest": interest_text(raw_interest, names),
                "answer_constraint": answer_constraint.get("sentence", ""),
                "visual_observations": evidence,

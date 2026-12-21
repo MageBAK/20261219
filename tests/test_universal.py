@@ -170,7 +170,7 @@ class UniversalTests(unittest.TestCase):
         prompt = build_universal_sd_prompt(p, "centered, weathered wood", "wide shot, centered",
                                            "detail", FakeTokenizer(), shot_subject="bridge")
         self.assertEqual(prompt.count("centered"), 1)
-        self.assertIn("wide shot", prompt)
+        self.assertIn("centered close-up", prompt)
         self.assertIn("weathered wood", prompt)
 
     def test_subject_view_preserves_context_and_does_not_change_style_frame(self):
@@ -215,7 +215,7 @@ class UniversalTests(unittest.TestCase):
         profile = self.profile("angular matte 3d render", "blue light", "a brass bell", "studio")
         for action, background, expected in [
             ("the silver bell swings gently", "dark wall", "swings gently"),
-            ("a bell swings against a dark wall", "a dark wall", "swings against a dark wall"),
+            ("a bell swings against a dark wall", "a dark wall", "swings"),
             ("silver bell", "the silver bell", "one silver bell"),
         ]:
             with self.subTest(action=action):
@@ -235,7 +235,8 @@ class UniversalTests(unittest.TestCase):
             profile, "a bell-shaped pendant reflects light", "side view", "detail", FakeTokenizer(),
             shot_subject="a silver bell", shot_background="tall grass")
         self.assertIn("bell-shaped pendant reflects light", prompt)
-        self.assertIn("tall grass", prompt)
+        self.assertNotIn("tall grass", prompt)
+        self.assertIn("plain blue backdrop", prompt)
 
     def test_fragmented_field_cannot_overrun_clip_or_displace_subject(self):
         for medium in ("matte " + "x-" * 100, "x-" * 100):
@@ -262,6 +263,44 @@ class UniversalTests(unittest.TestCase):
         ev = frame_evidence({"a": {"description": "The reading on the dial is 11:10."}}, names)
         self.assertEqual(ev[0]["description"], "the reading on the dial is an unverified reading")
         self.assertNotIn("11:10", json.dumps(ev))
+
+    def test_isolated_subject_compiler_removes_competing_background_objects(self):
+        profile = self.profile("2d cel shading", "high contrast lighting", "white ornament", "stone room")
+        prompt = build_universal_sd_prompt(
+            profile, "centered, static, clearly visible", "wide shot", "subject", FakeTokenizer(),
+            shot_subject="white emblem with black outline",
+            shot_background="dark red background with fireplace and brick wall")
+        self.assertTrue(prompt.startswith("one white emblem with black outline"))
+        self.assertIn("plain dark red backdrop", prompt)
+        self.assertNotIn("fireplace", prompt)
+        self.assertNotIn("brick", prompt)
+        self.assertIn("complete silhouette", prompt)
+        self.assertLessEqual(len(FakeTokenizer()(prompt)["input_ids"]), 77)
+        figure = build_universal_sd_prompt(profile, "standing on battlefield with weapons",
+            "close up", "detail", FakeTokenizer(), shot_subject="yellow figure",
+            shot_background="cityscape with stone wall and buildings")
+        for word in ("battlefield", "weapons", "cityscape", "buildings"):
+            self.assertNotIn(word, figure)
+        scene = build_universal_sd_prompt(profile, "flames burning", "wide shot",
+            "environment", FakeTokenizer(), shot_subject="fireplace", shot_background="brick wall")
+        self.assertIn("brick wall", scene)
+        self.assertIn("fireplace", scene)
+
+    def test_cover_art_not_used_as_video_evidence(self):
+        e = frame_evidence({"original": {"description": "white symbol over red poster"},
+                            "capture_1": {"description": "armored figure in blue light"}})
+        self.assertEqual([x["frame"] for x in e], ["capture_1"])
+        self.assertEqual(frame_evidence({"original": {"description": "red poster"}})[0]["frame"], "original")
+
+    def test_bare_feature_name_is_not_confirmation(self):
+        from shorts.universal import ambiguous_feature_answer
+        raw = "SPECIAL ITEM NAME"
+        self.assertNotIn(raw, interest_text(raw))
+        out = normalize_joint(self.story(self.profile("3d render", "blue light", "silver object", "studio")), [], (),
+                              ambiguous_feature_answer(raw))
+        self.assertEqual(out["top_hook_line2"], "NOT CONFIRMED")
+        self.assertIn("do not confirm", out["sentences"][0])
+        self.assertFalse(ambiguous_feature_answer("WHAT IS THE BLUE OBJECT?"))
 
     def test_sentence_lives_with_its_shot_and_remains_aligned(self):
         from shorts.universal import STORY_SCHEMA

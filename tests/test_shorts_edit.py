@@ -38,7 +38,9 @@ class EditTests(unittest.TestCase):
         class EulerDiscreteScheduler:
             pass
         pipe = SimpleNamespace(scheduler=EulerDiscreteScheduler())
-        grid = portrait_options(pipe, 720, 1280, 4, None)
+        self.assertEqual(portrait_options(pipe, 720, 1280, 4, None), dict(width=720, height=1280))
+        with patch.dict("os.environ", {"SD_PROGRESSIVE_GRID": "1"}):
+            grid = portrait_options(pipe, 720, 1280, 4, None)
         self.assertEqual((grid["width"], grid["height"]), (360, 640))
         self.assertTrue(callable(grid["callback_on_step_end"]))
         for w, h, steps in [(576, 1024, 4), (720, 1280, 6), (792, 1408, 4)]:

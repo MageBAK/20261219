@@ -171,6 +171,7 @@ jobs:
           SD_THUMBNAIL_WIDTH: '720'
           SD_THUMBNAIL_HEIGHT: '1280'
           SD_THUMBNAIL_STEPS: '4'
+          SD_PROGRESSIVE_GRID: '0'
           HF_HUB_DISABLE_PROGRESS_BARS: '1'
         run: python -u -m shorts.scene_thumbnail render
 
@@ -185,6 +186,7 @@ jobs:
           SD_HEIGHT: '1280'
           SD_STEPS: '4'
           SD_GUIDANCE_SCALE: '0'
+          SD_PROGRESSIVE_GRID: '0'
         run: python -u -m shorts.creative_video render
 
       - name: Upload API data and thumbnail
