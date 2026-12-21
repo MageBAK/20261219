@@ -7,12 +7,13 @@ from pathlib import Path
 from .progress import audit, log
 
 OUT = Path("output")
-SCENE_SYSTEM = """Create one original physical scene from the new title and narration.
-Use the supplied rendering style consistently.
-Describe the main subject, one visible action, and the surrounding environment.
-Write one concise English sentence of 12–20 words.
-Describe physical objects and actions visible in the scene.
-Return only the JSON object with scene_visual."""
+SCENE_SYSTEM = """Plan one physical scene from the new title and narration.
+Use the supplied rendering style.
+Return three short English phrases in JSON:
+subject: one main visible subject, 2–6 words
+action: one physical action by that subject, 2–6 words
+setting: one background location, 2–6 words
+Describe one moment. Use concrete objects and physical actions."""
 
 UI = re.compile(r"\b(?:banner|logo|caption|subtitle|chat|interface|screen|clock|timestamp|overlay|lettering|watermark|text|ui|live\s+stream)\b", re.I)
 
@@ -31,7 +32,7 @@ def scene_rejection(value):
         return "interface"
     if re.search(r"\b[A-Za-z]+\d+\w*|\b\d+[A-Za-z]+\w*", RENDER_TERMS.sub("", value)):
         return "numeric"
-    if not 12 <= len(value.split()) <= 20:
+    if not 6 <= len(value.split()) <= 20:
         return "word_count"
     if len(value.splitlines()) > 1:
         return "multiline"
@@ -51,8 +52,8 @@ def fallback_scene(title, narration, style):
                 sentence, re.I):
             return sentence
     context = (title + " " + narration).lower()
-    if "roblox" in style.lower():
-        return "A single blocky Roblox avatar explores a colorful game town, framed waist-up with an expressive face."
+    if "roblox" in style.lower() and ("town" in context or "city" in context):
+        return "A curious blocky avatar explores a colorful game town with warm evening light."
     if "town" in context or "city" in context:
         subject = "a blocky avatar" if "roblox" in style.lower() else "a curious figure"
         return f"A {subject[2:] if subject.startswith('a ') else subject} explores a lively town square surrounded by colorful buildings."
@@ -93,21 +94,30 @@ def main():
     style, palette = style_data["rendering_style"], style_data["palette"]
     data = {"title": title, "narration": narration, "rendering_style": style}
     scene = ""
+    slots = {}
     if os.environ.get("SHORTS_OFFLINE") != "1":
         try:
-            schema = {"type": "object", "properties": {"scene_visual": {"type": "string"}},
-                      "required": ["scene_visual"], "additionalProperties": False}
+            keys = ("subject", "action", "setting")
+            schema = {"type": "object", "properties": {k: {"type": "string"} for k in keys},
+                      "required": list(keys), "additionalProperties": False}
             raw = generate(SCENE_SYSTEM, data, 100, response_schema=schema, temperature=0.3)
-            scene = str(read_object(raw).get("scene_visual") or "").strip()
+            obj = read_object(raw)
+            slots = {key: str(obj.get(key) or "").strip(" .,") for key in keys}
+            if all(2 <= len(value.split()) <= 6 and not UI.search(value)
+                   and not WRITTEN.search(value) and not TIMESTAMP.search(value)
+                   for value in slots.values()):
+                scene = " ".join(slots[key] for key in keys)
         except Exception as exc:
             log(f"WARN | scene planning | {type(exc).__name__}")
     rejected_scene = scene
-    reason = scene_rejection(scene)
+    reason = scene_rejection(scene) or ""
+    if not scene and slots:
+        reason = "invalid_slots"
     fallback = bool(reason)
     if fallback:
         scene = fallback_scene(title, narration, style)
     result = {"rendering_style": style, "palette": palette, "scene_visual": scene,
-              "used_fallback": fallback, "rejection_reason": reason, "model_scene": rejected_scene}
+              "used_fallback": fallback, "rejection_reason": reason, "model_scene": rejected_scene, "slots": slots}
     audit("single_scene_plan", input=data, **result)
     (OUT / "scene_plan.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     log(f"SCENE | {scene} | fallback={fallback}")
