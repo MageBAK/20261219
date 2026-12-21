@@ -140,10 +140,33 @@ def batches(comments):
         yield batch
 
 
+def fingerprint():
+    import hashlib
+    source = json.loads((OUT / "source_api.json").read_text(encoding="utf-8"))
+    collection = json.loads((OUT / "comments_api.json").read_text(encoding="utf-8"))
+    snippet = source.get("snippet") or {}
+    data = {"id": source.get("id"),
+            "metadata": {k: snippet.get(k) for k in ("title", "description", "publishedAt", "liveBroadcastContent")},
+            "liveStreamingDetails": source.get("liveStreamingDetails"), "collection": collection,
+            "analysis_code": Path(__file__).read_text(encoding="utf-8"),
+            "plan_code": Path(__file__).with_name("plan.py").read_text(encoding="utf-8"),
+            "model": "qwen3-4b-instruct-2507-q4-k-m-v1"}
+    return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 def analyze():
     from .plan import generate, read_object
     source = json.loads((OUT / "source_api.json").read_text(encoding="utf-8"))
     collection = json.loads((OUT / "comments_api.json").read_text(encoding="utf-8"))
+    key = fingerprint()
+    cache = Path(".interest-cache") / key
+    if (cache / "interest_analysis.json").is_file() and (cache / "interest_analysis.md").is_file():
+        import shutil
+        for name in ("interest_analysis.json", "interest_analysis.md"):
+            shutil.copyfile(cache / name, OUT / name)
+        audit("interest_cache_hit", key=key)
+        log("INTEREST | reused matching analysis " + key[:12])
+        return
     threads = collection["comments"]
     comments = []
     for thread in threads:
@@ -195,6 +218,10 @@ def analyze():
     lines.extend(f"- {c['text']}" for c in evidence)
     lines.extend(["", "## 선정 이유", reason, "", "## 한계", *[str(x) for x in summaries]])
     (OUT / "interest_analysis.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    cache.mkdir(parents=True, exist_ok=True)
+    import shutil
+    for name in ("interest_analysis.json", "interest_analysis.md"):
+        shutil.copyfile(OUT / name, cache / name)
     audit("interest_only_result", report=report)
     log(f"INTEREST | {best['point'] if best else 'insufficient evidence'}")
 
