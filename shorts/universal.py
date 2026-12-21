@@ -66,7 +66,9 @@ background (brief physical setting for THAT shot; use a plain dark/bright backgr
 action (a short verb phrase describing the visible state or motion, omit the subject and background), framing (varied),
 focus (subject for a figure, environment for scenery, detail for a small object),
 and emphasis (1–3 words from its sentence).
-The thumbnail and shot 1 show the key clue large and unmistakable. Use different subjects or viewpoints
+The thumbnail and shot 1 show the key clue large and unmistakable.
+Open with the answer to the headline, not a list of objects. Use only supporting observations in shots 2-5.
+For a single clue or figure in any shot, use a centered close-up, a plain contrasting backdrop and a static pose. Never import props from another observation. Repeat the identical subject phrase when revisiting it. Use different subjects or viewpoints
 where the observations differ. Do not carry one unrelated environment or figure into every shot.
 Prefer clear silhouettes and simple backgrounds with enough detail to show depth, not patterns or repeated objects.
 Return ONLY JSON with visual_profile, top_hook_line1, top_hook_line2 and shots.
