@@ -41,6 +41,8 @@ STORY_SCHEMA = {"type": "object", "properties": {
 STORY_PROMPT = """[SYSTEM / UNIVERSAL ANSWER-FIRST SHORTS DIRECTOR]
 Use only the supplied visual observations, core viewer interest and context.
 ANSWER FIRST: Sentence 1 directly answers the viewer's actual question. Show that same result in shot 1.
+If images cannot settle the claim, say it is unconfirmed in sentence 1 and the headline. Never infer meaning from a symbol or motion from a still.
+For one character use a centered medium shot with a plain background. Reuse the same shape and colors whenever a clue returns.
 If answer_constraint is provided, use it for the opening only. Pick the object most directly related
 to the question for the thumbnail and shot 1, ahead of general scenery.
 Never present speculation, a date, time, or rumor as confirmed. A visible clue is not proof.
