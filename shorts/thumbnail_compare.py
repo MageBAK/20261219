@@ -49,10 +49,17 @@ def main():
             colors.close()
         from .style_reference import style_cue
         medium = style_cue(original, source)
-        prompt = (f"{medium}, single cohesive vertical scene, "
-                  f"new title: {title}. Scene content: {narration}. "
-                  f"Source palette: {', '.join(palette)}. "
-                  "Reimagine the scene from the narration, cinematic composition, no text, no watermark.")
+        # Keep the visual subject near the beginning of the diffusion prompt.
+        # Narration remains intact in the audit and report.
+        direction = str(report.get("analysis", {}).get("visual_top") or "").strip()
+        if not direction:
+            direction = title
+        direction = direction.strip(" .,")
+        direction = " ".join(direction.split()[:28])
+        palette_names = __import__("shorts.thumbnail_review", fromlist=["thumbnail_palette"]).thumbnail_palette(original)
+        prompt = (f"{medium}, {direction}, one cohesive scene, "
+                  f"{title}, {palette_names}, cinematic lighting, clear focal subject, "
+                  "new composition, no text, no watermark")
         subject = prompt
         background = generate_background(prompt, None, fresh=True, seed=42)
         audit("thumbnail_single_image", prompt=prompt, attempts=1, quality_review=False,
