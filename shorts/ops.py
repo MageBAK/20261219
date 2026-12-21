@@ -98,6 +98,8 @@ def plan_with_server(mode="plan"):
                     if Path("output/source.json").exists():
                         command.extend(["--source", "output/source.json"])
                 subprocess.run(command, check=True)
+                if mode == "interest-only" and os.environ.get("SHORTS_CREATIVE_VIDEO") == "1":
+                    subprocess.run([sys.executable, "-u", "-m", "shorts.creative_video", "plan"], check=True)
             finally:
                 stop(server)
                 log("ENGINE | Qwen stopped")
