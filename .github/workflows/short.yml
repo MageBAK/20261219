@@ -4,12 +4,6 @@ on:
     branches:
       - main
   workflow_dispatch:
-    inputs:
-      video_id:
-        description: YouTube video ID
-        required: false
-        default: ''
-        type: string
 
 permissions:
   contents: write
@@ -55,7 +49,6 @@ jobs:
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
-          REQUESTED_VIDEO_ID: ${{ inputs.video_id }}
         run: python -u -m shorts.select_video
 
       - name: Fetch video and public comments from YouTube Data API
