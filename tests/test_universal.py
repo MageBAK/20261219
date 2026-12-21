@@ -115,6 +115,38 @@ class UniversalTests(unittest.TestCase):
         self.assertEqual(story["top_hook_line2"], "NOT CONFIRMED")
         self.assertFalse(timing_answer("Why is the character holding a paper?"))
 
+    def test_shared_month_covers_both_day_options_and_keeps_time_intact(self):
+        for choices in ("December 27 or 23", "27th or 23rd of December"):
+            seed = interest_text("Release date speculation: " + choices + " at 9:35")
+            self.assertNotRegex(seed, r"\d")
+            self.assertIn("Release date speculation", seed)
+        self.assertEqual(interest_text("July 5 or 11:13"), "unconfirmed date or unconfirmed time")
+
+    def test_shared_render_fields_exclude_shot_objects(self):
+        from shorts.universal import STORY_SCHEMA
+        fields = STORY_SCHEMA["properties"]["visual_profile"]["properties"]
+        for key in ("art_medium", "lighting_mood"):
+            self.assertNotIn("digital clock with glowing red elements", fields[key]["enum"])
+            self.assertTrue(fields[key]["enum"])
+        self.assertNotIn("enum", fields["character_appearance"])
+        self.assertNotIn("enum", fields["environment"])
+
+    def test_subject_view_preserves_context_and_does_not_change_style_frame(self):
+        from PIL import Image
+        from shorts.creative_story import subject_view
+        image = Image.new("RGB", (300, 240))
+        image.paste("white", (120, 90, 180, 150))
+        crop = subject_view(image)
+        self.assertEqual(crop.size, (100, 100))
+        self.assertEqual(crop.getbbox(), (20, 20, 80, 80))
+        self.assertEqual(image.size, (300, 240))
+        for size, box in [((300, 240), None), ((300, 240), (5, 5, 65, 65)),
+                          ((300, 240), (110, 90, 111, 91)), ((300, 240), (0, 0, 300, 240))]:
+            frame = Image.new("RGB", size)
+            if box:
+                frame.paste("white", box)
+            self.assertIs(subject_view(frame), frame)
+
     def test_shot_specific_subject_background_without_global_clutter(self):
         p = self.profile("blocky 3d figures", "dim red lighting", "green block figure", "wood bridge and house")
         raw = self.story(p)

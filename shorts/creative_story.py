@@ -7,6 +7,25 @@ from .progress import audit, log
 
 OUT = Path("output")
 VISION_MODEL = "HuggingFaceTB/SmolVLM-256M-Instruct"
+
+
+def subject_view(image):
+    """Give a small isolated highlight more of the VLM input, keeping some context."""
+    gray = image.convert("L")
+    threshold = max(48, gray.getextrema()[1] // 2)
+    box = gray.point(lambda p: 255 if p > threshold else 0).getbbox()
+    if not box:
+        return image
+    left, top, right, bottom = box
+    w, h = right - left, bottom - top
+    # Only crop a compact subject surrounded by dark space on all sides.
+    pad = max(w, h) // 3
+    if (min(w, h) < 32 or w > image.width * 0.65 or h > image.height * 0.65
+            or min(left, top, image.width - right, image.height - bottom) < pad):
+        return image
+    return image.crop((left - pad, top - pad, right + pad, bottom + pad))
+
+
 def write(name, data):
     (OUT / name).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -31,24 +50,24 @@ def describe(images):
                 image.thumbnail((768, 768))
                 from .universal import VISION_PROMPT, STYLE_OBSERVATION_PROMPT, FIELDS
                 from .plan import read_object
-                def observe(question, max_tokens):
+                def observe(view, question, max_tokens):
                     messages = [{"role": "user", "content": [
                         {"type": "image"}, {"type": "text", "text": question}]}]
                     prompt = processor.apply_chat_template(messages, add_generation_prompt=True)
-                    batch = processor(text=prompt, images=[image], return_tensors="pt")
+                    batch = processor(text=prompt, images=[view], return_tensors="pt")
                     with torch.inference_mode():
                         tokens = model.generate(**batch, max_new_tokens=max_tokens, do_sample=False)
                     answer = processor.batch_decode(tokens[:, batch["input_ids"].shape[1]:],
                                                     skip_special_tokens=True)[0].strip()
                     audit("visual_observation", image=name, prompt=question, response=answer)
                     return answer
-                answer = observe(VISION_PROMPT, 110)
+                answer = observe(subject_view(image), VISION_PROMPT, 110)
                 parsed = read_object(answer)
                 physical = {k: parsed[k] for k in FIELDS if isinstance(parsed.get(k), str)}
                 observations[name] = {"description": answer, "physical": physical,
                                       "style_observation": ""}
                 try:
-                    observations[name]["style_observation"] = observe(STYLE_OBSERVATION_PROMPT, 45)
+                    observations[name]["style_observation"] = observe(image, STYLE_OBSERVATION_PROMPT, 45)
                 except Exception as exc:
                     # Keep the first observation even when the optional style answer fails.
                     audit("style_observation_error", image=name, error=type(exc).__name__)
