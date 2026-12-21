@@ -7,6 +7,9 @@ from .styles import NEGATIVE, style, WIDTH, HEIGHT
 from .progress import log, activity, audit
 
 
+BRIDGE_VIEW = "unoccupied sturdy wooden suspension bridge with continuous railings"
+
+
 def finish_portrait(image, size=(WIDTH, HEIGHT)):
     """Preserve the full native 9:16 composition and sharpen once, before overlays."""
     from PIL import Image, ImageFilter, ImageOps
@@ -14,7 +17,7 @@ def finish_portrait(image, size=(WIDTH, HEIGHT)):
     if image.size == size:
         return image.copy()
     with ImageOps.fit(image, size, method=Image.Resampling.LANCZOS) as scaled:
-        return scaled.filter(ImageFilter.UnsharpMask(radius=1.5, percent=130, threshold=3))
+        return scaled.filter(ImageFilter.UnsharpMask(radius=1.5, percent=85, threshold=4))
 
 
 def fallback_images(directory, plan):
@@ -40,7 +43,8 @@ def fallback_images(directory, plan):
 
 def shot_prompt(plan, scene):
     """Put the subject before style so game scenery cannot dominate every frame."""
-    style_cue = plan["rendering_style"].split(",")[0]
+    style_cue = ("cinematic realistic forest photography, natural materials, soft atmospheric depth" if plan.get("watch_pov")
+                 else plan["rendering_style"].split(",")[0])
     parts = (scene.get("subject") or plan["subject"], scene["prompt"], scene["framing"], plan["setting"], style_cue)
     return ", ".join(part.strip(" ,.") for part in parts if part)
 
@@ -56,8 +60,8 @@ def generate_images(plan, directory, category=None, strict=False):
         dtype = torch.float16 if device == "cuda" else torch.float32
         model = os.environ.get("SD_MODEL", SD_MODEL)
         config = {"requires_safety_checker": False, "use_safetensors": True} if model == SD_MODEL else {}
-        image_width = int(os.environ.get("SD_WIDTH", "576"))
-        image_height = int(os.environ.get("SD_HEIGHT", "1024"))
+        image_width = int(os.environ.get("SD_WIDTH", "720"))
+        image_height = int(os.environ.get("SD_HEIGHT", "1280"))
         steps = int(os.environ.get("SD_STEPS", "4"))
         log(f"MODEL | SD-Turbo | device={device} | native={image_width}x{image_height} | output={WIDTH}x{HEIGHT} | steps={steps}")
         with activity("SD-Turbo / loading model"):
@@ -86,7 +90,7 @@ def generate_images(plan, directory, category=None, strict=False):
         for i, scene in enumerate(plan["scenes"], 1):
             if plan.get("subject"):
                 prompt = shot_prompt(plan, scene)
-                seed = 42
+                seed = 42 + i - 1 if plan.get("watch_pov") else 42
             else:
                 subject = " ".join(scene["prompt"].split()[:35])
                 continuity = " ".join(str(plan.get("visual_bible", "")).split()[:12])
@@ -101,6 +105,11 @@ def generate_images(plan, directory, category=None, strict=False):
                 image = pipeline(prompt=prompt, width=image_width, height=image_height, num_inference_steps=steps,
                                  guidance_scale=guidance, generator=torch.Generator(device=device).manual_seed(seed),
                                  **options).images[0]
+            if image.size != (image_width, image_height):
+                raise RuntimeError(f"Unexpected scene native resolution: {image.size}")
+            native = directory / "native"
+            native.mkdir(exist_ok=True)
+            image.save(native / f"{i:02d}.png", compress_level=2)
             with image, finish_portrait(image) as full_size:
                 full_size.save(directory / f"{i:02d}.png", compress_level=2)
     except Exception as exc:

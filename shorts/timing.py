@@ -138,7 +138,10 @@ def caption_groups(words, segments, spans=()):
     groups = []
     for scene in segments:
         start, stop = scene["word_start"], scene["word_end"]
-        costs = {stop: (0, stop)}
+        # A selected phrase ends its card and shares it with at least one lead-in
+        # word. Optimize for speech and width only after honoring that layout.
+        accents = [(first, last) for first, last in spans if start <= first < last <= stop]
+        costs = {stop: (0, 0, stop)}
         for a in range(stop-1, start-1, -1):
             options = []
             for b in range(a+1, min(stop, a+4)+1):
@@ -146,19 +149,15 @@ def caption_groups(words, segments, spans=()):
                 seconds = words[b-1]["end"] - words[a]["start"]
                 score = 80 if b == a+1 else abs(3 - (b-a))
                 score += max(0, length-19) * 2 + max(0, 0.58-seconds) * 24
-                score += 9 * (normalized(texts[b-1]) in {"this", "that", "these", "your", "the", "a", "an"})
+                score += 25 * (normalized(texts[b-1]) in FUNCTION_WORDS | {"this", "that", "these", "your"})
                 score += 10 * sum(t.endswith((".", "?", "!")) for t in texts[a:b-1])
-                # Keep the model's highlighted phrase contiguous and last when possible.
-                for first, last in spans:
-                    if first < b < last:
-                        score += 100
-                    elif a <= first < last <= b:
-                        score += (0 if b == last else 35) + (7 if first == a else 0)
-                options.append((costs[b][0] + score + boundary_cost(texts, b), b))
+                misses = sum(b != last or (a == first and a > start)
+                             for first, last in accents if a <= first < b)
+                options.append((costs[b][0] + misses, costs[b][1] + score + boundary_cost(texts, b), b))
             costs[a] = min(options)
         a = start
         while a < stop:
-            b = costs[a][1]
+            b = costs[a][2]
             groups.append({"text": " ".join(texts[a:b]), "start": words[a]["start"],
                            "end": words[b-1]["end"], "word_start": a, "word_end": b})
             a = b

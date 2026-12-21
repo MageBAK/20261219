@@ -1020,6 +1020,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     width, height = (576, 1024) if not (panel or square) else (512 if fresh and square else 576, 512)
     steps = 2 if fresh else 2 if creative and reference is None else 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
     if portrait:
+        width = int(os.environ.get("SD_THUMBNAIL_WIDTH", "720"))
+        height = int(os.environ.get("SD_THUMBNAIL_HEIGHT", "1280"))
         steps = int(os.environ.get("SD_THUMBNAIL_STEPS", "6"))
         pipeline.enable_vae_tiling()
     guidance = 0.0
@@ -1050,6 +1052,11 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
                               guidance_scale=guidance, negative_prompt=negative, generator=generator).images[0]
     if portrait:
         from .images import finish_portrait
+        if result.size != (width, height):
+            raise RuntimeError(f"Unexpected thumbnail native resolution: {result.size}")
+        if not scene:
+            Path("output").mkdir(exist_ok=True)
+            result.save(Path("output") / "thumbnail_native.png", compress_level=2)
         with result:
             return finish_portrait(result, SIZE)
     if square and not panel:

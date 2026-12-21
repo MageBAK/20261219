@@ -48,17 +48,17 @@ class EditTests(unittest.TestCase):
     def test_native_portrait_and_sharpening(self):
         from shorts.images import finish_portrait
         from PIL import Image, ImageDraw, ImageFilter, ImageChops
-        image = Image.new("RGB", (576, 1024), "#707070")
+        image = Image.new("RGB", (720, 1280), "#707070")
         draw = ImageDraw.Draw(image)
-        draw.rectangle((0, 0, 10, 1023), fill="red")
-        draw.rectangle((565, 0, 575, 1023), fill="blue")
-        draw.line((300, 0, 300, 1024), fill="#a8a8a8", width=2)
+        draw.rectangle((0, 0, 10, 1279), fill="red")
+        draw.rectangle((709, 0, 719, 1279), fill="blue")
+        draw.line((300, 0, 300, 1280), fill="#a8a8a8", width=2)
         result = finish_portrait(image)
         enlarged = image.resize((1080, 1920), Image.Resampling.LANCZOS)
         self.assertEqual(result.size, (1080, 1920))
         self.assertEqual(result.getpixel((0, 0)), (255, 0, 0))
         self.assertEqual(result.getpixel((1079, 1919)), (0, 0, 255))
-        expected = enlarged.filter(ImageFilter.UnsharpMask(radius=1.5, percent=130, threshold=3))
+        expected = enlarged.filter(ImageFilter.UnsharpMask(radius=1.5, percent=85, threshold=4))
         self.assertIsNone(ImageChops.difference(expected, result).getbbox())
         self.assertIsNotNone(ImageChops.difference(enlarged, result).getbbox())
 

@@ -292,6 +292,10 @@ def render(narration, plan, images, output, category=24):
         frame_counts = scene_frame_counts(narration, words, speech_duration, FPS, total_seconds=duration)
         segments = scene_segments(narration)
         clock_story = creative and plan.get("clock_reversal", False)
+        watch_pov = creative and plan.get("watch_pov")
+        if watch_pov:
+            from .watch import watch_layers, speed as hand_speed
+            phase = 0
         clips = []
         for i, frame_count in enumerate(frame_counts):
             log(f"VIDEO | scene {i+1}/6 | {frame_count/FPS:.2f}s | pan and zoom")
@@ -302,7 +306,7 @@ def render(narration, plan, images, output, category=24):
             if not creative and not fixed_hook and spec["hook"] == "first_2s" and i == 0:
                 hook_filter = (f"format=rgba,fade=t=out:st={HOOK_DESIGN['fade_out_start']}:"
                                f"d={HOOK_DESIGN['fade_out_duration']}:alpha=1")
-            filters = (f"[0:v]scale=2160:3840,format=yuv444p,zoompan=z='{z}':x='{x}':y='{y}':"
+            filters = (f"[0:v]scale=2160:3840:flags=lanczos,format=yuv444p,zoompan=z='{z}':x='{x}':y='{y}':"
                        f"d={frame_count}:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1[base];")
             incoming = []
             base_label = "[base]"
@@ -315,11 +319,28 @@ def render(narration, plan, images, output, category=24):
                 next_w = round(WIDTH * next_zoom / 2) * 2
                 next_h = round(HEIGHT * next_zoom / 2) * 2
                 incoming = ["-loop", "1", "-framerate", str(FPS), "-i", images / f"{i+2:02d}.png"]
-                filters += (f"[3:v]scale={next_w}:{next_h},crop={WIDTH}:{HEIGHT},format=rgba,"
+                filters += (f"[3:v]scale={next_w}:{next_h}:flags=lanczos,crop={WIDTH}:{HEIGHT},format=rgba,"
                             f"fade=t=in:st={fade_start:.6f}:d={fade_duration:.6f}:alpha=1[next];"
                             f"{base_label}[next]overlay=eof_action=repeat[blend];")
                 base_label = "[blend]"
-            if clock_story and i in (0, 2, 3, 4):
+            if watch_pov:
+                size = (680, 300, 450, 460, 330, 530)[i]
+                case, hand = watch_layers(size)
+                rim, needle = tmp / "case.png", tmp / "needle.png"
+                case.save(rim)
+                hand.save(needle)
+                speed = hand_speed(segments[i]["text"])
+                x, y = (WIDTH-size)//2, 1000-size//2
+                if i in (1, 4):
+                    x, y = 75, 1020
+                filters += (f"movie='{rim}',format=rgba[case];"
+                            f"movie='{needle}',format=rgba,loop=loop=-1:size=1:start=0,"
+                            f"setpts=N/({FPS}*TB),rotate=angle='{phase}+({speed})*t':c=none[arm];"
+                            f"{base_label}[case]overlay=x={x}:y={y}:eof_action=repeat[body];"
+                            f"[body][arm]overlay=x={x}:y={y}:shortest=1[timed];")
+                phase += speed * frame_count / FPS
+                base_label = "[timed]"
+            elif clock_story and i in (0, 2, 3, 4):
                 from PIL import Image, ImageDraw
                 dial = Image.new("RGBA", (144, 144))
                 pen = ImageDraw.Draw(dial)
@@ -347,7 +368,7 @@ def render(narration, plan, images, output, category=24):
                 "-i", plate, "-loop", "1", "-framerate", str(FPS), "-i", hook, *incoming,
                 "-filter_complex_threads", "1", "-filter_complex", filters,
                 "-map", "[out]", "-frames:v", str(frame_count), "-an", "-c:v", "libx264",
-                "-preset", "ultrafast", "-crf", "20", "-threads", "2", clip)
+                "-preset", "veryfast", "-crf", "14", "-threads", "2", clip)
             clips.append(clip)
         listing = tmp / "clips.txt"
         listing.write_text("".join(f"file '{p.name}'\n" for p in clips))
@@ -414,6 +435,6 @@ def render(narration, plan, images, output, category=24):
         # Burn captions during final encoding so the hook stays independent.
         run("ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
             "-i", master, *caption_args, "-map", "1:a:0",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", "2",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-threads", "2",
             "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000", "-t", f"{duration:.6f}", "-movflags", "+faststart",
             output / "short.mp4")

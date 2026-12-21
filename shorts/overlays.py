@@ -38,7 +38,8 @@ def emphasis_options(scene):
     weak = FUNCTION_WORDS | set("be was were has have that this these its he she they you we I my".lower().split())
     options = {}
     for end in range(2, len(words)+1):
-        if normalized(words[end-1]) in weak or len(words)-end == 1:
+        if (normalized(words[end-1]) in weak or len(words)-end == 1
+                or (end < len(words) and words[end].endswith(",") and end+1 < len(words))):
             continue
         for start in range(max(1, end-2), end):
             if start < end-1 and (normalized(words[start]) in weak or words[start].endswith((",", ".", "?", "!"))):
@@ -119,7 +120,7 @@ def caption_cards(words, segments, spans):
     for item in groups:
         a, b = item["word_start"], item["word_end"]
         parts = item["text"].upper().split()
-        split = next((i-a for i, j in spans if a < i < j == b), None)
+        split = next((i-a for i, j in spans if a <= i < j == b), None)
         if split is None:
             split = max(0, len(parts)-1)
             if len(parts) >= 3:

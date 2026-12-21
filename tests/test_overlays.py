@@ -47,6 +47,20 @@ class OverlayTests(unittest.TestCase):
         generate.side_effect = OSError
         self.assertEqual(overlays.tag_spans(scenes), [[7, 8], [14, 15]])
 
+    def test_all_emphasis_choices_land_on_yellow_line(self):
+        text = ("Could that clock be hiding a release date? Imagine stepping onto the bridge after dark. "
+                "The hands jump forward with every step. You freeze, and the ticking stops. "
+                "You take one step back, and the hands reverse. What happens if you run to the other side?")
+        words = word_times(text, [], 16)
+        for scene in scene_segments(text):
+            for phrase, span in overlays.emphasis_options(scene).items():
+                with self.subTest(phrase=phrase):
+                    cards = overlays.caption_cards(words, [scene], [span])
+                    self.assertEqual(" ".join(c["text"] for c in cards), scene["text"])
+                    self.assertTrue(all(2 <= len(c["text"].split()) <= 4 for c in cards))
+                    self.assertIn(span, [[c["emphasis_start"], c["word_end"]] for c in cards])
+                    self.assertIn(phrase.upper(), [c["lines"][1].strip(".,!?") for c in cards])
+
     def test_no_reordering_or_lost_words(self):
         words = word_times(self.sentence, [], 2.8)
         for spans in ([], [[0, 1]], [[1, 3]], [[5, 7]]):

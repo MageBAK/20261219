@@ -116,12 +116,17 @@ def plan():
         visual = anchor + (", " + visual if visual else "")
     if story.get("fallback") == "bridge_clock":
         top, badge = "ONE STEP", "REWINDS TIME?"
-    if story.get("fallback") == "bridge_clock" or (story_input.get("setting") and "roblox" in style.lower()):
-        visual = ("a lone blocky adventurer in a scarlet hoodie, black hair, on a wooden "
-                  "suspension bridge in a moonlit pine forest, golden pocket watch, teal mist")
-    prompt = f"{style}, {visual.rstrip(' .')}, cinematic lighting"
+    watch_pov = bool(story_input.get("setting") and "roblox" in style.lower())
+    if watch_pov:
+        from .images import BRIDGE_VIEW
+        visual = BRIDGE_VIEW + ", first person view, tall pine trees, turquoise water, golden sunbeams"
+        if story.get("fallback") != "bridge_clock" and top in ("CLOCK TIC", "CLOCK", "THE CLOCK"):
+            top, badge = "FOREST CLOCK", "WHAT'S THE CLUE?"
+    prompt = (f"{visual}, cinematic realistic forest photography, natural materials, soft atmospheric depth" if watch_pov
+              else f"{style}, {visual.rstrip(' .')}, cinematic lighting")
     result = {"scene_visual": visual, "rendering_style": style, "lettering_top": top, "lettering_badge": badge,
               "image_prompt": prompt, "style_source": style_source, "story_title": story["title"]}
+    result["watch_pov"] = watch_pov
     write("scene_visual.json", result)
     audit("thumbnail_scene_plan", input=data, **result)
     log("SCENE | " + visual)
@@ -155,6 +160,11 @@ def render():
     background.save(OUT / "thumbnail_background.png")
     final = background.convert("RGBA")
     from .overlays import BANNER_Y, hook_image, prepare_type
+    if data.get("watch_pov"):
+        from .watch import watch_layers
+        case, hand = watch_layers(740)
+        case.alpha_composite(hand)
+        final.alpha_composite(case, ((final.width-case.width)//2, 720))
     top, badge = data["lettering_top"], data["lettering_badge"]
     font_name = prepare_type()
     panel = hook_image([top, badge])

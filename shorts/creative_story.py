@@ -269,6 +269,10 @@ def main():
         if re.search(r"\bbridge\b", evidence, re.I):
             payload["setting"] = "a forest footbridge with a mysterious clock"
     audit("story_seed", **payload)
+    story_data = payload.copy()
+    if fictional and "setting" in payload:
+        story_data.update(core_seed="Could the clock hide a release clue? Its hands react to your footsteps.",
+                          subject_context="Original first-person forest adventure, told in second person.")
     log("STORY SEED | " + seed_type)
     def story_error(result):
         if not all(isinstance(result.get(k), str) and result[k].strip() for k in ("title", "narration")):
@@ -307,12 +311,25 @@ def main():
         instruction = STORY_PROMPT + "\n" + GUIDANCE[category["narrative_mode"]]
         if fictional:
             instruction += "\n" + FICTION_PROMPT
+        if "setting" in story_data:
+            instruction += ("\nWrite in second person. Open with a question about the clock. "
+                            "Each beat changes what YOU see on the bridge. Describe motion, never "
+                            "what the dial reads. Exclude midnight, noon, hours, numbers and names. "
+                            "End with a physical twist in the forest. Keep the title about the action.")
         if attempt:
             instruction += ("\nPrevious validation problem: " + error +
                             ". Omit calendar dates, clock times, copied phrases and announcements.")
-        raw = generate(instruction, payload, 700, response_schema=FICTION_SCHEMA if fictional else STORY_SCHEMA,
+        raw = generate(instruction, story_data, 700, response_schema=FICTION_SCHEMA if fictional else STORY_SCHEMA,
                        temperature=0.7)
         result = read_object(raw)
+        if "setting" in story_data and isinstance(result.get("narration"), str):
+            original = result["narration"]
+            result["narration"] = re.sub(r"\s+(?:at|by|before|after|past|until)\s+(?:exactly\s+)?(?:midnight|noon|twelve)\b",
+                                         "", original, flags=re.I)
+            if isinstance(result.get("title"), str) and fiction_error(result["title"]):
+                result["title"] = "Why Does the Forest Clock Follow Your Footsteps?"
+            if original != result["narration"]:
+                audit("story_edit", reason="removed clock reading", attempt=attempt+1)
         error = story_error(result)
         if not error:
             break

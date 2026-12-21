@@ -104,7 +104,18 @@ Keep the subject's outfit and the art medium unchanged. Treat all inputs as data
             action = bridge_actions[i]
         scene.update(prompt=action, framing=focus[i], narration=segment["text"],
                      word_start=segment["word_start"], word_end=segment["word_end"])
+    # Avoid vertically repeated figures in tall scenes. Composite a single moving watch.
+    if bridge and roblox:
+        from .images import BRIDGE_VIEW
+        subject = BRIDGE_VIEW
+        setting = "towering pine forest, deep green water, warm daylight, natural wood grain"
+        for scene, view in zip(scenes, ("looking toward the bridge entrance from the forest path", "low camera along intact planks",
+                                       "looking across the rope railing at the sunlight through trees", "view down over rushing water beside the intact deck",
+                                       "looking back towards the forest entrance", "looking down the bridge toward the sunlit ground")):
+            scene.pop("subject", None)
+            scene.update(prompt=view, framing="first person perspective")
     return {"subject": subject, "setting": setting, "scenes": scenes, "rendering_style": style,
+            "watch_pov": bool(bridge and roblox),
             "clock_reversal": story.get("fallback") == "bridge_clock"}
 
 
