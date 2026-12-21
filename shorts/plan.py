@@ -102,6 +102,8 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
         label = "Audience interest"
     elif "scene_visual" in properties:
         label = "Thumbnail scene"
+    elif "visual_profile" in properties and "shots" in properties:
+        label = "Universal story and shots"
     elif "title" in properties and "narration" in properties:
         label = "Story creation"
     else:

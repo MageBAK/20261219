@@ -6,7 +6,7 @@ from .progress import log, timed
 MODEL = "openai/clip-vit-base-patch32"
 REVISION = "be35e1cf6ab51bb4daa2b1db53e9f543d4544b47"
 STYLES = (
-    "stylized 3D Roblox video game render, blocky geometry and glossy game graphics",
+    "blocky plastic 3D toy figures, square geometric shapes and glossy surfaces",
     "stylized 3D video game render, blocky geometry and glossy game graphics",
     "stylized 3D animated cartoon render, expressive characters, polished colorful lighting",
     "Japanese anime illustration, vivid cel shading and clean line art",
@@ -47,10 +47,6 @@ def style_cue(image, source):
                     scores = model(**inputs).logits_per_image[0].softmax(dim=0)
             index = int(scores.argmax())
             log(f"STYLE | {STYLES[index]} | score={float(scores[index]):.3f}")
-            context = " ".join(str(source.get(k) or "") for k in ("title", "description"))
-            if re.search(r"\broblox\b", context, re.I) and index in (0, 1, 2, 3, 5):
-                log("STYLE | Roblox source context disambiguates 3D classification")
-                return STYLES[0]
             return STYLES[index]
         except Exception as exc:
             log(f"WARN | style classifier unavailable | {type(exc).__name__} | {str(exc)[:250]}")

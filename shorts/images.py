@@ -7,9 +7,6 @@ from .styles import NEGATIVE, style, WIDTH, HEIGHT
 from .progress import log, activity, audit
 
 
-BRIDGE_VIEW = "single low wooden footbridge over a shallow rocky creek, wide flat deck, simple wooden guardrails"
-
-
 def memory_snapshot():
     """Measure real runner peak RSS and available RAM; do not assume a larger render is free."""
     import resource
@@ -56,10 +53,13 @@ def fallback_images(directory, plan):
         image.close()
 
 
-def shot_prompt(plan, scene):
-    """Put the subject before style so game scenery cannot dominate every frame."""
-    style_cue = ("realistic forest photography, coherent perspective, soft natural light, natural colors" if plan.get("watch_pov")
-                 else plan["rendering_style"].split(",")[0])
+def shot_prompt(plan, scene, tokenizer=None):
+    """Use a common observed physical profile; legacy plans remain renderable."""
+    if plan.get("visual_profile"):
+        from .universal import build_universal_sd_prompt
+        return build_universal_sd_prompt(plan["visual_profile"], scene["prompt"], scene.get("framing", ""),
+                                         scene.get("focus", "subject"), tokenizer)
+    style_cue = plan["rendering_style"].split(",")[0]
     parts = (scene.get("subject") or plan["subject"], scene["prompt"], scene["framing"], plan["setting"], style_cue)
     return ", ".join(part.strip(" ,.") for part in parts if part)
 
@@ -104,8 +104,8 @@ def generate_images(plan, directory, category=None, strict=False):
         guidance = float(os.environ.get("SD_GUIDANCE_SCALE", "0"))
         for i, scene in enumerate(plan["scenes"], 1):
             if plan.get("subject"):
-                prompt = shot_prompt(plan, scene)
-                seed = 42 + i - 1 if plan.get("watch_pov") else 42
+                prompt = shot_prompt(plan, scene, pipeline.tokenizer)
+                seed = 42 if scene.get("focus", "subject") == "subject" else 42 + i - 1
             else:
                 subject = " ".join(scene["prompt"].split()[:35])
                 continuity = " ".join(str(plan.get("visual_bible", "")).split()[:12])
@@ -113,7 +113,8 @@ def generate_images(plan, directory, category=None, strict=False):
                 style_cue = str(plan.get("rendering_style") or "")
                 prompt = f"{style_cue}, {subject}, {lighting}, clean composition" if style_cue else f"{subject}, {continuity}, {lighting}, {framing}, unmarked surfaces, no signs or lettering"
                 seed = 42 + i - 1
-            audit("video_image", scene=i, prompt=prompt, seed=seed, width=image_width,
+            token_count = len(pipeline.tokenizer(prompt, add_special_tokens=True, truncation=False, verbose=False)["input_ids"])
+            audit("video_image", scene=i, prompt=prompt, token_count=token_count, seed=seed, width=image_width,
                   height=image_height, steps=steps, resize="lanczos_unsharp")
             options = {"negative_prompt": NEGATIVE} if guidance > 1 else {}
             with activity(f"Image / scene {i}/{len(plan['scenes'])}"):

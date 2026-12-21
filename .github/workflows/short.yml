@@ -198,6 +198,7 @@ jobs:
             output/interest_analysis.json
             output/interest_analysis.md
             output/creative_visuals.json
+            output/vision_profile.json
             output/creative_story.json
             output/creative_story.md
             output/scene_visual.json

@@ -936,7 +936,7 @@ def prepare_thumbnail_structure(image):
 
 def generate_background(title, original, scene=0, thumbnail_label=None, category=None, anchor=None,
                         reference_prepared=False, reference_info=None, seed=None, feedback=None, fresh=False, panel=None,
-                        reference_strength=None, square=False):
+                        reference_strength=None, square=False, universal_profile=None, universal_shot=None):
     import torch
     from diffusers import StableDiffusionPipeline, StableDiffusionImg2ImgPipeline
     from .assets import SD_MODEL
@@ -995,8 +995,14 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
                     model, requires_safety_checker=False, **options).to(device)
             PIPELINES[key].set_progress_bar_config(disable=True)
     pipeline = PIPELINES[key]
+    if universal_profile and universal_shot:
+        from .universal import build_universal_sd_prompt
+        prompt = build_universal_sd_prompt(universal_profile, universal_shot.get("action", ""),
+                                            "centered cinematic close view", universal_shot.get("focus", "subject"),
+                                            pipeline.tokenizer)
     requested_prompt = prompt
-    prompt = (fit_thumbnail_prompt(pipeline.tokenizer, requested_prompt) if fresh else
+    prompt = (prompt if universal_profile and universal_shot else
+              fit_thumbnail_prompt(pipeline.tokenizer, requested_prompt) if fresh else
               fit_thumbnail_prompt(pipeline.tokenizer, requested_prompt, allow_text=is_logo_card(original)) if thumbnail_label else
               fit_clip_prompt(pipeline.tokenizer, requested_prompt, preserve_layers=bool(scene)))
     if thumbnail_label:
