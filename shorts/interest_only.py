@@ -29,6 +29,39 @@ def api(resource, params):
         raise RuntimeError(f"YouTube {resource} request failed ({type(exc).__name__})") from None
 
 
+def collect_replies(parent_id, inline, expected):
+    """Fetch accessible replies, preserving inline replies if a request fails."""
+    by_id = {r["id"]: r for r in inline if r.get("id")}
+    token, pages, error = None, 0, None
+    seen_tokens = set()
+    if not expected:
+        return inline, {"pages": 0, "complete": True, "error": None}
+    while True:
+        params = {"part": "snippet", "parentId": parent_id, "maxResults": 100, "textFormat": "plainText"}
+        if token:
+            params["pageToken"] = token
+        try:
+            page = api("comments", params)
+        except RuntimeError as exc:
+            error = str(exc)
+            break
+        pages += 1
+        for r in page.get("items", []):
+            snip = r.get("snippet") or {}
+            if r.get("id"):
+                by_id[r["id"]] = {"id": r["id"], "text": snip.get("textOriginal") or snip.get("textDisplay", ""),
+                                   "published_at": snip.get("publishedAt"), "likes": snip.get("likeCount")}
+        token = page.get("nextPageToken")
+        if not token:
+            break
+        if token in seen_tokens:
+            error = "Repeated reply page token"
+            break
+        seen_tokens.add(token)
+    return list(by_id.values()), {"pages": pages, "complete": not error and len(by_id) >= expected,
+                                  "reported_count": expected, "collected_count": len(by_id), "error": error}
+
+
 def collect(video_id, max_pages):
     if len(video_id) != 11 or not all(c.isalnum() or c in "_-" for c in video_id):
         raise ValueError("A valid 11-character YouTube video ID is required")
@@ -60,12 +93,15 @@ def collect(video_id, max_pages):
                                            or (r.get("snippet") or {}).get("textDisplay", ""),
                                           "published_at": (r.get("snippet") or {}).get("publishedAt")}
                                          for r in (item.get("replies") or {}).get("comments", [])]})
+            entry = comments[-1]
+            entry["replies"], entry["reply_collection"] = collect_replies(
+                entry["id"], entry["replies"], entry.get("reply_count") or 0)
         token = page.get("nextPageToken")
         if not token:
             break
     save("source_api.json", source)
     save("comments_api.json", {"comments": comments, "pages": pages, "next_page_available": bool(token),
-                               "error": error, "scope": "top-level threads and replies included by API"})
+                               "error": error, "scope": "top-level threads and separately paginated accessible replies"})
     log(f"COMMENTS | {len(comments)} threads | pages={pages} | more={bool(token)} | error={error}")
 
 
@@ -146,7 +182,9 @@ def analyze():
     by_id = {c["id"]: c for c in comments if c.get("id")}
     evidence = [by_id[i] for i in best["comment_ids"]] if best else []
     report = {"video_id": source.get("id"), "video": metadata, "comment_threads": len(threads), "comments_analyzed": len(comments),
-              "collection_status": {k: collection.get(k) for k in ("pages", "next_page_available", "error", "scope")},
+              "collection_status": {**{k: collection.get(k) for k in ("pages", "next_page_available", "error", "scope")},
+                                    "replies_collected": sum(len(t.get("replies") or []) for t in threads),
+                                    "incomplete_reply_threads": sum(not t.get("reply_collection", {}).get("complete", False) for t in threads)},
               "interest_point": best, "evidence": evidence, "selection_reason": reason,
               "candidates": candidates, "limitations": summaries,
               "status": "analyzed" if best else "insufficient_evidence"}
