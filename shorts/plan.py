@@ -91,19 +91,22 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
                 payload[key] = sampling[key]
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"})
-    label = ("Audience interest" if "original_title" in data and "comments" in data else
-             "Thumbnail direction" if "thumbnail_title" in data else
-             "Visual plan" if structured or response_schema is not None else
-             "Narration" if "description" in data or "new_title" in data else "Title")
+    properties = (response_schema or {}).get("properties", {})
+    if "point" in properties:
+        label = "Audience interest"
+    elif "scene_visual" in properties:
+        label = "Thumbnail scene"
+    elif "title" in properties and "narration" in properties:
+        label = "Story creation"
+    else:
+        label = ("Thumbnail direction" if "thumbnail_title" in data else
+                 "Visual plan" if structured or response_schema is not None else
+                 "Narration" if "description" in data or "new_title" in data else "Title")
     from uuid import uuid4
     audit_id = uuid4().hex
     audit("llm_request", id=audit_id, stage=label, payload=payload)
     import time
     started = time.monotonic()
-    if "rendering_style" in data:
-        label = "scene"
-    elif "source" in data or ("title" in data and "description" in data):
-        label = "story"
     try:
         with activity(f"LLM / {label}"):
             with urlopen(request, timeout=1800) as response:
