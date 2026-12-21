@@ -47,23 +47,15 @@ def main():
             palette = ["#%02x%02x%02x" % rgb for _, rgb in
                        sorted(colors.getcolors(96 * 96), reverse=True)[:5]]
             colors.close()
-        from .style_reference import style_cue
-        medium = style_cue(original, source)
-        # Keep the visual subject near the beginning of the diffusion prompt.
-        # Narration remains intact in the audit and report.
-        direction = str(report.get("analysis", {}).get("visual_top") or "").strip()
-        if not direction:
-            direction = title
-        direction = direction.strip(" .,")
-        direction = " ".join(direction.split()[:28])
-        palette_names = __import__("shorts.thumbnail_review", fromlist=["thumbnail_palette"]).thumbnail_palette(original)
-        prompt = (f"{medium}, {direction}, one cohesive scene, "
-                  f"{title}, {palette_names}, cinematic lighting, clear focal subject, "
-                  "new composition, no text, no watermark")
+        scene_plan = json.loads((OUT / "scene_plan.json").read_text(encoding="utf-8"))
+        medium = scene_plan["rendering_style"]
+        direction = scene_plan["scene_visual"]
+        palette_names = scene_plan["palette"]
+        prompt = f"{medium}, {direction}, {palette_names}, cinematic lighting"
         subject = prompt
         background = generate_background(prompt, None, fresh=True, seed=42)
         audit("thumbnail_single_image", prompt=prompt, attempts=1, quality_review=False,
-              style_palette=palette, source_medium=medium)
+              style_palette=palette, source_medium=medium, scene_visual=direction)
         result = engraved_nameplate(background, hook, placement="top")
         result.save(OUT / "new_thumbnail.png")
         input_data = {
