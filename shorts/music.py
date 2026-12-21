@@ -1,4 +1,4 @@
-"""Generate a quiet original instrumental bed for the narration."""
+"""Generate an original instrumental bed for the narration."""
 from array import array
 import math
 import sys
@@ -48,10 +48,23 @@ def create_bed(path, category, duration=30, rate=22050):
             note(pitch, start + k * beat / 2, beat * 0.85,
                  0.038 if k % 2 == 0 else 0.025, 0.3 if k % 2 else 0.7, True)
 
+        # A short, syncopated upper voice carries the tune on small speakers.
+        motif = ((0, 2), (1.5, 3), (2, 2), (3.25, 1)) if index % 2 == 0 else ((0.5, 1), (1, 2), (2.5, 3))
+        for offset, degree in motif:
+            note(chord[degree] + 12, start + offset * beat, 1.25 * beat, 0.058, 0.5, True)
+        if not calm:
+            for offset in (0, 2, 3.5):
+                begin = int((start + offset * beat) * rate)
+                for n in range(begin, min(begin + int(rate * 0.26), count)):
+                    t = (n - begin) / rate
+                    drum = 0.073 * math.exp(-18 * t) * math.sin(tau * (64*t + 3*(1-math.exp(-48*t))))
+                    left[n] += drum
+                    right[n] += drum
+
     samples = array("h")
     for n in range(count):
         t = n / rate
-        fade = min(1, t / 0.8, max(0, (duration - t) / 1.5))
+        fade = min(1, t / 0.09, max(0, (duration - t) / 0.65))
         for value in (left[n], right[n]):
             samples.append(int(max(-1, min(1, value * fade)) * 32767))
     if sys.byteorder != "little":

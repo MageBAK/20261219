@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .assets import SD_MODEL
 from .styles import NEGATIVE, style, WIDTH, HEIGHT
-from .progress import log, activity
+from .progress import log, activity, audit
 
 
 def fallback_images(directory, plan):
@@ -26,6 +26,13 @@ def fallback_images(directory, plan):
         draw.ellipse((x-120, y-120, x+120, y+120), fill=(91, 146, 175))
         image.save(path)
         image.close()
+
+
+def shot_prompt(plan, scene):
+    """Put the subject before style so game scenery cannot dominate every frame."""
+    style_cue = plan["rendering_style"].split(",")[0]
+    parts = (plan["subject"], scene["prompt"], scene["framing"], plan["setting"], style_cue)
+    return ", ".join(part.strip(" ,.") for part in parts if part)
 
 
 def generate_images(plan, directory, category=None, strict=False):
@@ -69,16 +76,21 @@ def generate_images(plan, directory, category=None, strict=False):
         }.get(str(category), "natural lighting")
         guidance = float(os.environ.get("SD_GUIDANCE_SCALE", "0"))
         for i, scene in enumerate(plan["scenes"], 1):
-            subject = " ".join(scene["prompt"].split()[:35])
-            context = ""  # Scene prompts already contain the visual focus; avoid spoken text in images.
-            continuity = " ".join(str(plan.get("visual_bible", "")).split()[:12])
-            framing = "clean cinematic game environment, no HUD, no interface" if str(category) == "20" else "clean vertical composition"
-            style_cue = str(plan.get("rendering_style") or "")
-            prompt = f"{style_cue}, {subject}, {lighting}, clean composition" if style_cue else f"{subject}, {continuity}, {lighting}, {framing}, unmarked surfaces, no signs or lettering"
+            if plan.get("subject"):
+                prompt = shot_prompt(plan, scene)
+                seed = 42
+            else:
+                subject = " ".join(scene["prompt"].split()[:35])
+                continuity = " ".join(str(plan.get("visual_bible", "")).split()[:12])
+                framing = "clean cinematic game environment, no HUD, no interface" if str(category) == "20" else "clean vertical composition"
+                style_cue = str(plan.get("rendering_style") or "")
+                prompt = f"{style_cue}, {subject}, {lighting}, clean composition" if style_cue else f"{subject}, {continuity}, {lighting}, {framing}, unmarked surfaces, no signs or lettering"
+                seed = 42 + i - 1
+            audit("video_image", scene=i, prompt=prompt, seed=seed)
             options = {"negative_prompt": NEGATIVE} if guidance > 1 else {}
             with activity(f"Image / scene {i}/{len(plan['scenes'])}"):
                 image = pipeline(prompt=prompt, width=image_width, height=image_height, num_inference_steps=steps,
-                                 guidance_scale=guidance, generator=torch.Generator(device=device).manual_seed(42 + i - 1),
+                                 guidance_scale=guidance, generator=torch.Generator(device=device).manual_seed(seed),
                                  **options).images[0]
             from PIL import ImageOps
             with ImageOps.fit(image, (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS) as full_size:

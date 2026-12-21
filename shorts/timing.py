@@ -85,25 +85,72 @@ VOICE_BY_CATEGORY = {
 }
 
 
+def boundary_cost(words, i):
+    """Prefer a pause, then a new clause. Keep articles and dates together."""
+    if i == len(words):
+        return 0
+    previous, following = words[i-1].rstrip('"”’'), normalized(words[i])
+    if previous.endswith((".", "?", "!")):
+        return 0
+    if previous.endswith((",", ":", ";", "—")):
+        return 1
+    if normalized(previous) in FUNCTION_WORDS | {"this", "these", "your", "its", "their", "was", "has", "will"}:
+        return 13
+    if following in {"and", "but", "or", "when", "before", "after", "while", "as", "until", "because", "then"}:
+        return 2
+    if re.match(r"\d", following) and previous.isalpha():
+        return 11
+    return 6
+
+
 def scene_segments(text, count=6):
-    """Split spoken words into ordered, near-equal sections at nearby punctuation."""
+    """Choose all cuts together, favoring whole sentences and then clauses."""
+    from functools import lru_cache
     words = str(text or "").split()
-    if not words:
-        return [{"text": "", "word_start": 0, "word_end": 0} for _ in range(count)]
-    cuts = [0]
-    for i in range(1, count):
-        target = round(len(words) * i / count)
-        if len(words) < count:
-            cut = min(len(words), target)
-        else:
-            low = max(cuts[-1] + 1, target - max(1, len(words) // (count * 3)))
-            high = min(len(words) - (count - i), target + max(1, len(words) // (count * 3)))
-            options = list(range(low, high + 1))
-            cut = min(options, key=lambda n: (abs(n - target) - (2 if re.search(r"[.!?;,:]$", words[n-1]) else 0), abs(n - target))) if options else target
-        cuts.append(cut)
-    cuts.append(len(words))
+    n = len(words)
+    ideal = n / count
+    minimum = min(3, n // count)
+
+    @lru_cache(None)
+    def split(a, left):
+        if left == 1:
+            return ((n - a - ideal) ** 2 * 0.12, [n])
+        options = []
+        for b in range(a + minimum, n - (left - 1) * minimum + 1):
+            cost, rest = split(b, left - 1)
+            penalty = boundary_cost(words, b) if 0 < b < n else 0
+            options.append((cost + penalty + 0.12 * (b - a - ideal)**2, [b] + rest))
+        return min(options)
+
+    cuts = [0] + split(0, count)[1]
     return [{"text": " ".join(words[a:b]), "word_start": a, "word_end": b}
             for a, b in zip(cuts, cuts[1:])]
+
+
+def caption_groups(words, segments):
+    """Partition the timed words within each shot into readable two-to-four word phrases."""
+    texts = [w["text"] for w in words]
+    groups = []
+    for scene in segments:
+        start, stop = scene["word_start"], scene["word_end"]
+        costs = {stop: (0, stop)}
+        for a in range(stop-1, start-1, -1):
+            options = []
+            for b in range(a+1, min(stop, a+4)+1):
+                length = len(" ".join(texts[a:b]))
+                seconds = words[b-1]["end"] - words[a]["start"]
+                score = 80 if b == a+1 else abs(3 - (b-a))
+                score += max(0, length-19) * 2 + max(0, 0.58-seconds) * 24
+                score += 10 * sum(t.endswith((".", "?", "!")) for t in texts[a:b-1])
+                options.append((costs[b][0] + score + boundary_cost(texts, b), b))
+            costs[a] = min(options)
+        a = start
+        while a < stop:
+            b = costs[a][1]
+            groups.append({"text": " ".join(texts[a:b]), "start": words[a]["start"],
+                           "end": words[b-1]["end"], "word_start": a, "word_end": b})
+            a = b
+    return groups
 
 
 def scene_frame_counts(text, words, duration, fps, total_seconds=30, count=6):

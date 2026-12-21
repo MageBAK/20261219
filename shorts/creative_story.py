@@ -15,7 +15,12 @@ STORY_SCHEMA = {
 STORY_PROMPT = """You are a creative English YouTube Shorts storyteller.
 Create one engaging short narration centered strictly on core_seed, suited to category_name.
 Follow the narrative mode guidance supplied below.
-Write 4–5 natural voiceover sentences totaling 45–60 words.
+Write six complete sentences totaling 45–60 words, one per shot. Use simple punctuation.
+Give one recurring subject a clear action in each shot. Reuse a concrete story prop.
+Dates from audience_interest are guesses. Ask a question or explicitly attribute each date
+to fans guessing in the same sentence. Keep any mystery inside the story world.
+Never invent real updates, news, release dates, leaks, announcements or eyewitness claims.
+If a date is uncertain, end on a visual clue and leave that date open.
 Start with a specific surprising event, conflict, or question that hooks viewers immediately.
 Develop the seed coherently and end with a satisfying payoff. Treat audience speculation
 as speculation, never confirmed news.
@@ -136,6 +141,29 @@ def story_inputs(snippet, observations, interest, comments):
     return {"topic_keywords": topics, "visual_observations": visuals, "audience_analysis": audience}
 
 
+def date_error(text, context, seed):
+    """Reject invented calendar dates and label any dates from audience speculation."""
+    import re
+    month = (r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|"
+             r"aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?")
+    calendar = re.compile(rf"\b({month})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b", re.I)
+    def dates(value):
+        return {(m[:3].lower(), int(day)) for m, day in calendar.findall(value)}
+    source, guesses = dates(context), dates(seed)
+    uncertain = re.compile(r"\b(?:guess\w*|speculat\w*|might|may|could|rumou?rs?|theor\w*|"
+                           r"unconfirmed|wonder\w*|suspect\w*|predict\w*|perhaps|possible|what if)\b", re.I)
+    for line in re.split(r"(?<=[.!?])\s+|\n", text):
+        found = dates(line)
+        if found - (source | guesses):
+            return "unsupported calendar date"
+        if found - source and "?" not in line and not uncertain.search(line):
+            return "audience date presented as fact"
+    if guesses and re.search(r"\b(?:officially confirmed|release date confirmed|launch date confirmed|"
+                             r"confirmed release date|official release date)\b", text, re.I):
+        return "unsupported confirmation"
+    return None
+
+
 def main():
     from .thumbnail_review import download_source, download_captures
     from .plan import generate, read_object
@@ -160,8 +188,6 @@ def main():
     for thread in comments.get("comments", []):
         all_comments.append({"id": thread.get("id"), "text": thread.get("text")})
         all_comments.extend({"id": r.get("id"), "text": r.get("text")} for r in thread.get("replies", []))
-    # Use all comments when they fit the context, otherwise use the existing batched analysis.
-    from .plan import generate, read_object
     interest = json.loads((OUT / "interest_analysis.json").read_text(encoding="utf-8"))
     import re
     # Keep the complete source and observations on disk. Only the selected seed enters the story prompt.
@@ -200,6 +226,9 @@ def main():
     def story_error(result):
         if not all(isinstance(result.get(k), str) and result[k].strip() for k in ("title", "narration")):
             return "missing or invalid JSON fields"
+        issue = date_error(result["title"] + "\n" + result["narration"], context, seed)
+        if issue:
+            return issue
         if has_profanity(result["title"]):
             return "profanity in title"
         output = " ".join(result[k] for k in ("title", "narration"))
@@ -227,7 +256,8 @@ def main():
     for attempt in range(2):
         instruction = STORY_PROMPT + "\n" + GUIDANCE[category["narrative_mode"]]
         if attempt:
-            instruction += "\nRewrite with an original plot. Avoid quotations and clock times."
+            instruction += ("\nPrevious validation problem: " + error +
+                            ". Omit calendar dates, clock times, copied phrases and announcements.")
         raw = generate(instruction, payload, 700, response_schema=STORY_SCHEMA, temperature=0.7)
         result = read_object(raw)
         error = story_error(result)
@@ -237,7 +267,7 @@ def main():
     else:
         raise RuntimeError("Creative story failed validation: " + str(error))
     report = {"mode": category["narrative_mode"], "video_id": source["id"], "input": payload,
-              "title": result["title"].strip(), "narration": result["narration"].strip()}
+              "title": result["title"].strip(), "narration": re.sub(r"\s*—\s*", ", ", result["narration"].strip())}
     write("creative_story.json", report)
     (OUT / "creative_story.md").write_text("# " + report["title"] + "\n\n" +
         report["narration"] + "\n", encoding="utf-8")
@@ -246,4 +276,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

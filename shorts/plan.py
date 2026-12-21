@@ -92,7 +92,9 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
     request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"})
     properties = (response_schema or {}).get("properties", {})
-    if "selected_id" in properties:
+    if "subject" in properties and "scenes" in properties:
+        label = "Video shots"
+    elif "selected_id" in properties:
         label = "Video selection"
     elif "point" in properties:
         label = "Audience interest"

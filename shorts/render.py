@@ -1,5 +1,6 @@
 """Render category-specific graphics and centered Ken Burns clips."""
 from contextlib import nullcontext
+from functools import lru_cache
 import json
 import math
 import os
@@ -28,6 +29,7 @@ def run(*args):
         raise RuntimeError(f"{Path(str(args[0])).name} failed (exit {exc.returncode}); see stderr above") from exc
 
 
+@lru_cache(maxsize=96)
 def category_font(category, size):
     return ImageFont.truetype(str(font_path(style(category)["font"])), size)
 
@@ -106,6 +108,9 @@ def backplate(path, plan, category):
     for y in range(round(HEIGHT*start), HEIGHT):
         opacity = min(1, max(0, (y/HEIGHT-start)/(end-start))) * scrim["opacity_end"]
         draw.line((0, y, WIDTH, y), fill=(0, 0, 0, round(255*opacity)))
+    if plan.get("fit_speech"):
+        canvas.save(path)
+        return None
     badge = Image.new("RGBA", (WIDTH, HEIGHT))
     bd = ImageDraw.Draw(badge)
     font, size = fit_font(label, category, round(BASE_FONT_SIZE*settings["font_scale"]), 600, 50)
@@ -184,6 +189,76 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return stream
 
 
+CAPTION_CENTER = (510, round(HEIGHT * 0.755))
+ACCENT = "#FFDE58"
+
+
+def phrase_captions(path, words, segments):
+    from .timing import caption_groups
+    stream = caption_groups(words, segments)
+    font = ImageFont.truetype("DejaVuSans-Bold.ttf", 100)
+    header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {WIDTH}
+PlayResY: {HEIGHT}
+WrapStyle: 2
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Phrase,{font.getname()[0]},94,&H00FFFFFF,&H00FFFFFF,&H00100D0B,&H80000000,-1,0,0,0,100,100,0,0,1,6,4,5,36,36,0,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    events = []
+    for block in stream:
+        parts = re.sub(r"[\\{}]", "", block["text"]).split()
+        size = min(108, int(95500 / max(font.getlength(" ".join(parts)), 1)))
+        loud = max(range(len(parts)), key=lambda i: (any(c.isdigit() for c in parts[i]), len(normalized(parts[i]))))
+        parts[loud] = r"{\c" + ass_color(ACCENT) + "}" + parts[loud] + r"{\c&HFFFFFF&}"
+        x, y = CAPTION_CENTER
+        tags = rf"{{\an5\pos({x},{y})\fs{size}\fad(35,35)}}"
+        times = f"{ass_time(block['start'])},{ass_time(block['end'])}"
+        events.append(f"Dialogue: 0,{times},Phrase,,0,0,0,,{tags}{' '.join(parts)}\n")
+    path.write_text(header + "".join(events), encoding="utf-8")
+    return stream
+
+
+def opening_banner(plan, path):
+    """Use the two clean thumbnail lines as a brief, compact opening title."""
+    canvas = Image.new("RGBA", (WIDTH, HEIGHT))
+    draw = ImageDraw.Draw(canvas)
+    rows = plan.get("hook_lines") or [plan["top_hook"]]
+    for i, line in enumerate(rows):
+        face = ImageFont.truetype("DejaVuSans-Bold.ttf", 100)
+        face = face.font_variant(size=min(96 if i == 0 else 80,
+                                         int(83500 / max(1, face.getlength(line)))))
+        xy = (WIDTH // 2, 225 + i * 105)
+        if i:
+            l, t, r, b = draw.textbbox(xy, line, font=face, anchor="mm")
+            draw.rounded_rectangle((l-28, t-17, r+28, b+19), 14, "#B41621", "#FFFFFF", 4)
+        draw.text(xy, line, font=face, anchor="mm", fill="white" if i else ACCENT,
+                  stroke_width=2 if i else 8, stroke_fill="#771018" if i else "#14121A")
+    canvas.save(path)
+
+
+# Initial and final crop magnifications, horizontal and vertical focal positions.
+MOVES = (
+    ("push in", 1.00, 1.13, .5, .5, .5, .37),
+    ("track right", 1.12, 1.12, .05, .95, .5, .5),
+    ("reveal", 1.15, 1.00, .5, .5, .36, .5),
+    ("tilt down", 1.12, 1.12, .5, .5, .08, .92),
+    ("track left", 1.12, 1.09, .96, .04, .42, .42),
+    ("settle", 1.0, 1.065, .5, .5, .5, .44),
+)
+
+
+def camera(i, frame_count):
+    _, z0, z1, x0, x1, y0, y1 = MOVES[i % len(MOVES)]
+    ease = f"(0.5-0.5*cos(PI*on/{max(1, frame_count-1)}))"
+    return (f"{z0}+({z1-z0})*{ease}",
+            f"(iw-iw/zoom)*({x0}+({x1-x0})*{ease})",
+            f"(ih-ih/zoom)*({y0}+({y1-y0})*{ease})")
+
+
 def render(narration, plan, images, output, category=24):
     spec = style(category)
     images, output = Path(images).resolve(), Path(output).resolve()
@@ -195,7 +270,11 @@ def render(narration, plan, images, output, category=24):
         fixed_hook = bool(hook_text) and not plan.get("fit_speech")
         if spec["mode"] == "speaker_word_rapid":
             hook_text = hook_text.upper()
-        hook_banner(hook_text, hook, category, fixed=fixed_hook)
+        creative = plan.get("fit_speech", False)
+        if creative:
+            opening_banner(plan, hook)
+        else:
+            hook_banner(hook_text, hook, category, fixed=fixed_hook)
         plate = tmp / "backplate.png"
         label = backplate(plate, plan, category)
         wav, words, speech_duration = prepare_speech(narration, output, category)
@@ -207,35 +286,31 @@ def render(narration, plan, images, output, category=24):
             "-af", f"apad,atrim=duration={duration:.6f}", fitted)
         frame_counts = scene_frame_counts(narration, words, speech_duration, FPS, total_seconds=duration)
         segments = scene_segments(narration)
+        hook_end = min(2.0, frame_counts[0] / FPS)
         clips = []
         for i, frame_count in enumerate(frame_counts):
             log(f"VIDEO | scene {i+1}/6 | {frame_count/FPS:.2f}s | pan and zoom")
             clip = tmp / f"clip{i}.mp4"
-            progress = max(1, frame_count - 1)
-            z = (f"min(1.08,1+0.08*on/{progress})" if i % 2 == 0
-                 else f"max(1,1.08-0.08*on/{progress})")
-            direction = 1 if i % 2 == 0 else -1
-            x = (f"iw/2-iw/zoom/2+({direction})*0.18*(iw-iw/zoom)"
-                 f"*sin(PI*on/{progress})")
-            y = (f"ih/2-ih/zoom/2-({direction})*0.10*(ih-ih/zoom)"
-                 f"*sin(PI*on/{progress})")
+            z, x, y = camera(i, frame_count)
             hook_enable = "1" if fixed_hook or spec["hook"] == "persistent" else ("lt(t,2)" if spec["hook"] == "first_2s" and i == 0 else "0")
             if plan.get("fit_speech"):
                 hook_enable = "lt(t,2)" if i == 0 else "0"
             hook_filter = "null"
-            if not fixed_hook and spec["hook"] == "first_2s" and i == 0:
+            if i == 0 and creative:
+                hook_filter = f"format=rgba,fade=t=out:st={max(0, hook_end - 0.2)}:d=0.2:alpha=1"
+            elif not fixed_hook and spec["hook"] == "first_2s" and i == 0:
                 hook_filter = (f"format=rgba,fade=t=out:st={HOOK_DESIGN['fade_out_start']}:"
                                f"d={HOOK_DESIGN['fade_out_duration']}:alpha=1")
-            filters = (f"[0:v]scale=1440:2560,zoompan=z='{z}':x='{x}':y='{y}':"
+            filters = (f"[0:v]scale=2160:3840,format=yuv444p,zoompan=z='{z}':x='{x}':y='{y}':"
                        f"d={frame_count}:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1[base];")
             incoming = []
             base_label = "[base]"
-            if i + 1 < len(frame_counts) and frame_count > 2:
+            if i + 1 < len(frame_counts) and frame_count > 2 and i in (1, 4):
                 # Dissolve within the current scene so the speech timeline stays unchanged.
-                fade_frames = min(round(0.45 * FPS), max(1, frame_count // 3))
+                fade_frames = min(round(0.22 * FPS), max(1, frame_count // 3))
                 fade_duration = fade_frames / FPS
                 fade_start = (frame_count - fade_frames) / FPS
-                next_zoom = 1.08 if (i + 1) % 2 else 1.0
+                next_zoom = MOVES[i+1][1]
                 next_w = round(WIDTH * next_zoom / 2) * 2
                 next_h = round(HEIGHT * next_zoom / 2) * 2
                 incoming = ["-loop", "1", "-framerate", str(FPS), "-i", images / f"{i+2:02d}.png"]
@@ -255,7 +330,8 @@ def render(narration, plan, images, output, category=24):
         listing = tmp / "clips.txt"
         listing.write_text("".join(f"file '{p.name}'\n" for p in clips))
         subs = tmp / "captions.ass"
-        stream = captions(narration, subs, category, plan, words, duration)
+        stream = (phrase_captions(subs, words, segments) if creative else
+                  captions(narration, subs, category, plan, words, duration))
         rapid = spec["mode"] == "speaker_word_rapid"
         manifest = {"category_id": category, "language": "en", "subtitle_mode": spec["mode"],
                     "subtitle_preset": "word_highlight", "font": spec["font"],
@@ -272,51 +348,38 @@ def render(narration, plan, images, output, category=24):
                     "highlight_color": spec["color"] if rapid else None,
                     "pop_scale": 1.12 if rapid else 1.0, "pop_duration_sec": 0.09 if rapid else 0.0,
                     "tokens": stream}}
+        if creative:
+            manifest.update(subtitle_mode="phrase", subtitle_preset="phrase_highlight",
+                            font="DejaVu Sans Bold", speaker=None,
+                            hook_timing={"start": 0, "end": hook_end, "persist": False, "design": "two_lines"},
+                            word_stream={"y_ratio": CAPTION_CENTER[1]/HEIGHT, "tokens": stream,
+                                         "highlight_color": ACCENT, "transition": "fade"})
         cursor = 0
         manifest["scene_timeline"] = []
-        for segment, frames in zip(segments, frame_counts):
+        for i, (segment, frames) in enumerate(zip(segments, frame_counts)):
             manifest["scene_timeline"].append({
                 "start": round(cursor/FPS, 3), "end": round((cursor+frames)/FPS, 3),
-                "narration": segment["text"]})
+                "narration": segment["text"], "motion": MOVES[i][0]})
             cursor += frames
         (output / "word_stream.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-        log(f"CAPTIONS | {len(stream)} timed blocks | {spec['mode']}")
+        log(f"CAPTIONS | {len(stream)} timed blocks | {manifest['subtitle_mode']}")
         log(f"VIDEO | final encode | {WIDTH}x{HEIGHT} / {FPS} fps / {duration:.2f}s")
         music = output / "background.wav"
-        audio_inputs = []
-        tracks = ["[1:a]aformat=sample_rates=48000:channel_layouts=mono,pan=stereo|c0=c0|c1=c0[voice]"]
-        labels = ["[voice]"]
-        try:
+        if os.environ.get("SHORTS_SYNTH_MUSIC") == "1":
+            create_bed(music, category, duration)
+        else:
             try:
-                if os.environ.get("SHORTS_SYNTH_MUSIC") == "1":
-                    create_bed(music, category, duration)
-                else:
-                    generate_music(music, category, duration)
+                generate_music(music, category, duration)
             except Exception as exc:
-                log(f"WARNING | MusicGen unavailable | {type(exc).__name__}: {str(exc)[:240]}; using synth bed")
+                log(f"WARN | MusicGen unavailable | {type(exc).__name__} | using synth")
                 create_bed(music, category, duration)
-            audio_inputs.extend(["-i", music])
-            tracks.append("[2:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.85[bed]")
-            log("MIX | music gain 0.85 | stereo output")
-            labels.append("[bed]")
-        except Exception as exc:
-            log(f"WARNING | background music unavailable | {type(exc).__name__}")
-        try:
-            effects = tmp / "effects.wav"
-            create_effects(effects, frame_counts, FPS, duration)
-            index = 2 + len(audio_inputs) // 2
-            audio_inputs.extend(["-i", effects])
-            tracks.append(f"[{index}:a]aresample=48000,pan=stereo|c0=c0|c1=c0,volume=0.85[fx]")
-            labels.append("[fx]")
-            log(f"SFX | {len(frame_counts)} scene accents")
-        except Exception as exc:
-            log(f"WARNING | sound effects unavailable | {type(exc).__name__}")
-        tracks.append("".join(labels) + f"amix=inputs={len(labels)}:duration=first:normalize=0,"
-                      "alimiter=limit=0.95:level=0:latency=1[mix]")
-        audio_mapping = ["-filter_complex", ";".join(tracks), "-map", "[mix]"]
+        effects = tmp / "effects.wav"
+        create_effects(effects, frame_counts, FPS, duration)
+        from .mix import mix_tracks
+        master = mix_tracks(fitted, music, effects, tmp, duration)
         # Burn captions during final encoding so the hook stays independent.
         run("ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
-            "-i", fitted, *audio_inputs, "-vf", f"ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0", *audio_mapping,
+            "-i", master, "-vf", f"ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0", "-map", "1:a:0",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-threads", "2",
             "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000", "-t", f"{duration:.6f}", "-movflags", "+faststart",
             output / "short.mp4")

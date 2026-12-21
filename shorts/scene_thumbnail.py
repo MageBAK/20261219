@@ -95,6 +95,11 @@ def plan():
         words = [w for w in words if w not in {"THE", "A", "AN", "THAT", "IS", "IT"} and not has_profanity(w)]
         top = top or clean_label(" ".join(words[:2]), 1, 2) or "HIDDEN STORY"
         badge = badge or clean_label(" ".join(words[2:5]), 1, 3, emphatic=True) or "WHAT CHANGED?"
+    from .creative_story import date_error
+    story_input = story.get("input", {})
+    seed = story_input.get("core_seed", "")
+    if date_error(top + " " + badge, story_input.get("subject_context", ""), seed):
+        top, badge = "RELEASE DATE", "FAN THEORY?"
     if cue and "roblox" in style.lower():
         visual = re.sub(r"\b(?:overhead view|bird['’]?s[- ]eye view|top[- ]down view|above a mysterious town)\b",
                         "", visual, flags=re.I).strip(" ,.")
@@ -199,5 +204,3 @@ def render():
 
 if __name__ == "__main__":
     {"plan": plan, "render": render}[sys.argv[1]]()
-
-
