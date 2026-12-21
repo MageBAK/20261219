@@ -63,18 +63,23 @@ def plan():
         badge = clean_label(" ".join(words[2:4]), 1, 2, emphatic=True) or "REVEALED!"
     is_roblox = "roblox" in json.dumps(data["visual_observations"], ensure_ascii=False).lower() or "roblox" in style.lower()
     if is_roblox:
-        visual = re.sub(r"\b(?:rear view|back view|from behind|facing away from (?:the )?camera)\b", "", visual, flags=re.I)
-        visual = re.sub(r"^\s*(?:a|an|the)\s+(?:(?:lone|single|young|blocky)\s+)*(?:Roblox\s+)?(?:boy|girl|child|person|character|figure|avatar)\b",
-                        "the avatar", visual, flags=re.I)
         style = "stylized 3D Roblox render"
-        visual = re.sub(r"\b(?:points?|pointing|reaches?|reaching)(?:\s+(?:upward|up|at|toward|towards))?\b",
-                        "looks toward", visual, flags=re.I)
-        visual = ("one single blocky Roblox avatar, close-up waist-up front portrait, looking at viewer, "
-                  "shocked expression, arms down, centered in lower half of the square, " + visual.rstrip(" .") +
-                  ", clear dark night sky in upper half of square")
-        prompt = f"{visual}, {style}, cinematic lighting"
+        detail = re.sub(r"^\s*(?:a|an|the)\s+[^,]{0,65}?\b(?:avatar|character|figure|boy|girl)\s+(?:stands|standing|looks|looking|is|poses)\s*",
+                        "", visual, flags=re.I)
+        detail = re.sub(r"\b(?:eyes wide|shocked expression|looking at viewer)\b,?\s*", "", detail, flags=re.I)
+        detail = ", ".join(part.strip(" .") for part in detail.split(",")
+                           if part.strip(" .") and not re.search(
+                               r"\b(?:avatar|portrait|centered|upper half|lower half|sky at top|arms down)\b", part, re.I))
+        detail = " ".join(detail.split()[:14]).strip(" ,.")
+        night = bool(re.search(r"\b(?:night|dark|moon|midnight)\b",
+                               visual + " " + json.dumps(data["visual_observations"]), re.I))
+        sky = "dark night sky" if night else "open sky"
+        visual = f"{sky}, front-facing blocky avatar, waist-up portrait, surprised face, arms down"
+        if detail:
+            visual += ", " + detail
+        prompt = f"{style}, {visual}, cinematic lighting"
     else:
-        prompt = f"{style}, {visual.rstrip(' .')}, face visible, subject in lower two thirds, clear sky in upper quarter, dramatic lighting"
+        prompt = f"{style}, {visual.rstrip(' .')}, face visible, cinematic lighting"
     result = {"scene_visual": visual, "rendering_style": style, "lettering_top": top, "lettering_badge": badge,
               "image_prompt": prompt, "story_title": story["title"]}
     write("scene_visual.json", result)
@@ -86,21 +91,19 @@ def compose_portrait(square):
     """Preserve the complete square and feather its upper edge into a sky-colored canvas."""
     from PIL import Image, ImageDraw, ImageStat
     square = square.convert("RGB")
-    width, height, boundary, feather = 1080, 1920, 840, 200
+    width, height, boundary, feather = 1080, 1920, 840, 320
     tile = square.resize((width, width), Image.Resampling.LANCZOS)
-    sample = tile.crop((0, 0, width, 10))
-    color = tuple(round(c) for c in ImageStat.Stat(sample).mean[:3])
-    canvas = Image.new("RGB", (width, height), color)
-    draw = ImageDraw.Draw(canvas)
+    from PIL import ImageFilter, ImageEnhance
+    edge = tile.crop((0, 0, width, 20)).resize((width, 1), Image.Resampling.BOX)
+    edge = edge.filter(ImageFilter.GaussianBlur(12))
+    canvas = Image.new("RGB", (width, height))
     for y in range(boundary):
-        brightness = 0.70 + 0.30 * y / boundary
-        draw.line((0, y, width, y), fill=tuple(round(c * brightness) for c in color))
-    mask = Image.new("L", tile.size, 255)
-    md = ImageDraw.Draw(mask)
+        row = ImageEnhance.Brightness(edge).enhance(0.58 + 0.42 * (y / boundary) ** 0.8)
+        canvas.paste(row, (0, y))
+    canvas.paste(tile, (0, boundary))
     for y in range(feather):
-        alpha = round(255 * y / max(1, feather - 1))
-        md.line((0, y, width, y), fill=alpha)
-    canvas.paste(tile, (0, boundary), mask)
+        row = tile.crop((0, y, width, y + 1))
+        canvas.paste(Image.blend(edge, row, y / max(1, feather - 1)), (0, boundary + y))
     return canvas
 
 
