@@ -330,7 +330,7 @@ def render(narration, plan, images, output, category=24):
                 incoming = ["-loop", "1", "-framerate", str(FPS), "-i", images / f"{i+2:02d}.png"]
                 filters += (f"[3:v]scale={next_w}:{next_h},crop={WIDTH}:{HEIGHT},format=rgba,"
                             f"fade=t=in:st={fade_start:.6f}:d={fade_duration:.6f}:alpha=1[next];"
-                            "[base][next]overlay=eof_action=repeat[blend];")
+                            f"{base_label}[next]overlay=eof_action=repeat[blend];")
                 base_label = "[blend]"
             filters += (f"{base_label}[1:v]overlay=eof_action=repeat[plate];"
                         f"[2:v]{hook_filter}[hook_layer];"
