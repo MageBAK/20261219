@@ -47,12 +47,14 @@ def plan():
     is_roblox = "roblox" in json.dumps(data["visual_observations"], ensure_ascii=False).lower() or "roblox" in style.lower()
     if is_roblox:
         visual = re.sub(r"\b(?:rear view|back view|from behind|facing away from (?:the )?camera)\b", "", visual, flags=re.I)
-        visual = re.sub(r"^\s*(?:a|an|the)\s+(?:boy|girl|child|person|character|avatar)\b", 
-                        "a front-facing blocky Roblox avatar with a surprised expression", visual, flags=re.I)
-        if not re.search(r"blocky Roblox avatar", visual, re.I):
-            visual = "a front-facing blocky Roblox avatar with a surprised expression, " + visual
+        visual = re.sub(r"^\s*(?:a|an|the)\s+(?:(?:lone|single|young|blocky)\s+)*(?:Roblox\s+)?(?:boy|girl|child|person|character|figure|avatar)\b",
+                        "the avatar", visual, flags=re.I)
         style = "stylized 3D Roblox render"
-    prompt = f"{style}, {visual.rstrip(' .')}, face visible, subject in lower two thirds, clear sky in upper quarter, dramatic lighting"
+        prompt = (f"front-facing blocky Roblox avatar, waist-up close-up portrait, looking at viewer, "
+                  f"surprised expression, {style}, {visual.rstrip(' .')}, "
+                  "large foreground subject, clear night sky in upper quarter, cinematic lighting")
+    else:
+        prompt = f"{style}, {visual.rstrip(' .')}, face visible, subject in lower two thirds, clear sky in upper quarter, dramatic lighting"
     result = {"scene_visual": visual, "rendering_style": style, "lettering": lettering,
               "image_prompt": prompt, "story_title": story["title"]}
     write("scene_visual.json", result)
@@ -67,22 +69,47 @@ def render():
     # One fresh text-to-image inference. The source image is never passed to the generator.
     background = generate_background(data["image_prompt"], None, fresh=True, seed=42)
     background.save(OUT / "thumbnail_background.png")
-    final = background.copy().convert("RGB")
-    draw = ImageDraw.Draw(final)
+    from PIL import Image, ImageDraw
     label = data["lettering"]
-    size = 96
-    face = font(size)
-    while draw.textlength(label, font=face) > final.width * 0.84 and size > 30:
-        size -= 2
+    # Composite a top-only scrim, then shadow, outline and text.
+    final = background.convert("RGBA")
+    shade = Image.new("RGBA", final.size)
+    sd = ImageDraw.Draw(shade)
+    fade_height = round(final.height * 580 / 1920)
+    for y in range(fade_height):
+        alpha = round(255 * 0.50 * (1 - y / max(1, fade_height - 1)))
+        sd.line((0, y, final.width, y), fill=(0, 0, 0, alpha))
+    final = Image.alpha_composite(final, shade)
+    draw = ImageDraw.Draw(final)
+    words = label.split()
+    lines = words if len(words) == 2 else [label]
+    scale = final.width / 1080
+    size = round(140 * scale)
+    # Fit the widest line to roughly 78% of the canvas.
+    while size < round(300 * scale):
+        face = font(size + 2)
+        if max(draw.textlength(line, font=face) for line in lines) > final.width * 0.78:
+            break
+        size += 2
+    while size > 30:
         face = font(size)
-    x, y = final.width // 2, round(final.height * 0.20)
-    stroke = max(3, size // 12)
-    draw.text((x+3, y+6), label, font=face, anchor="mm", fill="#111111",
-              stroke_width=stroke+2, stroke_fill="#111111")
-    draw.text((x, y), label, font=face, anchor="mm", fill="#FFD60A",
-              stroke_width=stroke, stroke_fill="#101010")
+        line_height = round(size * 1.05)
+        stroke = max(3, round(size * 0.10))
+        if (max(draw.textlength(line, font=face) for line in lines) + 2 * stroke <= final.width * 0.90
+                and line_height * len(lines) + 2 * stroke <= final.height * 0.16):
+            break
+        size -= 2
+    x, center_y = final.width // 2, round(final.height * 360 / 1920)
+    for i, line in enumerate(lines):
+        y = round(center_y + (i - (len(lines) - 1) / 2) * line_height)
+        draw.text((x + round(6 * scale), y + round(8 * scale)), line, font=face, anchor="mm",
+                  fill=(0, 0, 0, 217), stroke_width=stroke, stroke_fill=(0, 0, 0, 217))
+        color = "#FFFFFF" if len(lines) == 2 and i == 0 else "#FFD600"
+        draw.text((x, y), line, font=face, anchor="mm", fill=color,
+                  stroke_width=stroke, stroke_fill="#000000")
+    final = final.convert("RGB")
     final.save(OUT / "new_thumbnail.png")
-    audit("thumbnail_final", candidates=1, seed=42, lettering=data["lettering"], y_ratio=0.20)
+    audit("thumbnail_final", candidates=1, seed=42, lettering=data["lettering"], y_ratio=360/1920, font_size=size, stroke=stroke, lines=lines)
     log("OUTPUT | new_thumbnail.png")
 
 
