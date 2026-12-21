@@ -2,10 +2,10 @@
 import json
 import re
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageOps, ImageFilter, ImageDraw
 from .progress import log, audit
 from .thumbnail_review import (generate_background, engraved_nameplate,
-                               thumbnail_text, short_thumbnail_hook, PIPELINES)
+                               thumbnail_text, short_thumbnail_hook, font, PIPELINES)
 
 OUT = Path("output")
 
@@ -21,6 +21,34 @@ def hook_from_title(title):
     if match:
         return f"{match.group(1)} OR {match.group(2)}?"
     return short_thumbnail_hook(thumbnail_text(title), "CLOSER LOOK")
+
+
+def compose_with_title_space(image, label):
+    """Reserve a title area above the scene and blend its edges."""
+    width, height = 1080, 1920
+    image = image.convert("RGB")
+    canvas = ImageOps.fit(image, (width, height)).filter(ImageFilter.GaussianBlur(48))
+    canvas = Image.blend(canvas, Image.new("RGB", canvas.size, "#130d21"), 0.55)
+    scale = min(width / image.width, 1650 / image.height)
+    scene = image.resize((round(image.width * scale), round(image.height * scale)), Image.Resampling.LANCZOS)
+    mask = Image.new("L", scene.size, 0)
+    edge = 32
+    ImageDraw.Draw(mask).rectangle((edge, edge, scene.width-edge, scene.height-edge), fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(edge / 2))
+    x, y = (width-scene.width)//2, height-scene.height
+    canvas.paste(scene, (x, y), mask)
+    draw = ImageDraw.Draw(canvas)
+    text = " ".join(str(label).upper().split()) or "CLOSER LOOK"
+    for size in range(110, 39, -2):
+        face = font(size)
+        box = draw.textbbox((0, 0), text, font=face, stroke_width=5)
+        if box[2]-box[0] <= width-100 and box[3]-box[1] <= 150:
+            break
+    draw.text((width//2, 115), text, font=face, anchor="mm", fill="#fff4cc",
+              stroke_width=5, stroke_fill="#181023")
+    audit("thumbnail_lettering", label=text, placement="reserved_top",
+          scene_box=[x, y, x+scene.width, y+scene.height])
+    return canvas
 
 
 def main():
@@ -54,6 +82,8 @@ def main():
         framing = ""
         if "roblox" in medium.lower() and re.search(r"\b(avatar|character|person)\b", direction, re.I):
             framing = "close-up front view, single character, waist-up framing, softly blurred background, "
+        if re.search(r"\b(avatar|character|person)\b", direction, re.I):
+            medium = medium.replace(", blocky cartoon avatar", "")
         prompt = f"{medium}, {framing}{direction.rstrip(' .')}, {palette_names}, cinematic lighting"
         subject = prompt
         background = generate_background(prompt, None, fresh=True, seed=42)
@@ -61,7 +91,7 @@ def main():
               style_palette=palette, source_medium=medium, scene_visual=direction)
         from .progress import timed
         with timed("compose"):
-            result = engraved_nameplate(background, hook, placement="auto")
+            result = compose_with_title_space(background, hook)
         result.save(OUT / "new_thumbnail.png")
         input_data = {
             "video_id": source.get("video_id"),
