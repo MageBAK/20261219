@@ -98,6 +98,12 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
     from uuid import uuid4
     audit_id = uuid4().hex
     audit("llm_request", id=audit_id, stage=label, payload=payload)
+    import time
+    started = time.monotonic()
+    if "rendering_style" in data:
+        label = "scene"
+    elif "source" in data or ("title" in data and "description" in data):
+        label = "story"
     try:
         with activity(f"LLM / {label}"):
             with urlopen(request, timeout=1800) as response:
@@ -105,6 +111,7 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
     except Exception as exc:
         audit("llm_error", id=audit_id, stage=label, error=type(exc).__name__)
         raise
+    audit("timing", name=f"qwen_{label}", seconds=round(time.monotonic() - started, 3))
     audit("llm_response", id=audit_id, stage=label, choice=choice)
     if choice.get("finish_reason") == "length":
         log(f"WARNING | {label} reached token limit")
