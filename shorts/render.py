@@ -2,6 +2,7 @@
 from contextlib import nullcontext
 import json
 import math
+import os
 import re
 import subprocess
 import tempfile
@@ -191,14 +192,14 @@ def render(narration, plan, images, output, category=24):
         tmp = Path(temp)
         hook = tmp / "hook.png"
         hook_text = plan["top_hook"].upper()
-        fixed_hook = bool(hook_text)
+        fixed_hook = bool(hook_text) and not plan.get("fit_speech")
         if spec["mode"] == "speaker_word_rapid":
             hook_text = hook_text.upper()
         hook_banner(hook_text, hook, category, fixed=fixed_hook)
         plate = tmp / "backplate.png"
         label = backplate(plate, plan, category)
         wav, words, speech_duration = prepare_speech(narration, output, category)
-        total_frames = max(30 * FPS, math.ceil(speech_duration * FPS))
+        total_frames = max((3 if plan.get("fit_speech") else 30) * FPS, math.ceil(speech_duration * FPS))
         duration = total_frames / FPS
         log(f"AUDIO | {speech_duration:.2f}s speech | {len(words)} words | video={duration:.2f}s")
         fitted = tmp / "fitted.wav"
@@ -219,6 +220,8 @@ def render(narration, plan, images, output, category=24):
             y = (f"ih/2-ih/zoom/2-({direction})*0.10*(ih-ih/zoom)"
                  f"*sin(PI*on/{progress})")
             hook_enable = "1" if fixed_hook or spec["hook"] == "persistent" else ("lt(t,2)" if spec["hook"] == "first_2s" and i == 0 else "0")
+            if plan.get("fit_speech"):
+                hook_enable = "lt(t,2)" if i == 0 else "0"
             hook_filter = "null"
             if not fixed_hook and spec["hook"] == "first_2s" and i == 0:
                 hook_filter = (f"format=rgba,fade=t=out:st={HOOK_DESIGN['fade_out_start']}:"
@@ -279,13 +282,16 @@ def render(narration, plan, images, output, category=24):
         (output / "word_stream.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         log(f"CAPTIONS | {len(stream)} timed blocks | {spec['mode']}")
         log(f"VIDEO | final encode | {WIDTH}x{HEIGHT} / {FPS} fps / {duration:.2f}s")
-        music = tmp / "background.wav"
+        music = output / "background.wav"
         audio_inputs = []
         tracks = ["[1:a]aformat=sample_rates=48000:channel_layouts=mono,pan=stereo|c0=c0|c1=c0[voice]"]
         labels = ["[voice]"]
         try:
             try:
-                generate_music(music, category, duration)
+                if os.environ.get("SHORTS_SYNTH_MUSIC") == "1":
+                    create_bed(music, category, duration)
+                else:
+                    generate_music(music, category, duration)
             except Exception as exc:
                 log(f"WARNING | MusicGen unavailable | {type(exc).__name__}: {str(exc)[:240]}; using synth bed")
                 create_bed(music, category, duration)
