@@ -90,6 +90,21 @@ class EditTests(unittest.TestCase):
         self.assertNotRegex(case["narration"], r"\d")
         self.assertIn("Imagine", case["narration"])
 
+    def test_forest_shots_follow_physical_clues_and_watch_speed(self):
+        from shorts.creative_video import forest_shot
+        from shorts.watch import speed
+        bridge = forest_shot("The clock slows as you walk.", 0)
+        self.assertIn("low wooden footbridge", bridge[0])
+        self.assertNotIn("suspension", bridge[0])
+        self.assertIn("shadow", forest_shot("A shadow stretches across the deck.", 2)[0])
+        self.assertIn("leaf", forest_shot("A leaf falls on the boards.", 4)[0])
+        self.assertIn("solid ground", forest_shot("You reach the forest trail.", 5)[0])
+        self.assertLess(speed("The hands move slower."), speed("The hands move."))
+        self.assertEqual(speed("You freeze."), 0)
+        self.assertGreater(speed("You step forward.", 0), 0)
+        self.assertLess(speed("The hands reverse."), 0)
+        self.assertEqual(speed("The forest looks quiet.", 0.20), 0.20)
+
     def test_mix(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

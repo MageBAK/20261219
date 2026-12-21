@@ -149,7 +149,7 @@ def caption_groups(words, segments, spans=()):
                 seconds = words[b-1]["end"] - words[a]["start"]
                 score = 80 if b == a+1 else abs(3 - (b-a))
                 score += max(0, length-19) * 2 + max(0, 0.58-seconds) * 24
-                score += 25 * (normalized(texts[b-1]) in FUNCTION_WORDS | {"this", "that", "these", "your"})
+                score += 25 * (normalized(texts[b-1]) in FUNCTION_WORDS | {"this", "that", "these", "your", "when", "while", "before", "after", "because", "until", "every", "its", "their", "our"})
                 score += 10 * sum(t.endswith((".", "?", "!")) for t in texts[a:b-1])
                 misses = sum(b != last or (a == first and a > start)
                              for first, last in accents if a <= first < b)

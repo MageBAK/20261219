@@ -314,7 +314,7 @@ def main():
         if "setting" in story_data:
             instruction += ("\nWrite in second person. Open with a question about the clock. "
                             "Each beat changes what YOU see on the bridge. Describe motion, never "
-                            "what the dial reads. Exclude midnight, noon, hours, numbers and names. "
+                            "what the dial reads. Use simple visible clues: hands, a leaf on the wooden deck, shadows or light. Do not describe dial numbers, hidden gears or invisible magic. Exclude specific times and names. "
                             "End with a physical twist in the forest. Keep the title about the action.")
         if attempt:
             instruction += ("\nPrevious validation problem: " + error +

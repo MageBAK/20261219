@@ -1020,8 +1020,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     width, height = (576, 1024) if not (panel or square) else (512 if fresh and square else 576, 512)
     steps = 2 if fresh else 2 if creative and reference is None else 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
     if portrait:
-        width = int(os.environ.get("SD_THUMBNAIL_WIDTH", "720"))
-        height = int(os.environ.get("SD_THUMBNAIL_HEIGHT", "1280"))
+        width = int(os.environ.get("SD_THUMBNAIL_WIDTH", "864"))
+        height = int(os.environ.get("SD_THUMBNAIL_HEIGHT", "1536"))
         steps = int(os.environ.get("SD_THUMBNAIL_STEPS", "6"))
         pipeline.enable_vae_tiling()
     guidance = 0.0
@@ -1051,7 +1051,10 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
             result = pipeline(prompt=prompt, width=width, height=height, num_inference_steps=steps,
                               guidance_scale=guidance, negative_prompt=negative, generator=generator).images[0]
     if portrait:
-        from .images import finish_portrait
+        from .images import finish_portrait, memory_snapshot
+        usage = memory_snapshot()
+        audit("image_memory", stage=stage, **usage)
+        log(f"MEMORY | {stage} | peak RSS={usage['peak_rss_mib']} MiB | available={usage['available_ram_mib']} MiB")
         if result.size != (width, height):
             raise RuntimeError(f"Unexpected thumbnail native resolution: {result.size}")
         if not scene:

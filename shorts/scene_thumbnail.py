@@ -119,10 +119,10 @@ def plan():
     watch_pov = bool(story_input.get("setting") and "roblox" in style.lower())
     if watch_pov:
         from .images import BRIDGE_VIEW
-        visual = BRIDGE_VIEW + ", first person view, tall pine trees, turquoise water, golden sunbeams"
+        visual = BRIDGE_VIEW + ", eye-level view from the near bank, footbridge connects both banks, tall pine trees, golden sunbeams"
         if story.get("fallback") != "bridge_clock" and top in ("CLOCK TIC", "CLOCK", "THE CLOCK"):
             top, badge = "FOREST CLOCK", "WHAT'S THE CLUE?"
-    prompt = (f"{visual}, cinematic realistic forest photography, natural materials, soft atmospheric depth" if watch_pov
+    prompt = (f"{visual}, realistic forest photography, coherent perspective, soft natural light, natural colors" if watch_pov
               else f"{style}, {visual.rstrip(' .')}, cinematic lighting")
     result = {"scene_visual": visual, "rendering_style": style, "lettering_top": top, "lettering_badge": badge,
               "image_prompt": prompt, "style_source": style_source, "story_title": story["title"]}

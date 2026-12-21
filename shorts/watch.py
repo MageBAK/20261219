@@ -49,12 +49,16 @@ def watch_layers(size):
     return tuple(layer.resize((size, size), Image.Resampling.LANCZOS) for layer in (case, hand))
 
 
-def speed(text):
+def speed(text, previous=0.65):
     import re
     if re.search(r"\b(?:back\w*|rewind\w*|reverse\w*)\b", text, re.I):
-        return -2
+        return -1.25
     if re.search(r"\b(?:freez\w*|frozen|still|stop\w*|halt\w*|silent)\b", text, re.I):
         return 0
     if re.search(r"\b(?:jump\w*|rush\w*|run\w*|faster|spin\w*)\b", text, re.I):
-        return 3
-    return 1
+        return 1.6
+    if re.search(r"\b(?:slow\w*|slack\w*|dip\w*)\b", text, re.I):
+        return 0.20
+    if not previous and re.search(r"\b(?:step\w*|walk\w*|mov\w*)\b", text, re.I):
+        return 0.65
+    return previous

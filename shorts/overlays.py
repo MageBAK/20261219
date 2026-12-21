@@ -35,7 +35,7 @@ def emphasis_options(scene):
     """Map exact phrases to source indices. Keep room for a white lead-in."""
     from .timing import FUNCTION_WORDS
     words = scene["text"].split()
-    weak = FUNCTION_WORDS | set("be was were has have that this these its he she they you we I my".lower().split())
+    weak = FUNCTION_WORDS | set("be was were has have that this these its he she they you we I my your our their when while before after because until every".lower().split())
     options = {}
     for end in range(2, len(words)+1):
         if (normalized(words[end-1]) in weak or len(words)-end == 1

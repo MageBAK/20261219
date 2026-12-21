@@ -296,6 +296,7 @@ def render(narration, plan, images, output, category=24):
         if watch_pov:
             from .watch import watch_layers, speed as hand_speed
             phase = 0
+            watch_rate = 0.65
         clips = []
         for i, frame_count in enumerate(frame_counts):
             log(f"VIDEO | scene {i+1}/6 | {frame_count/FPS:.2f}s | pan and zoom")
@@ -324,15 +325,16 @@ def render(narration, plan, images, output, category=24):
                             f"{base_label}[next]overlay=eof_action=repeat[blend];")
                 base_label = "[blend]"
             if watch_pov:
-                size = (680, 300, 450, 460, 330, 530)[i]
+                size = (500, 310, 310, 340, 340, 420)[i]
                 case, hand = watch_layers(size)
                 rim, needle = tmp / "case.png", tmp / "needle.png"
                 case.save(rim)
                 hand.save(needle)
-                speed = hand_speed(segments[i]["text"])
+                watch_rate = hand_speed(segments[i]["text"], watch_rate)
+                speed = watch_rate
                 x, y = (WIDTH-size)//2, 1000-size//2
-                if i in (1, 4):
-                    x, y = 75, 1020
+                if i not in (0, 5):
+                    x, y = 75, 960
                 filters += (f"movie='{rim}',format=rgba[case];"
                             f"movie='{needle}',format=rgba,loop=loop=-1:size=1:start=0,"
                             f"setpts=N/({FPS}*TB),rotate=angle='{phase}+({speed})*t':c=none[arm];"

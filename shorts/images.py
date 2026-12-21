@@ -7,7 +7,22 @@ from .styles import NEGATIVE, style, WIDTH, HEIGHT
 from .progress import log, activity, audit
 
 
-BRIDGE_VIEW = "unoccupied sturdy wooden suspension bridge with continuous railings"
+BRIDGE_VIEW = "single low wooden footbridge over a shallow rocky creek, wide flat deck, simple wooden guardrails"
+
+
+def memory_snapshot():
+    """Measure real runner peak RSS and available RAM; do not assume a larger render is free."""
+    import resource
+    peak_mib = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
+    available_mib = None
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                available_mib = round(int(line.split()[1]) / 1024, 1)
+                break
+    except OSError:
+        pass
+    return {"peak_rss_mib": peak_mib, "available_ram_mib": available_mib}
 
 
 def finish_portrait(image, size=(WIDTH, HEIGHT)):
@@ -43,7 +58,7 @@ def fallback_images(directory, plan):
 
 def shot_prompt(plan, scene):
     """Put the subject before style so game scenery cannot dominate every frame."""
-    style_cue = ("cinematic realistic forest photography, natural materials, soft atmospheric depth" if plan.get("watch_pov")
+    style_cue = ("realistic forest photography, coherent perspective, soft natural light, natural colors" if plan.get("watch_pov")
                  else plan["rendering_style"].split(",")[0])
     parts = (scene.get("subject") or plan["subject"], scene["prompt"], scene["framing"], plan["setting"], style_cue)
     return ", ".join(part.strip(" ,.") for part in parts if part)
@@ -60,8 +75,8 @@ def generate_images(plan, directory, category=None, strict=False):
         dtype = torch.float16 if device == "cuda" else torch.float32
         model = os.environ.get("SD_MODEL", SD_MODEL)
         config = {"requires_safety_checker": False, "use_safetensors": True} if model == SD_MODEL else {}
-        image_width = int(os.environ.get("SD_WIDTH", "720"))
-        image_height = int(os.environ.get("SD_HEIGHT", "1280"))
+        image_width = int(os.environ.get("SD_WIDTH", "864"))
+        image_height = int(os.environ.get("SD_HEIGHT", "1536"))
         steps = int(os.environ.get("SD_STEPS", "4"))
         log(f"MODEL | SD-Turbo | device={device} | native={image_width}x{image_height} | output={WIDTH}x{HEIGHT} | steps={steps}")
         with activity("SD-Turbo / loading model"):
@@ -105,6 +120,9 @@ def generate_images(plan, directory, category=None, strict=False):
                 image = pipeline(prompt=prompt, width=image_width, height=image_height, num_inference_steps=steps,
                                  guidance_scale=guidance, generator=torch.Generator(device=device).manual_seed(seed),
                                  **options).images[0]
+            usage = memory_snapshot()
+            audit("image_memory", scene=i, **usage)
+            log(f"MEMORY | scene {i} | peak RSS={usage['peak_rss_mib']} MiB | available={usage['available_ram_mib']} MiB")
             if image.size != (image_width, image_height):
                 raise RuntimeError(f"Unexpected scene native resolution: {image.size}")
             native = directory / "native"
