@@ -79,12 +79,14 @@ def main():
         medium = scene_plan["rendering_style"]
         direction = scene_plan["scene_visual"]
         palette_names = scene_plan["palette"]
-        framing = ""
         if "roblox" in medium.lower() and re.search(r"\b(avatar|character|person)\b", direction, re.I):
-            framing = "close-up front view, single character, waist-up framing, softly blurred background, "
-        if re.search(r"\b(avatar|character|person)\b", direction, re.I):
-            medium = medium.replace(", blocky cartoon avatar", "")
-        prompt = f"{medium}, {framing}{direction.rstrip(' .')}, {palette_names}, cinematic lighting"
+            # Describe the subject once. Long portrait prompts can repeat heads.
+            medium = "glossy stylized 3D Roblox render"
+            direction = re.sub(r"^\s*(?:a|an|one|single|the)\s+", "", direction, flags=re.I)
+            direction = "one " + direction
+            prompt = f"{direction.rstrip(' .')}, head and shoulders portrait, {medium}, {palette_names} lighting"
+        else:
+            prompt = f"{direction.rstrip(' .')}, {medium}, {palette_names}, cinematic lighting"
         subject = prompt
         background = generate_background(prompt, None, fresh=True, seed=42)
         audit("thumbnail_single_image", prompt=prompt, attempts=1, quality_review=False,
