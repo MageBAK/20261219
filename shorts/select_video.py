@@ -66,7 +66,7 @@ def eligible(item, now):
         return False
 
 
-def choose(now, chart):
+def choose(now, chart, seen):
     """Choose the first eligible video in YouTube's chart order."""
     page = None
     rank = 0
@@ -75,7 +75,7 @@ def choose(now, chart):
         for item in result.get("items", []):
             rank += 1
             video_id = item.get("id", "")
-            if ID.fullmatch(video_id) and eligible(item, now):
+            if ID.fullmatch(video_id) and video_id not in seen and eligible(item, now):
                 return video_id, rank
         page = result.get("nextPageToken")
         if not page:
@@ -93,7 +93,7 @@ def main():
         if page:
             params["pageToken"] = page
         return request("https://www.googleapis.com/youtube/v3/videos?" + urlencode(params))
-    video_id, rank = choose(datetime.now(timezone.utc), chart)
+    video_id, rank = choose(datetime.now(timezone.utc), chart, set(seen))
     if video_id not in seen:
         seen.append(video_id)
     content = base64.b64encode(json.dumps({"video_ids": seen}, indent=2).encode()).decode()
