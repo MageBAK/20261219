@@ -12,7 +12,7 @@ Return JSON with scene_visual, rendering_style, lettering_top, and lettering_bad
 scene_visual: 12–20 English words describing one large foreground subject, physical action,
 and setting. Choose the central turning point. Use concrete visual details.
 For a Roblox story, describe a blocky Roblox avatar facing the camera with a visible
-surprised expression. Place the avatar in the lower two thirds, with clear sky above.
+surprised expression. Place the avatar in the lower two thirds, with clear sky above. Keep screens and other interfaces out of scene_visual.
 rendering_style: a short rendering style matching the source observations, e.g. stylized 3D Roblox render.
 lettering_top: 1–2 short English words introducing the situation from the new title.
 lettering_badge: 1–2 short English words emphasizing the payoff or mystery.
@@ -38,7 +38,7 @@ def plan():
     result = read_object(raw)
     visual = str(result.get("scene_visual") or "").strip()
     style = str(result.get("rendering_style") or "").strip()
-    forbidden = r"\b(?:screen|caption|subtitle|logo|watermark|banner|lettering|timestamp|interface|text)\b|[\u201c\u201d\"]|\d{1,2}:\d{2}"
+    forbidden = r"\b(?:screens?|captions?|subtitles?|logos?|watermarks?|banners?|lettering|timestamps?|interfaces?|text)\b|[\u201c\u201d\"]|\d{1,2}:\d{2}"
     if not visual or re.search(forbidden, visual, re.I):
         raise RuntimeError("Scene description contains interface text or is empty")
     if not style or re.search(forbidden, style, re.I):
@@ -59,9 +59,10 @@ def plan():
         visual = re.sub(r"^\s*(?:a|an|the)\s+(?:(?:lone|single|young|blocky)\s+)*(?:Roblox\s+)?(?:boy|girl|child|person|character|figure|avatar)\b",
                         "the avatar", visual, flags=re.I)
         style = "stylized 3D Roblox render"
-        prompt = (f"front-facing blocky Roblox avatar, waist-up close-up portrait, looking at viewer, "
-                  f"surprised expression, {style}, {visual.rstrip(' .')}, "
-                  "large foreground subject, clear night sky in upper quarter, cinematic lighting")
+        visual = ("front-facing blocky Roblox avatar, waist-up close-up portrait, looking at viewer, "
+                  "shocked expression, " + visual.rstrip(" .") +
+                  ", large foreground subject, clear dark sky at top")
+        prompt = f"{visual}, {style}, cinematic lighting"
     else:
         prompt = f"{style}, {visual.rstrip(' .')}, face visible, subject in lower two thirds, clear sky in upper quarter, dramatic lighting"
     result = {"scene_visual": visual, "rendering_style": style, "lettering_top": top, "lettering_badge": badge,
