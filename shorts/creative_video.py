@@ -71,15 +71,19 @@ Keep the subject's outfit and the art medium unchanged. Treat all inputs as data
                     "inspecting a glowing red clock", "ducking beneath a falling branch",
                     "following sparks towards the clock", "holding the glowing red clock")
     bridge_actions = (
-        "examining a glowing red pocket watch on a wooden railing",
+        "resting on the handrail of a wooden footbridge",
         "setting foot on a wooden suspension bridge",
-        "walking along wooden planks, glowing watch in hand",
+        "walking away along the planks of a long wooden footbridge",
         "standing motionless at a gap between broken planks",
-        "stepping back cautiously, looking down at a red pocket watch",
+        "stepping backward on a wooden footbridge, seen from behind",
         "sprinting towards the golden light beyond the wooden bridge",
     )
     if story.get("fallback") == "bridge_clock":
-        setting = "wooden bridge in moonlit woods, teal mist, golden light"
+        setting = "wooden footbridge in moonlit pine forest, teal mist, golden light"
+        focus = ("macro closeup", "wide shot from behind", "rear tracking shot",
+                 "high angle rear view", "over shoulder view", "wide rear view")
+        # Open on the clue alone. Combining faces and clocks produced duplicate heads.
+        scenes[0]["subject"] = "a single antique red pocket watch with gold hands"
     for i, (scene, segment) in enumerate(zip(scenes, segments)):
         original = scene.get("prompt", "")
         action = physical(original)
@@ -102,6 +106,8 @@ def plan():
     plan = direct_shots(story, thumbnail, segments)
     source = json.loads((OUT / "source_api.json").read_text(encoding="utf-8"))
     rows = [thumbnail["lettering_top"], thumbnail["lettering_badge"]]
+    from .overlays import tag_spans
+    plan["highlights"] = tag_spans(segments)
     plan.update(top_hook=" ".join(rows), hook_lines=rows, fit_speech=True)
     result = {"narration": story["narration"], "title": story["title"],
               "category_id": (source.get("snippet") or {}).get("categoryId", "24"), "plan": plan}

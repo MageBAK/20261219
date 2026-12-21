@@ -272,12 +272,17 @@ def render(narration, plan, images, output, category=24):
             hook_text = hook_text.upper()
         creative = plan.get("fit_speech", False)
         if creative:
-            opening_banner(plan, hook)
+            from . import overlays
+            font_name = overlays.prepare_type()
+            panel = overlays.hook_image(plan.get("hook_lines") or [hook_text])
+            panel.save(hook)
         else:
             hook_banner(hook_text, hook, category, fixed=fixed_hook)
         plate = tmp / "backplate.png"
         label = backplate(plate, plan, category)
         wav, words, speech_duration = prepare_speech(narration, output, category)
+        if creative:
+            words, timing_source = overlays.aligned_words(words, speech_duration)
         total_frames = max((3 if plan.get("fit_speech") else 30) * FPS, math.ceil(speech_duration * FPS))
         duration = total_frames / FPS
         log(f"AUDIO | {speech_duration:.2f}s speech | {len(words)} words | video={duration:.2f}s")
@@ -286,39 +291,21 @@ def render(narration, plan, images, output, category=24):
             "-af", f"apad,atrim=duration={duration:.6f}", fitted)
         frame_counts = scene_frame_counts(narration, words, speech_duration, FPS, total_seconds=duration)
         segments = scene_segments(narration)
-        hook_end = min(2.0, frame_counts[0] / FPS)
+        clock_story = creative and "clock" in narration.lower() and "bridge" in narration.lower()
         clips = []
         for i, frame_count in enumerate(frame_counts):
             log(f"VIDEO | scene {i+1}/6 | {frame_count/FPS:.2f}s | pan and zoom")
             clip = tmp / f"clip{i}.mp4"
             z, x, y = camera(i, frame_count)
             hook_enable = "1" if fixed_hook or spec["hook"] == "persistent" else ("lt(t,2)" if spec["hook"] == "first_2s" and i == 0 else "0")
-            if plan.get("fit_speech"):
-                hook_enable = "lt(t,2)" if i == 0 else "0"
             hook_filter = "null"
-            if i == 0 and creative:
-                hook_filter = f"format=rgba,fade=t=out:st={max(0, hook_end - 0.2)}:d=0.2:alpha=1"
-            elif not fixed_hook and spec["hook"] == "first_2s" and i == 0:
+            if not creative and not fixed_hook and spec["hook"] == "first_2s" and i == 0:
                 hook_filter = (f"format=rgba,fade=t=out:st={HOOK_DESIGN['fade_out_start']}:"
                                f"d={HOOK_DESIGN['fade_out_duration']}:alpha=1")
             filters = (f"[0:v]scale=2160:3840,format=yuv444p,zoompan=z='{z}':x='{x}':y='{y}':"
                        f"d={frame_count}:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1[base];")
             incoming = []
             base_label = "[base]"
-            if creative and i in (0, 2, 3, 4) and "clock" in narration.lower() and "bridge" in narration.lower():
-                from PIL import Image, ImageDraw
-                dial = Image.new("RGBA", (144, 144))
-                pen = ImageDraw.Draw(dial)
-                pen.ellipse((6, 6, 138, 138), fill=(22, 12, 24, 210), outline="#ff5349", width=6)
-                pen.line((72, 72, 72, 19), fill="white", width=7)
-                pen.ellipse((64, 64, 80, 80), fill="#ffbd48")
-                icon = tmp / "clock.png"
-                dial.save(icon)
-                speed = {0: 1, 2: 2, 3: 0, 4: -2}[i]
-                filters += (f"movie='{icon}',format=rgba,loop=loop=-1:size=1:start=0,"
-                            f"setpts=N/({FPS}*TB),rotate=angle='{speed}*t':c=none[watch];"
-                            "[base][watch]overlay=x=64:y=540:shortest=1[timed];")
-                base_label = "[timed]"
             if i + 1 < len(frame_counts) and frame_count > 2 and i in (1, 4):
                 # Dissolve within the current scene so the speech timeline stays unchanged.
                 fade_frames = min(round(0.22 * FPS), max(1, frame_count // 3))
@@ -332,20 +319,48 @@ def render(narration, plan, images, output, category=24):
                             f"fade=t=in:st={fade_start:.6f}:d={fade_duration:.6f}:alpha=1[next];"
                             f"{base_label}[next]overlay=eof_action=repeat[blend];")
                 base_label = "[blend]"
-            filters += (f"{base_label}[1:v]overlay=eof_action=repeat[plate];"
-                        f"[2:v]{hook_filter}[hook_layer];"
-                        f"[plate][hook_layer]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
+            if clock_story and i in (0, 2, 3, 4):
+                from PIL import Image, ImageDraw
+                dial = Image.new("RGBA", (144, 144))
+                pen = ImageDraw.Draw(dial)
+                pen.ellipse((6, 6, 138, 138), fill=(22, 12, 24, 210), outline="#ff5349", width=6)
+                pen.line((72, 72, 72, 19), fill="white", width=7)
+                pen.ellipse((64, 64, 80, 80), fill="#ffbd48")
+                icon = tmp / "clock.png"
+                dial.save(icon)
+                phase = 2 * frame_counts[2] / FPS if i in (3, 4) else 0
+                speed = {0: 1, 2: 2, 3: 0, 4: -2}[i]
+                filters += (f"movie='{icon}',format=rgba,loop=loop=-1:size=1:start=0,"
+                            f"setpts=N/({FPS}*TB),rotate=angle='{phase}+{speed}*t':c=none[watch];"
+                            f"{base_label}[watch]overlay=x=64:y=540:shortest=1[timed];")
+                base_label = "[timed]"
+            filters += f"{base_label}[1:v]overlay=eof_action=repeat[plate];"
+            if creative:
+                # Compose the panel after each dissolve, above a blurred window onto the scene.
+                filters += ("[plate]split[bg][roi];[roi]crop=920:260:80:180,gblur=sigma=15[blur];"
+                            "[bg][blur]overlay=80:180[soft];"
+                            "[soft][2:v]overlay=60:160:eof_action=repeat,format=yuv420p[out]")
+            else:
+                filters += (f"[2:v]{hook_filter}[hook_layer];"
+                            f"[plate][hook_layer]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
             run("ffmpeg", "-y", "-loglevel", "error", "-i", images / f"{i+1:02d}.png",
                 "-i", plate, "-loop", "1", "-framerate", str(FPS), "-i", hook, *incoming,
                 "-filter_complex_threads", "1", "-filter_complex", filters,
                 "-map", "[out]", "-frames:v", str(frame_count), "-an", "-c:v", "libx264",
-                "-preset", "ultrafast", "-crf", "23", "-threads", "2", clip)
+                "-preset", "ultrafast", "-crf", "20", "-threads", "2", clip)
             clips.append(clip)
         listing = tmp / "clips.txt"
         listing.write_text("".join(f"file '{p.name}'\n" for p in clips))
         subs = tmp / "captions.ass"
-        stream = (phrase_captions(subs, words, segments) if creative else
-                  captions(narration, subs, category, plan, words, duration))
+        if creative:
+            stream = overlays.caption_cards(words, segments, plan.get("highlights", []))
+            inputs = overlays.frame_sequence(tmp / "cards", stream, total_frames)
+            caption_args = ["-framerate", str(FPS), "-i", inputs, "-filter_complex_threads", "1",
+                            "-filter_complex", f"[0:v][2:v]overlay=0:{overlays.STRIP_Y}:shortest=1[v]",
+                            "-map", "[v]"]
+        else:
+            stream = captions(narration, subs, category, plan, words, duration)
+            caption_args = ["-vf", f"ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0"]
         rapid = spec["mode"] == "speaker_word_rapid"
         manifest = {"category_id": category, "language": "en", "subtitle_mode": spec["mode"],
                     "subtitle_preset": "word_highlight", "font": spec["font"],
@@ -363,11 +378,13 @@ def render(narration, plan, images, output, category=24):
                     "pop_scale": 1.12 if rapid else 1.0, "pop_duration_sec": 0.09 if rapid else 0.0,
                     "tokens": stream}}
         if creative:
-            manifest.update(subtitle_mode="phrase", subtitle_preset="phrase_highlight",
-                            font="DejaVu Sans Bold", speaker=None,
-                            hook_timing={"start": 0, "end": hook_end, "persist": False, "design": "two_lines"},
-                            word_stream={"y_ratio": CAPTION_CENTER[1]/HEIGHT, "tokens": stream,
-                                         "highlight_color": ACCENT, "transition": "fade"})
+            manifest.update(subtitle_mode="phrase", subtitle_preset="kinetic_highlight",
+                            font=font_name, speaker=None, timing_source=timing_source,
+                            hook_timing={"start": 0, "end": duration, "persist": True,
+                                         "design": "glass", "box": [80, 180, 920, 260]},
+                            word_stream={"y_ratio": (overlays.STRIP_Y + 210)/HEIGHT, "tokens": stream,
+                                         "highlight_color": overlays.YELLOW, "transition": "bounce",
+                                         "pop_duration_sec": overlays.BOUNCE, "pop_scale": 1.12})
         cursor = 0
         manifest["scene_timeline"] = []
         for i, (segment, frames) in enumerate(zip(segments, frame_counts)):
@@ -393,7 +410,7 @@ def render(narration, plan, images, output, category=24):
         master = mix_tracks(fitted, music, effects, tmp, duration)
         # Burn captions during final encoding so the hook stays independent.
         run("ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
-            "-i", master, "-vf", f"ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0", "-map", "1:a:0",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-threads", "2",
+            "-i", master, *caption_args, "-map", "1:a:0",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", "2",
             "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000", "-t", f"{duration:.6f}", "-movflags", "+faststart",
             output / "short.mp4")

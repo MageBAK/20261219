@@ -31,7 +31,7 @@ def fallback_images(directory, plan):
 def shot_prompt(plan, scene):
     """Put the subject before style so game scenery cannot dominate every frame."""
     style_cue = plan["rendering_style"].split(",")[0]
-    parts = (plan["subject"], scene["prompt"], scene["framing"], plan["setting"], style_cue)
+    parts = (scene.get("subject") or plan["subject"], scene["prompt"], scene["framing"], plan["setting"], style_cue)
     return ", ".join(part.strip(" ,.") for part in parts if part)
 
 

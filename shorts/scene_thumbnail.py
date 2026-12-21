@@ -111,6 +111,10 @@ def plan():
         if red_clock:
             anchor += ", glowing red clock beside the avatar"
         visual = anchor + (", " + visual if visual else "")
+    if story.get("fallback") == "bridge_clock":
+        top, badge = "ONE STEP", "REWINDS TIME?"
+        visual = ("a lone blocky adventurer in a scarlet hoodie, black hair, on a wooden "
+                  "suspension bridge in a moonlit pine forest, golden pocket watch, teal mist")
     prompt = f"{style}, {visual.rstrip(' .')}, cinematic lighting"
     result = {"scene_visual": visual, "rendering_style": style, "lettering_top": top, "lettering_badge": badge,
               "image_prompt": prompt, "style_source": style_source, "story_title": story["title"]}
@@ -140,65 +144,20 @@ def compose_portrait(square):
 
 
 def render():
-    from .thumbnail_review import generate_background, font
-    from PIL import ImageDraw
+    from .thumbnail_review import generate_background
     data = json.loads((OUT / "scene_visual.json").read_text(encoding="utf-8"))
     # One fresh text-to-image inference. The source image is never passed to the generator.
-    background = generate_background(data["image_prompt"], None, fresh=True, square=True, seed=42)
+    background = generate_background(data["image_prompt"], None, fresh=True, seed=42)
     background.save(OUT / "thumbnail_background.png")
-    final = compose_portrait(background).convert("RGBA")
-    from PIL import Image, ImageDraw
-    from PIL import ImageFont
+    final = background.convert("RGBA")
+    from .overlays import BANNER_Y, hook_image, prepare_type
     top, badge = data["lettering_top"], data["lettering_badge"]
-    scale = final.width / 1080
-    group = Image.new("RGBA", final.size)
-    draw = ImageDraw.Draw(group)
-    def fit(text, target, max_size):
-        size = max_size
-        while size > 24:
-            face = font(size)
-            if draw.textlength(text, font=face) <= target:
-                return face, size
-            size -= 2
-        return font(size), size
-    top_face, top_size = fit(top, final.width * 0.88, 310)
-    badge_face, badge_size = fit(badge, final.width * 0.76, 200)
-    top_stroke, badge_stroke, pad, gap = 14, 7, 25, 20
-    tb = draw.textbbox((0, 0), top, font=top_face, anchor="mm", stroke_width=top_stroke)
-    bb = draw.textbbox((0, 0), badge, font=badge_face, anchor="mm", stroke_width=badge_stroke)
-    top_h, badge_h = tb[3] - tb[1], bb[3] - bb[1]
-    cx, cy = final.width // 2, round(final.height * 0.22)
-    y0 = cy - (top_h + gap + badge_h + 2 * pad) // 2
-    ty = y0 - tb[1]
-    by = y0 + top_h + gap + pad - bb[1]
-    # Offset dark layers give the headline depth, followed by a black outline.
-    for offset in range(10, 0, -2):
-        draw.text((cx + offset // 2, ty + offset), top, font=top_face, anchor="mm",
-                  fill="#512700", stroke_width=top_stroke, stroke_fill="#160C08")
-    draw.text((cx, ty), top, font=top_face, anchor="mm", fill="#FFD600",
-              stroke_width=top_stroke, stroke_fill="#090707")
-    mask = Image.new("L", final.size)
-    ImageDraw.Draw(mask).text((cx, ty), top, font=top_face, anchor="mm", fill=255)
-    shine = Image.new("RGBA", final.size)
-    sd = ImageDraw.Draw(shine)
-    for y in range(y0, y0 + top_h):
-        t = (y - y0) / max(1, top_h - 1)
-        if t < 0.48:
-            color = (255, round(239 - 24 * t), round(130 * (1 - t)), 255)
-        else:
-            color = (255, round(198 - 40 * (t - 0.48) / 0.52), 0, 255)
-        sd.line((0, y, final.width, y), fill=color)
-    group.paste(shine, (0, 0), mask)
-    bw = round(draw.textlength(badge, font=badge_face)) + 2 * (pad + badge_stroke)
-    box = (cx - bw // 2, by + bb[1] - pad, cx + bw // 2, by + bb[3] + pad)
-    draw.rounded_rectangle((box[0]+6, box[1]+9, box[2]+6, box[3]+9), radius=14, fill="#150909")
-    draw.rounded_rectangle(box, radius=14, fill="#D90000", outline="#FFFFFF", width=7)
-    draw.text((cx, by), badge, font=badge_face, anchor="mm", fill="#FFFFFF",
-              stroke_width=badge_stroke, stroke_fill="#4B0808")
-    group = group.rotate(4, resample=Image.Resampling.BICUBIC, center=(cx, cy))
-    final = Image.alpha_composite(final, group).convert("RGB")
-    final.save(OUT / "new_thumbnail.png")
-    audit("thumbnail_final", candidates=1, seed=42, lettering_top=top, lettering_badge=badge, y_ratio=0.22, top_font_size=top_size, badge_font_size=badge_size, rotation=4)
+    font_name = prepare_type()
+    panel = hook_image([top, badge])
+    final.alpha_composite(panel, ((final.width-panel.width)//2, BANNER_Y))
+    final.convert("RGB").save(OUT / "new_thumbnail.png")
+    audit("thumbnail_final", candidates=1, seed=42, lettering_top=top, lettering_badge=badge,
+          font=font_name, design="glass", y=BANNER_Y)
     log("OUTPUT | new_thumbnail.png")
 
 

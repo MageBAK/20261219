@@ -6,6 +6,7 @@ from .progress import log
 FONT_DIR = Path.home() / ".cache" / "shorts-english-fonts-v1"
 RAW = "https://raw.githubusercontent.com/google/fonts/main/ofl/"
 FONTS = {
+    "Montserrat Black": ("montserrat/Montserrat%5Bwght%5D.ttf", 900),
     "Inter Medium": ("inter/Inter%5Bopsz,wght%5D.ttf", 500),
     "Inter SemiBold": ("inter/Inter%5Bopsz,wght%5D.ttf", 600),
     "Barlow Condensed ExtraBold": ("barlowcondensed/BarlowCondensed-ExtraBold.ttf", None),
@@ -28,11 +29,13 @@ def font_path(name):
     return path
 
 
-def main():
+def main(only=None):
     from fontTools.ttLib import TTFont
     from fontTools.varLib.instancer import instantiateVariableFont
     FONT_DIR.mkdir(parents=True, exist_ok=True)
     for name, (url, weight) in FONTS.items():
+        if only and name not in only:
+            continue
         path = FONT_DIR / (family_alias(name) + ".ttf")
         if path.exists():
             log(f"FONT | cached | {name}")
@@ -40,7 +43,17 @@ def main():
         temp = path.with_suffix(".tmp")
         log(f"FONT | downloading and preparing | {name}")
         try:
-            urlretrieve(RAW + url, temp)
+            if name == "Montserrat Black":
+                import hashlib
+                from urllib.request import urlopen
+                pinned = RAW.replace("/main/", "/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/")
+                with urlopen(pinned + url, timeout=25) as response:
+                    data = response.read()
+                if hashlib.sha256(data).hexdigest() != "0f7b311b2f3279e4eef9b2f968bcdbab6e28f4daeb1f049f4f278a902bcd82f7":
+                    raise ValueError("Unexpected Montserrat font")
+                temp.write_bytes(data)
+            else:
+                urlretrieve(RAW + url, temp)
             font = TTFont(temp)
             if "fvar" in font:
                 axes = {axis.axisTag: axis.defaultValue for axis in font["fvar"].axes}

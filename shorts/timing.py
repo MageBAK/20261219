@@ -127,7 +127,7 @@ def scene_segments(text, count=6):
             for a, b in zip(cuts, cuts[1:])]
 
 
-def caption_groups(words, segments):
+def caption_groups(words, segments, spans=()):
     """Partition the timed words within each shot into readable two-to-four word phrases."""
     texts = [w["text"] for w in words]
     groups = []
@@ -142,6 +142,12 @@ def caption_groups(words, segments):
                 score = 80 if b == a+1 else abs(3 - (b-a))
                 score += max(0, length-19) * 2 + max(0, 0.58-seconds) * 24
                 score += 10 * sum(t.endswith((".", "?", "!")) for t in texts[a:b-1])
+                # Keep the model's highlighted phrase contiguous and last when possible.
+                for first, last in spans:
+                    if first < b < last:
+                        score += 100
+                    elif a <= first < last <= b:
+                        score += (0 if b == last else 35) + (7 if first == a else 0)
                 options.append((costs[b][0] + score + boundary_cost(texts, b), b))
             costs[a] = min(options)
         a = start
