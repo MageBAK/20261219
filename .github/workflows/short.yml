@@ -31,6 +31,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Start workflow timer
+        run: date +%s > "$RUNNER_TEMP/shorts-start"
+
       - name: Set up Python and pip cache
         uses: actions/setup-python@v7
         with:
@@ -41,7 +44,7 @@ jobs:
       - name: Select US YouTube source
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: python -u -m shorts collect
+        run: python -m shorts.run_metrics run collect -- python -u -m shorts collect
 
       - name: Prepare cache directories
         run: mkdir -p models ~/.cache/huggingface/hub
@@ -237,6 +240,10 @@ jobs:
           OMP_NUM_THREADS: '2'
         run: python -u -m shorts.thumbnail_compare
 
+      - name: Summarize stage timings
+        if: always()
+        run: python -m shorts.run_metrics summary
+
       - name: Upload audience interest analysis
         uses: actions/upload-artifact@v6
         with:
@@ -251,5 +258,6 @@ jobs:
             output/thumbnail_review.json
             output/scene_plan.json
             output/style_plan.json
+            output/timings.json
           if-no-files-found: error
           retention-days: 7
