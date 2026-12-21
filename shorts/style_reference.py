@@ -1,6 +1,6 @@
 """Classify thumbnail rendering style without reusing its composition."""
 from functools import lru_cache
-from .progress import log
+from .progress import log, timed
 
 MODEL = "openai/clip-vit-base-patch32"
 REVISION = "be35e1cf6ab51bb4daa2b1db53e9f543d4544b47"
@@ -32,11 +32,13 @@ def style_cue(image, source):
     if image is not None:
         try:
             import torch
-            processor, model = classifier()
-            inputs = processor(text=["a thumbnail in " + s for s in STYLES],
+            with timed("clip_load"):
+                processor, model = classifier()
+            with timed("clip_infer"):
+                inputs = processor(text=["a thumbnail in " + s for s in STYLES],
                                images=image, return_tensors="pt", padding=True)
-            with torch.inference_mode():
-                scores = model(**inputs).logits_per_image[0].softmax(dim=0)
+                with torch.inference_mode():
+                    scores = model(**inputs).logits_per_image[0].softmax(dim=0)
             index = int(scores.argmax())
             log(f"STYLE | {STYLES[index]} | score={float(scores[index]):.3f}")
             return STYLES[index]
