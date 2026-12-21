@@ -59,9 +59,11 @@ def plan():
         visual = re.sub(r"^\s*(?:a|an|the)\s+(?:(?:lone|single|young|blocky)\s+)*(?:Roblox\s+)?(?:boy|girl|child|person|character|figure|avatar)\b",
                         "the avatar", visual, flags=re.I)
         style = "stylized 3D Roblox render"
-        visual = ("front-facing blocky Roblox avatar, waist-up close-up portrait, looking at viewer, "
-                  "shocked expression, " + visual.rstrip(" .") +
-                  ", large foreground subject, clear dark sky at top")
+        visual = re.sub(r"\b(?:points?|pointing|reaches?|reaching)(?:\s+(?:upward|up|at|toward|towards))?\b",
+                        "looks toward", visual, flags=re.I)
+        visual = ("one single blocky Roblox avatar, close-up waist-up front portrait, looking at viewer, "
+                  "shocked expression, arms down, centered in frame, " + visual.rstrip(" .") +
+                  ", clear dark sky at top")
         prompt = f"{visual}, {style}, cinematic lighting"
     else:
         prompt = f"{style}, {visual.rstrip(' .')}, face visible, subject in lower two thirds, clear sky in upper quarter, dramatic lighting"
@@ -77,7 +79,7 @@ def render():
     from PIL import ImageDraw
     data = json.loads((OUT / "scene_visual.json").read_text(encoding="utf-8"))
     # One fresh text-to-image inference. The source image is never passed to the generator.
-    background = generate_background(data["image_prompt"], None, fresh=True, seed=42)
+    background = generate_background(data["image_prompt"], None, fresh=True, square=True, seed=42)
     background.save(OUT / "thumbnail_background.png")
     from PIL import Image, ImageDraw
     from PIL import ImageFont
