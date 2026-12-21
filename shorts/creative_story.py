@@ -29,22 +29,25 @@ def describe(images):
             try:
                 image = image.copy().convert("RGB")
                 image.thumbnail((768, 768))
-                from .universal import VISION_PROMPT
-                question = VISION_PROMPT
-                messages = [{"role": "user", "content": [
-                    {"type": "image"}, {"type": "text", "text": question}]}]
-                prompt = processor.apply_chat_template(messages, add_generation_prompt=True)
-                batch = processor(text=prompt, images=[image], return_tensors="pt")
-                with torch.inference_mode():
-                    tokens = model.generate(**batch, max_new_tokens=210, do_sample=False)
-                answer = processor.batch_decode(tokens[:, batch["input_ids"].shape[1]:],
-                                                skip_special_tokens=True)[0].strip()
+                from .universal import VISION_PROMPT, STYLE_OBSERVATION_PROMPT, FIELDS
                 from .plan import read_object
-                from .universal import FIELDS
+                def observe(question, max_tokens):
+                    messages = [{"role": "user", "content": [
+                        {"type": "image"}, {"type": "text", "text": question}]}]
+                    prompt = processor.apply_chat_template(messages, add_generation_prompt=True)
+                    batch = processor(text=prompt, images=[image], return_tensors="pt")
+                    with torch.inference_mode():
+                        tokens = model.generate(**batch, max_new_tokens=max_tokens, do_sample=False)
+                    answer = processor.batch_decode(tokens[:, batch["input_ids"].shape[1]:],
+                                                    skip_special_tokens=True)[0].strip()
+                    audit("visual_observation", image=name, prompt=question, response=answer)
+                    return answer
+                answer = observe(VISION_PROMPT, 110)
+                style_answer = observe(STYLE_OBSERVATION_PROMPT, 45)
                 parsed = read_object(answer)
                 physical = {k: parsed[k] for k in FIELDS if isinstance(parsed.get(k), str)}
-                observations[name] = {"description": answer, "physical": physical}
-                audit("visual_observation", image=name, prompt=question, response=answer)
+                observations[name] = {"description": answer, "physical": physical,
+                                      "style_observation": style_answer}
             except Exception as exc:
                 observations[name] = {"error": type(exc).__name__}
     finally:
@@ -72,13 +75,15 @@ def main():
               "observations": observations, "note": "Thumbnail candidates have unknown timestamps."}
     write("creative_visuals.json", visual)
     from .universal import (identifiers, frame_evidence, interest_text, neutral_context,
-                            STORY_PROMPT as JOINT_PROMPT, STORY_SCHEMA as JOINT_SCHEMA, normalize_joint)
+                            STORY_PROMPT as JOINT_PROMPT, STORY_SCHEMA as JOINT_SCHEMA, normalize_joint, timing_answer)
     from .category_settings import profile
     category = profile(snippet.get("categoryId"))
     raw_interest = json.loads((OUT / "interest_analysis.json").read_text(encoding="utf-8")).get("point")
     names = identifiers(snippet)
     evidence = frame_evidence(observations, names)
+    answer_constraint = timing_answer(raw_interest)
     payload = {"core_viewer_interest": interest_text(raw_interest, names),
+               "answer_constraint": answer_constraint.get("sentence", ""),
                "visual_observations": evidence,
                "video_context": neutral_context(snippet, category["category_name"]),
                "narrative_mode": category["narrative_mode"]}
@@ -86,12 +91,12 @@ def main():
     log("STORY | one joint visual-profile, narration and shot plan")
     # One Qwen generation. No story validation/retry gate: format recovery is local.
     try:
-        raw = generate(JOINT_PROMPT, payload, 1350, response_schema=JOINT_SCHEMA, temperature=0.45)
+        raw = generate(JOINT_PROMPT, payload, 1750, response_schema=JOINT_SCHEMA, temperature=0.25)
     except (OSError, RuntimeError, ValueError) as exc:
         audit("universal_story_model_error", error=type(exc).__name__)
         log("WARN | joint model response unavailable; using local format completion")
         raw = ""
-    result = normalize_joint(read_object(raw), evidence, names)
+    result = normalize_joint(read_object(raw), evidence, names, answer_constraint)
     report = {"mode": category["narrative_mode"], "video_id": source["id"],
               "input": {"category_name": category["category_name"], "core_seed": payload["core_viewer_interest"],
                         "subject_context": payload["video_context"]}, **result}

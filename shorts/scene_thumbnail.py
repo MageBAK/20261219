@@ -15,7 +15,8 @@ def plan():
     story = json.loads((OUT / "creative_story.json").read_text(encoding="utf-8"))
     profile = story["visual_profile"]
     shot = story["shots"][0]
-    prompt = build_universal_sd_prompt(profile, shot["action"], "centered cinematic close view", shot["focus"])
+    prompt = build_universal_sd_prompt(profile, shot["action"], "centered cinematic close view", shot["focus"],
+                                       shot_subject=shot.get("subject", ""), shot_background=shot.get("background", ""))
     result = {"scene_visual": shot["action"], "rendering_style": profile["art_medium"],
               "visual_profile": profile, "shot": shot,
               "lettering_top": story["top_hook_line1"], "lettering_badge": story["top_hook_line2"],

@@ -999,7 +999,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         from .universal import build_universal_sd_prompt
         prompt = build_universal_sd_prompt(universal_profile, universal_shot.get("action", ""),
                                             "centered cinematic close view", universal_shot.get("focus", "subject"),
-                                            pipeline.tokenizer)
+                                            pipeline.tokenizer, shot_subject=universal_shot.get("subject", ""),
+                                            shot_background=universal_shot.get("background", ""))
     requested_prompt = prompt
     prompt = (prompt if universal_profile and universal_shot else
               fit_thumbnail_prompt(pipeline.tokenizer, requested_prompt) if fresh else
@@ -1026,8 +1027,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     width, height = (576, 1024) if not (panel or square) else (512 if fresh and square else 576, 512)
     steps = 2 if fresh else 2 if creative and reference is None else 4 if thumbnail_label and reference is not None else 5 if reference is not None else 1
     if portrait:
-        width = int(os.environ.get("SD_THUMBNAIL_WIDTH", "864"))
-        height = int(os.environ.get("SD_THUMBNAIL_HEIGHT", "1536"))
+        width = int(os.environ.get("SD_THUMBNAIL_WIDTH", "792"))
+        height = int(os.environ.get("SD_THUMBNAIL_HEIGHT", "1408"))
         steps = int(os.environ.get("SD_THUMBNAIL_STEPS", "6"))
         pipeline.enable_vae_tiling()
     guidance = 0.0

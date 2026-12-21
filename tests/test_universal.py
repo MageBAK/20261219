@@ -3,7 +3,7 @@ import re
 import unittest
 from unittest.mock import patch
 from shorts.universal import (FIELDS, identifiers, frame_evidence, interest_text, normalize_joint,
-                              build_universal_sd_prompt, local_highlight_spans, physical_text, STORY_PROMPT, VISION_PROMPT)
+                              build_universal_sd_prompt, local_highlight_spans, physical_text, STORY_PROMPT, VISION_PROMPT, timing_answer)
 from shorts.creative_video import direct_shots
 from shorts.images import shot_prompt
 from shorts.timing import scene_segments
@@ -104,6 +104,32 @@ class UniversalTests(unittest.TestCase):
         self.assertEqual(out["sentences"][0], "The visible shape provides the strongest clue here.")
         self.assertEqual(out["top_hook_line2"], "VISIBLE SHAPE")
         self.assertEqual(out["shots"][0]["action"], "approaching the observed shape")
+
+    def test_timing_answer_does_not_erase_the_question(self):
+        raw = "Release date speculation: December 27th or 23rd at 9:35"
+        self.assertIn("Release date speculation", interest_text(raw))
+        self.assertNotIn("23rd", interest_text(raw))
+        story = normalize_joint({}, [], (), timing_answer(raw))
+        self.assertEqual(story["sentences"][0], "These visual clues alone cannot confirm the release date.")
+        self.assertEqual(story["top_hook_line1"], "RELEASE DATE")
+        self.assertEqual(story["top_hook_line2"], "NOT CONFIRMED")
+        self.assertFalse(timing_answer("Why is the character holding a paper?"))
+
+    def test_shot_specific_subject_background_without_global_clutter(self):
+        p = self.profile("blocky 3d figures", "dim red lighting", "green block figure", "wood bridge and house")
+        raw = self.story(p)
+        raw["shots"][0].update(subject="single red circular clock", background="plain dark backdrop",
+                               action="glowing red rim", focus="detail")
+        result = normalize_joint(raw, [], ())
+        plan = direct_shots(result, {}, scene_segments(result["narration"]))
+        prompt = shot_prompt(plan, plan["scenes"][0], FakeTokenizer())
+        self.assertIn("red circular clock", prompt)
+        self.assertIn("plain dark backdrop", prompt)
+        self.assertNotIn("green block figure", prompt)
+        self.assertNotIn("wood bridge", prompt)
+        self.assertIn("dim red lighting", prompt)
+        self.assertIn("crisp edges", prompt)
+        self.assertLessEqual(len(FakeTokenizer()(prompt)["input_ids"]), 77)
 
     def test_prop_focus_omits_extra_person(self):
         p=self.profile("live action film", "dim red light", "one person in blue coat", "dark room")

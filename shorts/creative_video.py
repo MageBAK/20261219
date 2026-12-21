@@ -20,6 +20,7 @@ def direct_shots(story, thumbnail, segments):
         scenes.append({"prompt": physical_text(shot.get("action")) or physical_text(segment["text"]),
                        "framing": physical_text(shot.get("framing")) or "centered medium shot",
                        "focus": shot.get("focus", "subject"), "emphasis": shot.get("emphasis", ""),
+                       "shot_subject": shot.get("subject", ""), "shot_background": shot.get("background", ""),
                        "narration": segment["text"], "word_start": segment["word_start"],
                        "word_end": segment["word_end"]})
     return {"visual_profile": profile, "subject": profile["character_appearance"],

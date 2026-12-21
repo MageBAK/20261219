@@ -58,7 +58,9 @@ def shot_prompt(plan, scene, tokenizer=None):
     if plan.get("visual_profile"):
         from .universal import build_universal_sd_prompt
         return build_universal_sd_prompt(plan["visual_profile"], scene["prompt"], scene.get("framing", ""),
-                                         scene.get("focus", "subject"), tokenizer)
+                                         scene.get("focus", "subject"), tokenizer,
+                                         shot_subject=scene.get("shot_subject", ""),
+                                         shot_background=scene.get("shot_background", ""))
     style_cue = plan["rendering_style"].split(",")[0]
     parts = (scene.get("subject") or plan["subject"], scene["prompt"], scene["framing"], plan["setting"], style_cue)
     return ", ".join(part.strip(" ,.") for part in parts if part)
@@ -75,8 +77,8 @@ def generate_images(plan, directory, category=None, strict=False):
         dtype = torch.float16 if device == "cuda" else torch.float32
         model = os.environ.get("SD_MODEL", SD_MODEL)
         config = {"requires_safety_checker": False, "use_safetensors": True} if model == SD_MODEL else {}
-        image_width = int(os.environ.get("SD_WIDTH", "864"))
-        image_height = int(os.environ.get("SD_HEIGHT", "1536"))
+        image_width = int(os.environ.get("SD_WIDTH", "792"))
+        image_height = int(os.environ.get("SD_HEIGHT", "1408"))
         steps = int(os.environ.get("SD_STEPS", "4"))
         log(f"MODEL | SD-Turbo | device={device} | native={image_width}x{image_height} | output={WIDTH}x{HEIGHT} | steps={steps}")
         with activity("SD-Turbo / loading model"):
@@ -105,7 +107,7 @@ def generate_images(plan, directory, category=None, strict=False):
         for i, scene in enumerate(plan["scenes"], 1):
             if plan.get("subject"):
                 prompt = shot_prompt(plan, scene, pipeline.tokenizer)
-                seed = 42 if scene.get("focus", "subject") == "subject" else 42 + i - 1
+                seed = 42 + i - 1
             else:
                 subject = " ".join(scene["prompt"].split()[:35])
                 continuity = " ".join(str(plan.get("visual_bible", "")).split()[:12])
