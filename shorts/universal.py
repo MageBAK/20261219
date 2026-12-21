@@ -213,6 +213,9 @@ def normalize_joint(raw, evidence, names):
                            "emphasis": scrub_names(x.get("emphasis"), names)})
     top = _hook(raw.get("top_hook_line1"), "VISIBLE CLUE", 2, 2, names)
     badge = _hook(raw.get("top_hook_line2"), "NOT PROOF", 2, 3, names)
+    if re.search(r"\b(?:ON|IN|AT|THE|OF|AND|IS)$", badge):
+        top, badge = "VISIBLE CLUE", "NOT PROOF"
+        sentences[0] = "This clue alone cannot confirm the answer."
     audit("universal_story_format", sentence_count=len(sentences),
           words_per_sentence=[len(s.split()) for s in sentences], recovered=recovery)
     return {"visual_profile": vision, "top_hook_line1": top, "top_hook_line2": badge,
@@ -235,6 +238,9 @@ def build_universal_sd_prompt(vision, scene_action, framing="", focus="subject",
         subject = "one clear focal object" if focus == "detail" else "open scene with clear depth"
     else:
         subject = "one " + re.sub(r"^(?:one|a|an|the|single)\s+", "", subject)
+    if focus == "subject":
+        environment = re.split(r"\s+(?:with|featuring)\s+", environment, maxsplit=1)[0]
+        subject = "centered foreground " + subject
     parts = [medium, subject, action, environment, mood, frame,
              "one clear focal point, simple composition, sharp focus, clean surfaces, no text, no watermark, no UI"]
     parts = [p.split() for p in parts]
