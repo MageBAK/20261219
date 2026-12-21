@@ -1039,6 +1039,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
             result = pipeline(prompt=prompt, width=512 if fresh and not panel else 576,
                               height=512 if panel or square else 768 if fresh else 1024, num_inference_steps=steps,
                               guidance_scale=guidance, negative_prompt=negative, generator=generator).images[0]
+    if square and not panel:
+        return result.convert("RGB")
     if panel:
         result = ImageOps.fit(result, (SIZE[0], SIZE[1] // 2), method=Image.Resampling.LANCZOS)
     else:
