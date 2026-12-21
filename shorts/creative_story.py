@@ -163,22 +163,30 @@ def main():
     interest = json.loads((OUT / "interest_analysis.json").read_text(encoding="utf-8"))
     payload = story_inputs(snippet, observations, interest, comments)
     import re
-    def valid_story(result):
+    def story_error(result):
         if not all(isinstance(result.get(k), str) and result[k].strip() for k in ("title", "narration")):
-            return False
+            return "missing or invalid JSON fields"
         output = " ".join(result[k] for k in ("title", "narration"))
         if re.search(r"\b\d{1,2}:\d{2}(?::\d{2})?\b", output):
-            return False
-        normalized = " ".join(re.findall(r"[a-z0-9]+", output.lower()))
-        phrases = [c.get("text", "") for c in all_comments]
+            return "timestamp"
+        words = re.findall(r"[a-z0-9]+", output.lower())
+        # Match substantial contiguous spans. Short common comments are not evidence of copying.
+        def copied_span(phrase, minimum):
+            source_words = re.findall(r"[a-z0-9]+", str(phrase or "").lower())
+            if len(source_words) < minimum:
+                return False
+            spans = {tuple(words[i:i+minimum]) for i in range(len(words)-minimum+1)}
+            return any(tuple(source_words[i:i+minimum]) in spans
+                       for i in range(len(source_words)-minimum+1))
+        for comment in all_comments:
+            if copied_span(comment.get("text"), 7):
+                return "extended comment overlap"
         for item in observations.values():
             desc = str(item.get("description") or "")
-            phrases.extend(re.findall(r"(?:reads|overlay text includes|text reads)\s+([^.!?]+)", desc, re.I))
-        for phrase in phrases:
-            words = re.findall(r"[a-z0-9]+", phrase.lower())
-            if len(words) >= 3 and " ".join(words) in normalized:
-                return False
-        return True
+            for phrase in re.findall(r"(?:reads|overlay text includes|text reads)\s+([^.!?]+)", desc, re.I):
+                if copied_span(phrase, 4):
+                    return "thumbnail text overlap"
+        return None
     result = {}
     for attempt in range(2):
         instruction = STORY_PROMPT
@@ -186,10 +194,12 @@ def main():
             instruction += "\nRewrite with an original plot. Avoid quotations and clock times."
         raw = generate(instruction, payload, 700, response_schema=STORY_SCHEMA, temperature=0.7)
         result = read_object(raw)
-        if valid_story(result):
+        error = story_error(result)
+        if not error:
             break
+        log("STORY VALIDATION | " + error)
     else:
-        raise RuntimeError("Creative story failed timestamp or copied-text validation")
+        raise RuntimeError("Creative story failed validation: " + str(error))
     report = {"mode": "original_fiction", "video_id": source["id"], "input": payload,
               "title": result["title"].strip(), "narration": result["narration"].strip()}
     write("creative_story.json", report)
