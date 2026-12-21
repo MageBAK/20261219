@@ -77,7 +77,9 @@ def plan_with_server(mode="plan"):
                     raise RuntimeError("Qwen server did not become ready")
                 audit("timing", name="qwen_load", seconds=round(time.monotonic() - load_started, 3))
                 log("ENGINE | Qwen ready")
-                if mode == "thumbnail-scene":
+                if mode == "interest-only":
+                    command = [sys.executable, "-u", "-m", "shorts.interest_only", "analyze"]
+                elif mode == "thumbnail-scene":
                     command = [sys.executable, "-u", "-m", "shorts.scene_plan"]
                 elif mode == "interest-plan":
                     command = [sys.executable, "-u", "-m", "shorts.interest_review", "plan"]
@@ -101,11 +103,13 @@ def main():
     def terminate(signum, frame):
         raise SystemExit(128 + signum)
     signal.signal(signal.SIGTERM, terminate)
-    if sys.argv[1:] in (["plan"], ["thumbnail-title"], ["thumbnail-scene"], ["visual-plan"], ["input-report"], ["interest-plan"]):
+    if sys.argv[1:] in (["plan"], ["thumbnail-title"], ["thumbnail-scene"], ["visual-plan"], ["input-report"], ["interest-plan"], ["interest-only"]):
         mode = sys.argv[1]
         try:
             plan_with_server(mode)
         except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+            if mode == "interest-only":
+                raise
             log(f"WARNING | Qwen unavailable | {type(exc).__name__}; using input-based plan")
             if mode == "thumbnail-scene":
                 command = [sys.executable, "-u", "-m", "shorts.scene_plan"]
