@@ -78,6 +78,9 @@ def plan_with_server(mode="plan"):
                 audit("timing", name="qwen_load", seconds=round(time.monotonic() - load_started, 3))
                 log("ENGINE | Qwen ready")
                 if mode == "interest-only":
+                    from .select_video import main as select_video
+                    select_video()
+                    subprocess.run([sys.executable, "-u", "-m", "shorts.interest_only", "collect"], check=True)
                     command = [sys.executable, "-u", "-m", "shorts.interest_only", "analyze"]
                 elif mode == "thumbnail-scene":
                     command = [sys.executable, "-u", "-m", "shorts.scene_plan"]
