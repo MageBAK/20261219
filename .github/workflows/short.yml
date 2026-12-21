@@ -221,6 +221,16 @@ jobs:
           path: ~/.cache/huggingface/hub/models--openai--clip-vit-base-patch32
           key: ${{ steps.style-cache.outputs.cache-primary-key }}
 
+      - name: Extract source rendering style and palette
+        env:
+          HF_HUB_OFFLINE: '1'
+        run: python -u -m shorts.scene_plan --style-only
+
+      - name: Plan one physical scene from the new story
+        env:
+          HF_HUB_OFFLINE: '1'
+        run: python -u -m shorts.ops thumbnail-scene
+
       - name: Generate fresh text-only thumbnail
         env:
           HF_HUB_OFFLINE: '1'
@@ -239,5 +249,7 @@ jobs:
             output/prompt_audit.jsonl
             output/new_thumbnail.png
             output/thumbnail_review.json
+            output/scene_plan.json
+            output/style_plan.json
           if-no-files-found: error
           retention-days: 7
