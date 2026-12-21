@@ -35,8 +35,11 @@ def write(name, data):
 def plan():
     from .plan import generate, read_object
     story = json.loads((OUT / "creative_story.json").read_text(encoding="utf-8"))
+    from .creative_story import story_inputs
+    visual_record = json.loads((OUT / "creative_visuals.json").read_text(encoding="utf-8"))
+    visuals = story_inputs({}, visual_record.get("observations", {}), {}, {})["visual_observations"]
     data = {"title": story["title"], "narration": story["narration"],
-            "visual_observations": story["input"]["visual_observations"]}
+            "visual_observations": visuals}
     raw = generate(SYSTEM, data, 220, response_schema=SCHEMA, temperature=0.3)
     result = read_object(raw)
     visual = str(result.get("scene_visual") or "").strip()
