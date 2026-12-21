@@ -118,7 +118,7 @@ that viewers appear interested in. Cite the supplied comment IDs for each point.
 A timestamp alone indicates a possible moment of interest, not what happened there.
 Distinguish direct comments from inference. Do not invent events or infer a consensus
 from greetings, isolated reactions or sparse comments. Return an empty points list
-when evidence is insufficient. Write concise Korean descriptions and limitations."""
+when evidence is insufficient. Write concise English descriptions and limitations. Keep each point and basis under 25 words; keep limitations under 30 words."""
 
 
 def batches(comments):
@@ -190,7 +190,7 @@ def analyze():
     if len(summaries) > 1 and candidates:
         # Rank existing evidence-backed points without introducing new claims.
         prompt = """Rank these evidence-backed audience-interest candidates. Return JSON
-        with index (zero-based integer of the strongest candidate) and reason (Korean).
+        with index (zero-based integer of the strongest candidate) and reason (concise English).
         Consider repeated independent comments and specificity. Choose -1 if insufficient."""
         raw = generate(prompt, {"candidates": candidates}, 200, response_schema={
             "type": "object", "properties": {"index": {"type": "integer"}, "reason": {"type": "string"}},
