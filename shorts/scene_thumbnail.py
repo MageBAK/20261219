@@ -89,6 +89,7 @@ def render():
     # One fresh text-to-image inference. The source image is never passed to the generator.
     background = generate_background(data["image_prompt"], None, fresh=True, square=True, seed=42)
     background.save(OUT / "thumbnail_background.png")
+    final = background.convert("RGBA")
     from PIL import Image, ImageDraw
     from PIL import ImageFont
     top, badge = data["lettering_top"], data["lettering_badge"]
@@ -138,3 +139,4 @@ def render():
 
 if __name__ == "__main__":
     {"plan": plan, "render": render}[sys.argv[1]]()
+
