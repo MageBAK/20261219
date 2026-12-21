@@ -20,6 +20,7 @@ Start with a specific surprising event, conflict, or question that hooks viewers
 Develop the seed coherently and end with a satisfying payoff. Treat audience speculation
 as speculation, never confirmed news.
 Avoid unrelated subplots, direct quotations, clock timestamps, view counts and rankings.
+Avoid profanity and abbreviated profanity in titles and narration.
 Write a specific English title around 45–58 characters. Name the central subject and
 its surprising change or conflict. Make the first narration sentence a short,
 specific hook with a concrete clue or tension. Avoid generic introductions.
@@ -167,7 +168,8 @@ def main():
     from .category_settings import profile, GUIDANCE
     category = profile(snippet.get("categoryId"))
     point = next(iter(cleaned["audience_analysis"]), "").strip()
-    if point and not re.fullmatch(r"(?:hi|hello|hey|wow|lol|nice|cool|ok)[!. ]*", point, re.I):
+    from .text_hooks import useful_signal, has_profanity
+    if useful_signal(point) and not re.fullmatch(r"(?:hi|hello|hey|wow|lol|nice|cool|ok)[!. ]*", point, re.I):
         seed_type, seed = "audience_interest", point
     else:
         candidates = []
@@ -189,6 +191,8 @@ def main():
     def story_error(result):
         if not all(isinstance(result.get(k), str) and result[k].strip() for k in ("title", "narration")):
             return "missing or invalid JSON fields"
+        if has_profanity(result["title"]):
+            return "profanity in title"
         output = " ".join(result[k] for k in ("title", "narration"))
         if re.search(r"\b\d{1,2}:\d{2}(?::\d{2})?\b", output):
             return "timestamp"
