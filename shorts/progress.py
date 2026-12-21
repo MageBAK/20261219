@@ -69,3 +69,12 @@ def activity(name, interval=120):
     finally:
         stopped.set()
         worker.join()
+
+@contextmanager
+def timed(name):
+    """Record elapsed wall time for a named operation, including failures."""
+    start = time.monotonic()
+    try:
+        yield
+    finally:
+        audit("timing", name=name, seconds=round(time.monotonic() - start, 3))
