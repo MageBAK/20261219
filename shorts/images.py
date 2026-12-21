@@ -28,7 +28,7 @@ def fallback_images(directory, plan):
         image.close()
 
 
-def generate_images(plan, directory, category=None):
+def generate_images(plan, directory, category=None, strict=False):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     try:
@@ -73,16 +73,21 @@ def generate_images(plan, directory, category=None):
             context = ""  # Scene prompts already contain the visual focus; avoid spoken text in images.
             continuity = " ".join(str(plan.get("visual_bible", "")).split()[:12])
             framing = "clean cinematic game environment, no HUD, no interface" if str(category) == "20" else "clean vertical composition"
-            prompt = f"{subject}, {continuity}, {lighting}, {framing}, unmarked surfaces, no signs or lettering"
+            style_cue = str(plan.get("rendering_style") or "")
+            prompt = f"{style_cue}, {subject}, {lighting}, clean composition" if style_cue else f"{subject}, {continuity}, {lighting}, {framing}, unmarked surfaces, no signs or lettering"
             options = {"negative_prompt": NEGATIVE} if guidance > 1 else {}
             with activity(f"Image / scene {i}/{len(plan['scenes'])}"):
                 image = pipeline(prompt=prompt, width=image_width, height=image_height, num_inference_steps=steps,
                                  guidance_scale=guidance, generator=torch.Generator(device=device).manual_seed(42 + i - 1),
                                  **options).images[0]
-            with image.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS) as full_size:
+            from PIL import ImageOps
+            with ImageOps.fit(image, (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS) as full_size:
                 full_size.save(directory / f"{i:02d}.png")
             image.close()
     except Exception as exc:
+        if strict:
+            raise
         detail = " ".join(str(exc).split())[:400]
         log(f"WARNING | image engine unavailable | {type(exc).__name__} | {detail}")
-    fallback_images(directory, plan)
+    if not strict:
+        fallback_images(directory, plan)
