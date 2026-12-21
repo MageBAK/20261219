@@ -126,12 +126,8 @@ def story_inputs(snippet, observations, interest, comments):
                 kept.append(clean)
         if kept:
             visuals[name] = " ".join(kept)
-    audience = []
-    for candidate in interest.get("candidates", []):
-        point = scrub(candidate.get("point"))
-        basis = scrub(candidate.get("basis"))
-        if point:
-            audience.append({"point": point, "basis": basis})
+    point = scrub(interest.get("point"))
+    audience = [point] if point else []
     stop = set("live now hey the a an in this is and of to at on".split())
     words = re.findall(r"[A-Za-z]{3,}", str(snippet.get("title") or "") + " " + str(snippet.get("description") or ""))
     topics = list(dict.fromkeys(w.lower() for w in words if w.lower() not in stop))
