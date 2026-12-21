@@ -159,7 +159,6 @@ def main():
         all_comments.append({"id": thread.get("id"), "text": thread.get("text")})
         all_comments.extend({"id": r.get("id"), "text": r.get("text")} for r in thread.get("replies", []))
     # Use all comments when they fit the context, otherwise use the existing batched analysis.
-    from .interest_only import batches
     from .plan import generate, read_object
     interest = json.loads((OUT / "interest_analysis.json").read_text(encoding="utf-8"))
     payload = story_inputs(snippet, observations, interest, comments)
