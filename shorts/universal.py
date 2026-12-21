@@ -9,7 +9,7 @@ from .progress import audit, log
 FIELDS = ("art_medium", "lighting_mood", "character_appearance", "environment")
 # Keep caption questions short. Qwen translates visual evidence into a joint plan.
 VISION_PROMPT = "What is the main subject? Describe its color, shape and surroundings in one short sentence."
-STYLE_OBSERVATION_PROMPT = "Describe the visual medium and physical shapes in this image in a short phrase."
+STYLE_OBSERVATION_PROMPT = "Describe the art style, geometric shapes and background lighting in one sentence."
 
 PROFILE_SCHEMA = {"type": "object", "properties": {k: {"type": "string"} for k in FIELDS},
                   "required": list(FIELDS), "additionalProperties": False}
@@ -41,13 +41,13 @@ STORY_SCHEMA = {"type": "object", "properties": {
 STORY_PROMPT = """[SYSTEM / UNIVERSAL ANSWER-FIRST SHORTS DIRECTOR]
 Use only the supplied visual observations, core viewer interest and context.
 ANSWER FIRST: Sentence 1 directly answers the viewer's actual question. Show that same result in shot 1.
-If answer_constraint is provided, use that exact sentence first and show the strongest related visible clue.
+If answer_constraint is provided, use it for the opening only. Pick the object most directly related
+to the question for the thumbnail and shot 1, ahead of general scenery.
 Never present speculation, a date, time, or rumor as confirmed. A visible clue is not proof.
 Plan six shots. Write each spoken sentence INSIDE its own shot, 7–10 words in conversational English.
-Sentences 2–5 explain the answer through four different visible details, one frame per shot.
-Describe what IS there in positive terms: name the subject and its shape, action, color or setting.
-Reserve uncertainty, dates, timing, proof and missing information for sentences 1 and 6 only.
-Sentence 6 asks which physical clue viewers would inspect next. Show the opening subject from a new angle.
+Sentences 2–5 explain what viewers can see, one observation per frame. Write standalone descriptive
+captions. Use a concrete subject, a visual verb and a color, shape, action or setting.
+Sentence 6 is ONE short question about a specific visible detail. End on the question mark.
 Do not invent events, props or facts. Omit ambiguous props and disputed details.
 Exact readings are withheld. Never infer that a display is blank or has no markings. Omit
 technical subtypes and transcribed values. Describe the visible shape, color and light instead.
@@ -56,8 +56,7 @@ Do not open with a question. Do not write incomplete phrases. Keep the original 
 visual_profile: use the medium stated by multiple style observations. Prefer recurring shapes and surfaces,
 lighting_mood from the overall illumination. Put local colors, objects and effects only in
 their own shots. Give character_appearance and environment for the opening shot.
-Give the main subject its
-correct form: preserve a figure's body and pose even when made of geometric shapes.
+Preserve a figure's body and pose even when made of geometric shapes.
 No game/movie/brand names, copied characters, exact dates/times, logos, text or UI.
 Create original compositions based on physical features only.
 Each of six aligned shots must have subject (one concrete physical noun phrase, including its shape/color),
@@ -159,8 +158,10 @@ def frame_evidence(observations, names=()):
         desc = "" if len(fields) == len(FIELDS) else observed(item.get("description"), 65)
         style = observed(item.get("style_observation"), 30)
         if fields or desc or style:
-            result.append({"frame": name, "physical": fields, "description": desc,
-                           "style_observation": style})
+            frame = {"frame": name, "physical": fields, "description": desc, "style_observation": style}
+            if isinstance(item.get("midtone"), int) and item["midtone"] < 55:
+                frame["lighting"] = "dark surroundings, deep shadows"
+            result.append(frame)
     return result
 
 
@@ -186,6 +187,10 @@ def recover_profile(raw, evidence, names):
                 value = defaults[k]
                 missing.append(k)
         out[k] = value
+    # Preserve a clearly recurring low-light setting when one isolated close-up
+    # has a bright subject. Mixed scenes retain their planned lighting.
+    if len(evidence) >= 2 and sum("lighting" in e for e in evidence) * 4 >= 3 * len(evidence):
+        out["lighting_mood"] = "low key lighting, dark surroundings, deep shadows"
     if missing:
         audit("visual_profile_neutral_defaults", fields=missing)
     return out
@@ -193,12 +198,26 @@ def recover_profile(raw, evidence, names):
 
 def _sentence(value, names, question=False):
     value = scrub_names(_TIME.sub("an unknown moment", _DATE.sub("an unknown day", str(value or ""))), names)
+    if question:
+        value = value.split("?", 1)[0]
     value = re.sub(r"^\s*\d+[.)]\s*", "", value).strip(" .!?")
     value = value.replace("?", ",").replace("!", ",").replace(".", ",")
     value = re.sub(r"\s+,", ",", value)
     if not value:
         return ""
     return value[0].upper() + value[1:] + ("?" if question else ".")
+
+
+def _visible_clause(line, subject):
+    """Keep the positive observation when the model appends a timing disclaimer."""
+    timing = r"(?:time|dates?|numbers?|timing|calendar|schedule|release)\b"
+    absent = rf"(?:no|without)\s+(?:\w+\s+){{0,3}}{timing}"
+    first = re.split(rf"[,;]\s*(?:but\s+)?{absent}", line, maxsplit=1, flags=re.I)[0]
+    if first != line and len(first.split()) >= 3:
+        return first.strip() + "."
+    if subject and re.search(rf"\b(?:shows?|displays?|has|have|contains?)\s+{absent}", line, re.I):
+        return "Look closely at the " + _DETERMINER.sub("", subject) + "."
+    return line
 
 
 def _hook(value, default, count_min, count_max, names, question=False):
@@ -219,7 +238,7 @@ def normalize_joint(raw, evidence, names, answer_constraint=None):
     paired = any(isinstance(s, dict) and "sentence" in s for s in shots)
     fields = [s.get("sentence") if isinstance(s, dict) else "" for s in shots] if paired else raw.get("sentences")
     candidates = fields if isinstance(fields, list) else re.split(r"(?<=[.!?])\s+", str(raw.get("narration") or ""))
-    sentences = [_sentence(s, names, i == 5 and s.rstrip().endswith("?")) if isinstance(s, str) else ""
+    sentences = [_sentence(s, names, i == 5 and "?" in s) if isinstance(s, str) else ""
                  for i, s in enumerate(candidates)]
     recovery = len(sentences) != 6 or not all(sentences)
     # A malformed model response still produces an original, explicitly hypothetical
@@ -258,6 +277,8 @@ def normalize_joint(raw, evidence, names, answer_constraint=None):
     badge = _hook(raw.get("top_hook_line2"), "NOT PROOF", 2, 3, names)
     if answer_constraint:
         sentences[0] = answer_constraint["sentence"]
+        for i in range(1, 5):
+            sentences[i] = _visible_clause(sentences[i], normalized[i]["subject"])
         top, badge = answer_constraint["headline"]
     elif re.search(r"\b(?:ON|IN|AT|THE|OF|AND|IS)$", badge):
         top, badge = "VISIBLE CLUE", "NOT PROOF"
@@ -313,8 +334,14 @@ def build_universal_sd_prompt(vision, scene_action, framing="", focus="subject",
         environment = re.split(r"\s+(?:with|featuring)\s+", environment, maxsplit=1)[0]
     if shot_subject:
         action, environment = _compact_shot(subject, action, environment)
-    composition = "centered, clear silhouette" if focus == "detail" else "clear silhouette, natural depth"
+    composition = "clear silhouette, natural depth"
     parts = [medium, subject, action, environment, mood, frame, composition + ", crisp edges, sharp focus"]
+    # Framing words can be repeated inside the action. Retain each clause once.
+    seen = set()
+    for i, part in enumerate(parts):
+        clauses = [c.strip() for c in part.split(",") if c.strip() and c.strip() not in seen]
+        seen.update(clauses)
+        parts[i] = ", ".join(dict.fromkeys(clauses))
     parts = [p.split() for p in parts]
     def joined():
         return ", ".join(" ".join(p).strip(" ,") for p in parts if p)

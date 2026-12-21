@@ -9,6 +9,14 @@ OUT = Path("output")
 VISION_MODEL = "HuggingFaceTB/SmolVLM-500M-Instruct"
 
 
+def midtone(image):
+    """Measure the uncropped scene, excluding common letterbox margins."""
+    from PIL import ImageStat
+    w, h = image.size
+    region = image.crop((w // 12, h // 7, w - w // 12, h - h // 7))
+    return ImageStat.Stat(region.convert("L")).median[0]
+
+
 def subject_view(image):
     """Give a small isolated highlight more of the VLM input, keeping some context."""
     gray = image.convert("L")
@@ -66,7 +74,7 @@ def describe(images):
                 answer = observe(subject_view(image), VISION_PROMPT, 60)
                 parsed = read_object(answer)
                 physical = {k: parsed[k] for k in FIELDS if isinstance(parsed.get(k), str)}
-                observations[name] = {"description": answer, "physical": physical,
+                observations[name] = {"description": answer, "physical": physical, "midtone": midtone(image),
                                       "style_observation": ""}
                 try:
                     observations[name]["style_observation"] = observe(image, STYLE_OBSERVATION_PROMPT, 45)

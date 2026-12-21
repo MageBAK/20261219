@@ -46,15 +46,14 @@ class EditTests(unittest.TestCase):
         pipe.scheduler = object()
         self.assertEqual(portrait_options(pipe, 720, 1280, 4, None), dict(width=720, height=1280))
 
-    def test_progressive_euler_preserves_signal_and_coarse_noise(self):
+    def test_progressive_euler_preserves_signal_and_uses_only_fresh_noise(self):
         from shorts.images import grow_state
-        # One constant 2x2 patch. Its added detail has zero residual after pooling.
-        ops = SimpleNamespace(interpolate=lambda value, **kw: value,
-                              avg_pool2d=lambda value, size: value)
+        ops = SimpleNamespace(interpolate=lambda value, **kw: value)
         for clean, noise in [(9.0, 0.0), (3.5, 1.25), (-2.0, -1.0)]:
             before, after = clean + 4 * noise, clean + 1.5 * noise
-            state = grow_state(before, after, 4.0, 1.5, 2.0, ops)
-            self.assertAlmostEqual(state, clean + 1.5 * noise / 2)
+            for fresh in (-0.3, 0.0, 1.0):
+                state = grow_state(before, after, 4.0, 1.5, fresh, ops)
+                self.assertAlmostEqual(state, clean + 1.5 * fresh)
 
     def test_native_portrait_and_sharpening(self):
         from shorts.images import finish_portrait

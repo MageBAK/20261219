@@ -13,11 +13,9 @@ def grow_state(before, after, sigma_from, sigma_to, detail_noise, ops):
     eps = (before - after) / (sigma_from - sigma_to)
     estimate = after - sigma_to * eps
     signal = ops.interpolate(estimate, scale_factor=2, mode="bicubic", align_corners=False)
-    # Each 2x2 block gets three independent detail components and one coarse
-    # component. For unit white noise, each component pixel retains unit variance.
-    correction = eps * 0.5 - ops.avg_pool2d(detail_noise, 2)
-    noise = detail_noise + ops.interpolate(correction, scale_factor=2, mode="nearest")
-    return signal + sigma_to * noise
+    # The estimate already carries the layout. Re-noise it independently at the
+    # next Euler level instead of repeating a residual across each 2x2 block.
+    return signal + sigma_to * detail_noise
 
 
 def portrait_options(pipeline, width, height, steps, generator):

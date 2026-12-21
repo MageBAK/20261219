@@ -131,6 +131,48 @@ class UniversalTests(unittest.TestCase):
         self.assertNotIn("enum", fields["character_appearance"])
         self.assertNotIn("enum", fields["environment"])
 
+    def test_scene_brightness_uses_full_frame_and_requires_consensus(self):
+        from PIL import Image
+        from shorts.creative_story import midtone
+        from shorts.universal import recover_profile
+        frame = Image.new("RGB", (320, 240), (14, 14, 14))
+        frame.paste("white", (120, 80, 200, 160))
+        self.assertEqual(midtone(frame), 14)
+        raw = self.profile("3d render", "warm lighting", "green figure", "woodland")
+        for values, dark in [([14, 22, 36, 172], True), ([12, 14, 136, 170], False), ([20], False)]:
+            evidence = frame_evidence({str(i): {"description": "tree", "midtone": x}
+                                       for i, x in enumerate(values)})
+            profile = recover_profile(raw, evidence, ())
+            self.assertEqual("deep shadows" in profile["lighting_mood"], dark)
+
+    def test_speculation_keeps_visible_clauses_and_only_the_final_question(self):
+        raw = self.story(self.profile("3d render", "warm lighting", "green figure", "woodland"))
+        raw["sentences"][1:] = [
+            "A green figure stands outdoors, no time markers present.",
+            "A silver bell swings gently, no date indicators.",
+            "A glowing dial shows no numbers or time.",
+            "The leaves on the ground have no shine.",
+            "Which detail would you check next? The glowing dial.",
+        ]
+        raw["shots"][3].update(subject="a glowing dial")
+        result = normalize_joint(raw, [], (), timing_answer("When is the release date?"))
+        self.assertEqual(result["sentences"][1:], [
+            "A green figure stands outdoors.", "A silver bell swings gently.",
+            "Look closely at the glowing dial.", raw["sentences"][4],
+            "Which detail would you check next?",
+        ])
+        self.assertEqual(len(scene_segments(result["narration"])), 6)
+        unchanged = normalize_joint(raw, [], ())
+        self.assertEqual(unchanged["sentences"][1:5], raw["sentences"][1:5])
+
+    def test_action_and_framing_keep_distinct_clauses(self):
+        p = self.profile("3d render", "warm low light", "bridge", "forest")
+        prompt = build_universal_sd_prompt(p, "centered, weathered wood", "wide shot, centered",
+                                           "detail", FakeTokenizer(), shot_subject="bridge")
+        self.assertEqual(prompt.count("centered"), 1)
+        self.assertIn("wide shot", prompt)
+        self.assertIn("weathered wood", prompt)
+
     def test_subject_view_preserves_context_and_does_not_change_style_frame(self):
         from PIL import Image
         from shorts.creative_story import subject_view
