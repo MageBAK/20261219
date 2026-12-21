@@ -56,10 +56,11 @@ def plan_with_server(mode="plan"):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "llama.log"
         with path.open("w", encoding="utf-8") as output:
+            threads = int(os.environ.get("QWEN_THREADS", "4"))
             command = ["./llama-build/bin/llama-server", "-m", "models/qwen.gguf",
                        "--host", "127.0.0.1", "--port", "8080", "-c", "16384",
-                       "-np", "1", "-t", "2", "--alias", "qwen3-4b-instruct-2507"]
-            log("ENGINE | loading Qwen | 1 slot / 2 threads / 16384 context")
+                       "-np", "1", "-t", str(threads), "--alias", "qwen3-4b-instruct-2507"]
+            log(f"ENGINE | loading Qwen | 1 slot / {threads} threads / 16384 context")
             load_started = time.monotonic()
             server = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
             try:
