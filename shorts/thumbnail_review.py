@@ -936,7 +936,7 @@ def prepare_thumbnail_structure(image):
 
 def generate_background(title, original, scene=0, thumbnail_label=None, category=None, anchor=None,
                         reference_prepared=False, reference_info=None, seed=None, feedback=None, fresh=False, panel=None,
-                        reference_strength=None):
+                        reference_strength=None, square=False):
     import torch
     from diffusers import StableDiffusionPipeline, StableDiffusionImg2ImgPipeline
     from .assets import SD_MODEL
@@ -1027,7 +1027,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
           truncated=prompt != requested_prompt, reference_used=reference is not None,
           reference_has_text=has_text, strength=strength, steps=steps,
           guidance_scale=guidance, negative_prompt=negative, seed=seed, reference_info=reference_info,
-          width=512 if fresh and not panel else 576, height=512 if panel else 768 if fresh else 1024,
+          width=512 if fresh and not panel else 576, height=512 if panel or square else 768 if fresh else 1024,
           source_structure_used=bool(thumbnail_label and reference is not None))
     log(f"IMAGE INPUT | {stage} | {token_count} tokens")
     with timed("sd_infer"):
@@ -1037,7 +1037,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
                               negative_prompt=negative, generator=generator).images[0]
         else:
             result = pipeline(prompt=prompt, width=512 if fresh and not panel else 576,
-                              height=512 if panel else 768 if fresh else 1024, num_inference_steps=steps,
+                              height=512 if panel or square else 768 if fresh else 1024, num_inference_steps=steps,
                               guidance_scale=guidance, negative_prompt=negative, generator=generator).images[0]
     if panel:
         result = ImageOps.fit(result, (SIZE[0], SIZE[1] // 2), method=Image.Resampling.LANCZOS)
