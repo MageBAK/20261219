@@ -4,6 +4,12 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      video_id:
+        description: YouTube video ID
+        required: false
+        default: w4WHK5tYjB0
+        type: string
 
 permissions:
   contents: read
@@ -41,10 +47,11 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      - name: Select US YouTube source
+      - name: Fetch video and public comments from YouTube Data API
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: python -m shorts.run_metrics run collect -- python -u -m shorts collect
+          SOURCE_VIDEO_ID: ${{ inputs.video_id || 'w4WHK5tYjB0' }}
+        run: python -u -m shorts.interest_only collect
 
       - name: Prepare cache directories
         run: mkdir -p models ~/.cache/huggingface/hub
@@ -147,117 +154,21 @@ jobs:
           path: models/qwen.gguf
           key: ${{ steps.qwen-cache.outputs.cache-primary-key }}
 
-      - name: Download source thumbnail for visual reference
-        continue-on-error: true
-        run: |
-          python - <<'PYTHON'
-          import json
-          from pathlib import Path
-          from urllib.request import urlopen
-          source = json.loads(Path("output/source.json").read_text())
-          video_id = source.get("video_id")
-          if not video_id:
-              raise SystemExit("No source video ID")
-          for quality in ("maxresdefault", "sddefault", "hqdefault"):
-              try:
-                  with urlopen(f"https://i.ytimg.com/vi/{video_id}/{quality}.jpg", timeout=30) as response:
-                      data = response.read()
-                  if not data.startswith(bytes.fromhex("ffd8")):
-                      continue
-                  Path("output/source-thumbnail.jpg").write_bytes(data)
-                  print(f"THUMBNAIL | downloaded {quality}")
-                  break
-              except OSError:
-                  continue
-          PYTHON
-
       - name: Install analysis dependencies
         run: python -m pip install --quiet .
 
-      - name: Analyze title and audience comments
-        env:
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: python -u -m shorts.ops interest-plan
+      - name: Analyze audience interest only
+        run: python -u -m shorts.ops interest-only
 
-      - name: Restore SD-Turbo image cache
-        id: sd-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
-          key: sd-turbo-stabilityai-v1
-
-      - name: Install CPU image dependencies
-        run: |
-          python -m pip install --quiet torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install --quiet '.[image]'
-
-      - name: Download SD-Turbo on cache miss
-        id: download-sd
-        if: steps.sd-cache.outputs.cache-hit != 'true'
-        run: python -m shorts.assets
-
-      - name: Save SD-Turbo cache
-        if: steps.sd-cache.outputs.cache-hit != 'true' && steps.download-sd.outcome == 'success'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--stabilityai--sd-turbo
-          key: ${{ steps.sd-cache.outputs.cache-primary-key }}
-
-      - name: Restore style classifier cache
-        id: style-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--openai--clip-vit-base-patch32
-          key: clip-vit-base-patch32-style-v2
-
-      - name: Download style classifier
-        id: download-style
-        if: steps.style-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        run: |
-          python -c "from huggingface_hub import snapshot_download; snapshot_download('openai/clip-vit-base-patch32', revision='be35e1cf6ab51bb4daa2b1db53e9f543d4544b47', allow_patterns=['*.json', '*.txt', '*.safetensors', '*.model'])"
-
-      - name: Save style classifier cache
-        if: steps.style-cache.outputs.cache-hit != 'true' && steps.download-style.outcome == 'success'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.cache/huggingface/hub/models--openai--clip-vit-base-patch32
-          key: ${{ steps.style-cache.outputs.cache-primary-key }}
-
-      - name: Extract source rendering style and palette
-        env:
-          HF_HUB_OFFLINE: '1'
-        run: python -u -m shorts.scene_plan --style-only
-
-      - name: Plan one physical scene from the new story
-        env:
-          HF_HUB_OFFLINE: '1'
-        run: python -u -m shorts.ops thumbnail-scene
-
-      - name: Generate fresh text-only thumbnail
-        env:
-          HF_HUB_OFFLINE: '1'
-          OMP_NUM_THREADS: '2'
-        run: python -u -m shorts.thumbnail_compare
-
-      - name: Summarize stage timings
-        if: always()
-        run: python -m shorts.run_metrics summary
-
-      - name: Upload audience interest analysis
+      - name: Upload API data and interest analysis
         uses: actions/upload-artifact@v6
         with:
           name: audience-interest-${{ github.run_id }}
           path: |
-            output/source.json
-            output/source-thumbnail.jpg
-            output/interest_review.json
-            output/interest_review.md
+            output/source_api.json
+            output/comments_api.json
+            output/interest_analysis.json
+            output/interest_analysis.md
             output/prompt_audit.jsonl
-            output/new_thumbnail.png
-            output/thumbnail_review.json
-            output/scene_plan.json
-            output/style_plan.json
-            output/timings.json
           if-no-files-found: error
           retention-days: 7
