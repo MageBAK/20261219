@@ -381,8 +381,11 @@ def render(narration, plan, images, output, category=24):
             if stream and 0 <= duration - stream[-1]["end"] < 1 / FPS:
                 stream[-1]["end"] = duration
             inputs = overlays.frame_sequence(tmp / "cards", stream, total_frames)
+            # Fractional MP4 durations can put a concatenated frame just before
+            # its caption timestamp. Both streams use the same integer frames.
             caption_args = ["-framerate", str(FPS), "-i", inputs, "-filter_complex_threads", "1",
-                            "-filter_complex", f"[0:v][2:v]overlay=0:{overlays.STRIP_Y}:shortest=1[v]",
+                            "-filter_complex", f"[0:v]settb=1/{FPS},setpts=N[bg];"
+                            f"[bg][2:v]overlay=0:{overlays.STRIP_Y}:shortest=1[v]",
                             "-map", "[v]"]
         else:
             stream = captions(narration, subs, category, plan, words, duration)

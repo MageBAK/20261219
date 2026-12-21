@@ -1039,6 +1039,10 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
                                                     truncation=False, verbose=False)["input_ids"])
     retained = all(part.strip().casefold() in prompt.casefold()
                    for part in requested_prompt.split(",") if part.strip())
+    grid = dict(width=width, height=height)
+    if portrait and universal_profile and reference is None and model == SD_MODEL:
+        from .images import portrait_options
+        grid = portrait_options(pipeline, width, height, steps, generator)
     audit("sd_request", stage=stage, model=model, requested_prompt=requested_prompt,
           effective_prompt=prompt, token_count=token_count,
           token_limit=min(77, pipeline.tokenizer.model_max_length),
@@ -1046,7 +1050,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
           prompt_modified=prompt != requested_prompt, reference_used=reference is not None,
           reference_has_text=has_text, strength=strength, steps=steps,
           guidance_scale=guidance, negative_prompt=negative, seed=seed, reference_info=reference_info,
-          width=width, height=height,
+          width=width, height=height, initial_width=grid["width"], initial_height=grid["height"],
           source_structure_used=bool(thumbnail_label and reference is not None))
     log(f"IMAGE INPUT | {stage} | {token_count} tokens | native={width}x{height} | steps={steps}")
     with timed("sd_infer"):
@@ -1055,8 +1059,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
                               num_inference_steps=steps, guidance_scale=guidance,
                               negative_prompt=negative, generator=generator).images[0]
         else:
-            result = pipeline(prompt=prompt, width=width, height=height, num_inference_steps=steps,
-                              guidance_scale=guidance, negative_prompt=negative, generator=generator).images[0]
+            result = pipeline(prompt=prompt, num_inference_steps=steps, guidance_scale=guidance,
+                              negative_prompt=negative, generator=generator, **grid).images[0]
     if portrait:
         from .images import finish_portrait, memory_snapshot
         usage = memory_snapshot()

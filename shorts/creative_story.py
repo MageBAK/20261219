@@ -6,7 +6,7 @@ from pathlib import Path
 from .progress import audit, log
 
 OUT = Path("output")
-VISION_MODEL = "HuggingFaceTB/SmolVLM-256M-Instruct"
+VISION_MODEL = "HuggingFaceTB/SmolVLM-500M-Instruct"
 
 
 def subject_view(image):
@@ -56,12 +56,14 @@ def describe(images):
                     prompt = processor.apply_chat_template(messages, add_generation_prompt=True)
                     batch = processor(text=prompt, images=[view], return_tensors="pt")
                     with torch.inference_mode():
-                        tokens = model.generate(**batch, max_new_tokens=max_tokens, do_sample=False)
+                        tokens = model.generate(**batch, max_new_tokens=max_tokens, do_sample=False,
+                                                no_repeat_ngram_size=4)
                     answer = processor.batch_decode(tokens[:, batch["input_ids"].shape[1]:],
                                                     skip_special_tokens=True)[0].strip()
-                    audit("visual_observation", image=name, prompt=question, response=answer)
+                    audit("visual_observation", image=name, model=VISION_MODEL, view_size=view.size,
+                          prompt=question, response=answer)
                     return answer
-                answer = observe(subject_view(image), VISION_PROMPT, 110)
+                answer = observe(subject_view(image), VISION_PROMPT, 60)
                 parsed = read_object(answer)
                 physical = {k: parsed[k] for k in FIELDS if isinstance(parsed.get(k), str)}
                 observations[name] = {"description": answer, "physical": physical,

@@ -7,6 +7,45 @@ from .styles import NEGATIVE, style, WIDTH, HEIGHT
 from .progress import log, activity, audit
 
 
+def grow_state(before, after, sigma_from, sigma_to, detail_noise, ops):
+    """Subdivide a latent grid by two without magnifying the noise along with it."""
+    # Reconstruct the Euler prediction at the second update, with zero churn.
+    eps = (before - after) / (sigma_from - sigma_to)
+    estimate = after - sigma_to * eps
+    signal = ops.interpolate(estimate, scale_factor=2, mode="bicubic", align_corners=False)
+    # Each 2x2 block gets three independent detail components and one coarse
+    # component. For unit white noise, each component pixel retains unit variance.
+    correction = eps * 0.5 - ops.avg_pool2d(detail_noise, 2)
+    noise = detail_noise + ops.interpolate(correction, scale_factor=2, mode="nearest")
+    return signal + sigma_to * noise
+
+
+def portrait_options(pipeline, width, height, steps, generator):
+    """Keep the ordinary one-grid call for other sizes, schedules and models."""
+    plain = dict(width=width, height=height)
+    if (steps != 4 or width % 16 or height % 16 or width < 720
+            or type(pipeline.scheduler).__name__ != "EulerDiscreteScheduler"):
+        return plain
+    saved = None
+
+    def expand(pipe, index, timestep, state):
+        nonlocal saved
+        if index == 0:
+            saved = state["latents"].clone()
+        elif index == 1:
+            import torch
+            z = state["latents"]
+            shape = (*z.shape[:2], z.shape[2] * 2, z.shape[3] * 2)
+            noise = torch.randn(shape, generator=generator, device=z.device, dtype=z.dtype)
+            levels = pipe.scheduler.sigmas
+            state["latents"] = grow_state(saved, z, float(levels[1]), float(levels[2]),
+                                          noise, torch.nn.functional)
+            saved = None
+        return state
+
+    return dict(width=width // 2, height=height // 2, callback_on_step_end=expand)
+
+
 def memory_snapshot():
     """Measure real runner peak RSS and available RAM; do not assume a larger render is free."""
     import resource
@@ -116,13 +155,17 @@ def generate_images(plan, directory, category=None, strict=False):
                 prompt = f"{style_cue}, {subject}, {lighting}, clean composition" if style_cue else f"{subject}, {continuity}, {lighting}, {framing}, unmarked surfaces, no signs or lettering"
                 seed = 42 + i - 1
             token_count = len(pipeline.tokenizer(prompt, add_special_tokens=True, truncation=False, verbose=False)["input_ids"])
+            generator = torch.Generator(device=device).manual_seed(seed)
+            grid = dict(width=image_width, height=image_height)
+            if model == SD_MODEL and plan.get("visual_profile"):
+                grid = portrait_options(pipeline, image_width, image_height, steps, generator)
             audit("video_image", scene=i, prompt=prompt, token_count=token_count, seed=seed, width=image_width,
-                  height=image_height, steps=steps, resize="lanczos_unsharp")
+                  height=image_height, steps=steps, resize="lanczos_unsharp",
+                  initial_width=grid["width"], initial_height=grid["height"])
             options = {"negative_prompt": NEGATIVE} if guidance > 1 else {}
             with activity(f"Image / scene {i}/{len(plan['scenes'])}"):
-                image = pipeline(prompt=prompt, width=image_width, height=image_height, num_inference_steps=steps,
-                                 guidance_scale=guidance, generator=torch.Generator(device=device).manual_seed(seed),
-                                 **options).images[0]
+                image = pipeline(prompt=prompt, num_inference_steps=steps, guidance_scale=guidance,
+                                 generator=generator, **grid, **options).images[0]
             usage = memory_snapshot()
             audit("image_memory", scene=i, **usage)
             log(f"MEMORY | scene {i} | peak RSS={usage['peak_rss_mib']} MiB | available={usage['available_ram_mib']} MiB")

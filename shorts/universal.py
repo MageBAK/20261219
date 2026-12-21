@@ -7,10 +7,8 @@ import re
 from .progress import audit, log
 
 FIELDS = ("art_medium", "lighting_mood", "character_appearance", "environment")
-# SmolVLM-256M echoes long JSON instructions. Ask the short caption question
-# that produced real object/geometry observations in earlier runs; Qwen translates
-# the observed prose into the four-field physical JSON in its single joint call.
-VISION_PROMPT = "Describe the main subject's shape, color, pose and surroundings in two sentences. Omit text and numbers."
+# Keep caption questions short. Qwen translates visual evidence into a joint plan.
+VISION_PROMPT = "What is the main subject? Describe its color, shape and surroundings in one short sentence."
 STYLE_OBSERVATION_PROMPT = "Describe the visual medium and physical shapes in this image in a short phrase."
 
 PROFILE_SCHEMA = {"type": "object", "properties": {k: {"type": "string"} for k in FIELDS},
@@ -49,13 +47,13 @@ Plan six shots. Write each spoken sentence INSIDE its own shot, 7–10 words in 
 Sentences 2–5 explain the answer through four different visible details, one frame per shot.
 Describe what IS there in positive terms: name the subject and its shape, action, color or setting.
 Reserve uncertainty, dates, timing, proof and missing information for sentences 1 and 6 only.
-Sentence 6 asks a short follow-up question or gives a takeaway. Show the opening subject from a new angle.
+Sentence 6 asks which physical clue viewers would inspect next. Show the opening subject from a new angle.
 Do not invent events, props or facts. Omit ambiguous props and disputed details.
 Exact readings are withheld. Never infer that a display is blank or has no markings. Omit
 technical subtypes and transcribed values. Describe the visible shape, color and light instead.
 Make two uppercase headline lines (2 words then 2–3 words) together stating the conclusion.
 Do not open with a question. Do not write incomplete phrases. Keep the original observed mood.
-visual_profile: choose art_medium from the recurring geometry and surface across frames,
+visual_profile: use the medium stated by multiple style observations. Prefer recurring shapes and surfaces,
 lighting_mood from the overall illumination. Put local colors, objects and effects only in
 their own shots. Give character_appearance and environment for the opening shot.
 Give the main subject its
@@ -315,7 +313,7 @@ def build_universal_sd_prompt(vision, scene_action, framing="", focus="subject",
         environment = re.split(r"\s+(?:with|featuring)\s+", environment, maxsplit=1)[0]
     if shot_subject:
         action, environment = _compact_shot(subject, action, environment)
-    composition = "centered closeup, plain backdrop" if focus == "detail" else "clear silhouette, natural depth"
+    composition = "centered, clear silhouette" if focus == "detail" else "clear silhouette, natural depth"
     parts = [medium, subject, action, environment, mood, frame, composition + ", crisp edges, sharp focus"]
     parts = [p.split() for p in parts]
     def joined():

@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from shorts.creative_video import direct_shots
@@ -31,6 +32,29 @@ class EditTests(unittest.TestCase):
             path = Path(temp) / "phrases.ass"
             phrase_captions(path, words, segments)
             self.assertNotIn("NARRATOR", path.read_text())
+
+    def test_portrait_grid_changes_only_for_four_step_euler(self):
+        from shorts.images import portrait_options
+        class EulerDiscreteScheduler:
+            pass
+        pipe = SimpleNamespace(scheduler=EulerDiscreteScheduler())
+        grid = portrait_options(pipe, 720, 1280, 4, None)
+        self.assertEqual((grid["width"], grid["height"]), (360, 640))
+        self.assertTrue(callable(grid["callback_on_step_end"]))
+        for w, h, steps in [(576, 1024, 4), (720, 1280, 6), (792, 1408, 4)]:
+            self.assertEqual(portrait_options(pipe, w, h, steps, None), dict(width=w, height=h))
+        pipe.scheduler = object()
+        self.assertEqual(portrait_options(pipe, 720, 1280, 4, None), dict(width=720, height=1280))
+
+    def test_progressive_euler_preserves_signal_and_coarse_noise(self):
+        from shorts.images import grow_state
+        # One constant 2x2 patch. Its added detail has zero residual after pooling.
+        ops = SimpleNamespace(interpolate=lambda value, **kw: value,
+                              avg_pool2d=lambda value, size: value)
+        for clean, noise in [(9.0, 0.0), (3.5, 1.25), (-2.0, -1.0)]:
+            before, after = clean + 4 * noise, clean + 1.5 * noise
+            state = grow_state(before, after, 4.0, 1.5, 2.0, ops)
+            self.assertAlmostEqual(state, clean + 1.5 * noise / 2)
 
     def test_native_portrait_and_sharpening(self):
         from shorts.images import finish_portrait
