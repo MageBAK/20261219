@@ -35,10 +35,13 @@ def redraw_prompt(shot, tokenizer=None):
                 if story_subject else "")
     shared_environment = (f"same story environment: {story_environment}"
                           if story_environment else "")
-    fragments = [identity, subject, narration_action, v.get("environment"), shared_environment,
-                 style, v.get("lighting"), v.get("materials"), v.get("geometry_style"),
-                 v.get("rendering_style"), v.get("colors"), v.get("effects"), shot.get("framing")]
-    tail = "fine surface textures, sharp focus, no text, no watermark"
+    # Put the recurring subject and full-frame visibility ahead of optional style details.
+    subject_guard = "main subject fully visible, centered, unobstructed, not cropped"
+    fragments = [identity, subject, subject_guard, narration_action, v.get("environment"),
+                 shared_environment, style, v.get("lighting"), v.get("materials"),
+                 v.get("geometry_style"), v.get("rendering_style"), v.get("colors"),
+                 v.get("effects"), shot.get("framing")]
+    tail = "complete subject in frame, fine surface textures, sharp focus, no text, no watermark"
     selected = []
     for value in (part.strip() for field in fragments if field for part in field.split(",")):
         if (not value or value in selected or value.lower() in {
