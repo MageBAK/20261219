@@ -192,8 +192,8 @@ def related(text, source):
 
 def short_source_title(source):
     """Keep a compact, recognizable source-title fallback when generation fails."""
-    text = re.sub(r"\\s+", " ", str(source or "Everyday Discovery")).strip()
-    text = re.split(r"(?<=[.!?])\\s+", text, maxsplit=1)[0].strip(" .!?")
+    text = re.sub(r"\s+", " ", str(source or "Everyday Discovery")).strip()
+    text = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)[0].strip(" .!?")
     words = text.split()
     kept = []
     for word in words[:12]:
