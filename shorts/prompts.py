@@ -350,8 +350,8 @@ Output only the six spoken sentences as one plain paragraph, without headings or
 INPUTS["NARRATION_CREATIVE"] = ("original_title", "new_title", "interest_point", "evidence", "why_it_matters")
 OUTPUT_FORMATS["NARRATION_CREATIVE"] = "One plain English voiceover paragraph"
 NARRATION_SAMPLING = {
-    "temperature": 1.3, "top_p": 0.98, "top_k": 70,
-    "presence_penalty": 0.8, "frequency_penalty": 0.4,
+    "temperature": 0.45, "top_p": 0.85, "top_k": 20,
+    "presence_penalty": 0.1, "frequency_penalty": 0.1, "repeat_penalty": 1.05,
 }
 
 # Text-only thumbnail direction. Source imagery is never used as SD conditioning.
