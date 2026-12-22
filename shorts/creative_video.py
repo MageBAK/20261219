@@ -77,7 +77,7 @@ def render_video():
         raise RuntimeError("Speech synthesis failed")
     os.environ["SHORTS_SYNTH_MUSIC"] = "1"
     render(data["narration"], data["plan"], OUT, OUT, category)
-    log("OUTPUT | short.mp4 | speech.wav | background.wav | Img2Img scene images saved at root")
+    log("OUTPUT | short.mp4 | thumbnail.png | 01.png-04.png | speech.wav | background.wav | root-level images")
 
 
 if __name__ == "__main__":
