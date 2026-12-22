@@ -1116,9 +1116,17 @@ def scene_sequence(original, captures, source, plan):
             if creative:
                 if reference is None:
                     raise FileNotFoundError("source capture unavailable")
-                from .source_reframe import reframe
-                frame = reframe(reference, prefer_right=(number == 1),
-                                zoom=1.0 if number <= len(captures) + 1 else 1.08)
+                from .source_reframe import analyze_frame, reframe
+                analysis = analyze_frame(reference)
+                objects = analysis.get("visual_objects") or []
+                primary = max(objects, key=lambda item: (
+                    item["confidence"] * max(1, item["bbox"][2]-item["bbox"][0]) *
+                    max(1, item["bbox"][3]-item["bbox"][1]))) if objects else None
+                frame = reframe(
+                    reference, prefer_right=(number == 1),
+                    subject_box=primary["bbox"] if primary else None,
+                    text_objects=analysis.get("text_objects", []),
+                    foreground_mask=analysis.get("foreground_mask"))
                 label = f"{number} / SOURCE REFRAME / {actual_index or 'THUMBNAIL'}"
             else:
                 chained, reference_info = build_chained_reference(
@@ -1195,10 +1203,25 @@ def render_stage():
     if creative:
         if original is None:
             raise FileNotFoundError("Original thumbnail is unavailable")
-        from .source_reframe import reframe
-        background = reframe(original, prefer_right=True)
-        audit("thumbnail_generated", source="original_thumbnail", reference_used=True,
-              generation="disabled", output_size=list(background.size))
+        from .source_reframe import reframe, source_images
+        candidates = source_images(OUT)
+        if candidates:
+            source_name, source_frame, analysis = candidates[0]
+            objects = analysis.get("visual_objects") or []
+            primary = max(objects, key=lambda item: (
+                item["confidence"] * max(1, item["bbox"][2]-item["bbox"][0]) *
+                max(1, item["bbox"][3]-item["bbox"][1]))) if objects else None
+            background = reframe(
+                source_frame, prefer_right=True,
+                subject_box=primary["bbox"] if primary else None,
+                text_objects=analysis.get("text_objects", []),
+                foreground_mask=analysis.get("foreground_mask"))
+        else:
+            source_name, primary = "original_thumbnail", None
+            background = reframe(original, prefer_right=True)
+        audit("thumbnail_generated", source=source_name, visual_object=primary,
+              reference_used=True, generation="disabled",
+              output_size=list(background.size))
     else:
         log("THUMBNAIL | generating one image")
         background = generate_background("", original, thumbnail_label=label,
