@@ -67,7 +67,7 @@ def finish_portrait(image, size=(WIDTH, HEIGHT)):
     if image.size == size:
         return image.copy()
     with ImageOps.fit(image, size, method=Image.Resampling.LANCZOS) as scaled:
-        return scaled.filter(ImageFilter.UnsharpMask(radius=1.5, percent=85, threshold=4))
+        return scaled.filter(ImageFilter.UnsharpMask(radius=1.1, percent=110, threshold=3))
 
 
 def fallback_images(directory, plan):
