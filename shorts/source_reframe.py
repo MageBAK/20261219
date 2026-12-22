@@ -78,10 +78,11 @@ def _configure_torch_threads():
     if not _TORCH_THREADS_CONFIGURED:
         torch.set_num_threads(4)
         try:
-            torch.set_num_interop_threads(4)
+            # Keep inter-op parallelism conservative; intra-op uses the four-core budget.
+            torch.set_num_interop_threads(1)
         except RuntimeError as exc:
-            audit("torch_interop_thread_config", requested=4, applied=False,
-                  reason=type(exc).__name__)
+            audit("torch_interop_thread_config", requested=1, applied=False,
+                  reason=type(exc).__name__, error_message=str(exc).strip()[:300])
         _TORCH_THREADS_CONFIGURED = True
     return torch
 
