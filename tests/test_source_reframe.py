@@ -1,10 +1,11 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
 
-from shorts.source_reframe import SIZE, create_scene_frames, reframe
+from shorts.source_reframe import SIZE, _crop_around_object, create_scene_frames, reframe
 
 
 class SourceReframeTests(unittest.TestCase):
@@ -39,6 +40,35 @@ class SourceReframeTests(unittest.TestCase):
             self.assertEqual([row["source"] for row in records],
                              ["original_thumbnail.png", "capture_1.png",
                               "capture_2.png", "capture_3.png"])
+
+    def test_scene_pool_interleaves_frames_before_reusing_one(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            image = Image.new("RGB", (1280, 720), "#6A4930")
+            first = {"text_objects": [], "foreground_mask": None, "visual_objects": [
+                {"label": "person", "confidence": .9, "bbox": [100, 100, 180, 300]},
+                {"label": "car", "confidence": .8, "bbox": [300, 100, 420, 260]}]}
+            second = {"text_objects": [], "foreground_mask": None, "visual_objects": [
+                {"label": "chair", "confidence": .85, "bbox": [700, 100, 800, 250]}]}
+            with patch("shorts.source_reframe.source_images",
+                       return_value=[("frame_a.png", image, first), ("frame_b.png", image, second)]):
+                records = create_scene_frames(root, root / "frames", count=3)
+            self.assertEqual([row["source"] for row in records],
+                             ["frame_a.png", "frame_b.png", "frame_a.png"])
+            self.assertEqual([row["visual_object"]["label"] for row in records],
+                             ["person", "chair", "car"])
+
+    def test_zoom_variants_keep_the_detected_object_inside_crop(self):
+        image = Image.new("RGB", (1280, 720), "#6A4930")
+        obj = {"bbox": [500, 100, 600, 250]}
+        wide, _ = _crop_around_object(image, obj, [], zoom=1.0)
+        tight, _ = _crop_around_object(image, obj, [], zoom=1.3)
+        self.assertGreater(wide[3] - wide[1], tight[3] - tight[1])
+        for box in (wide, tight):
+            self.assertLessEqual(box[0], 500)
+            self.assertLessEqual(box[1], 100)
+            self.assertGreaterEqual(box[2], 600)
+            self.assertGreaterEqual(box[3], 250)
 
     def test_missing_source_images_fail_explicitly(self):
         with tempfile.TemporaryDirectory() as temp:
