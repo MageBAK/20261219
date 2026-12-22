@@ -14,7 +14,7 @@ from .timing import caption_groups, normalized
 FONT = "Montserrat Black"
 YELLOW = "#FFE600"
 BANNER_SIZE = (960, 300)
-BANNER_Y = 160
+BANNER_Y = 190
 
 
 def prepare_type():
