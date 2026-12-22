@@ -23,7 +23,7 @@ class RedrawTests(unittest.TestCase):
         self.assertLessEqual(left, 380)
         self.assertGreaterEqual(right, 450)
         self.assertEqual(data["ocr_overlap"], 0)
-        target = ImageOps.fit(raw.crop((left, top, right, bottom)), (512, 896),
+        target = ImageOps.fit(raw.crop((left, top, right, bottom)), redraw.NATIVE,
                               method=Image.Resampling.LANCZOS)
         self.assertIsNone(ImageChops.difference(result, target).getbbox())
 
@@ -62,29 +62,40 @@ class RedrawTests(unittest.TestCase):
             tokenizer = None
             def __call__(self, **kwargs):
                 received.append(kwargs)
-                return SimpleNamespace(images=[Image.new("RGB", (512, 896), "green")])
+                return SimpleNamespace(images=[Image.new("RGB", redraw.NATIVE, "green")])
         scenes = [{"visual_ref": f"capture_{i}", "visual": {"subject": "a red boat"}}
                   for i in [3, 1, 4, 2]]
         sources = [(f"capture_{i}.png", Image.new("RGB", (480, 270), (i*40, 0, 0)), {})
                    for i in range(1, 5)]
+        cover_plan = {"shot": {"visual_ref": "capture_3", "visual": {"subject": "a red boat"}}}
         with tempfile.TemporaryDirectory() as root, patch.object(
                 source_reframe, "source_images", return_value=sources), patch.object(
+                    redraw, "artifact_read", return_value=cover_plan), patch.object(
                     redraw, "load_pipeline", return_value=(Pipeline(), int)) as loader, patch.object(
                         source_reframe, "audit"), patch.object(redraw, "audit"):
             redraw.generate(scenes, root)
             loader.assert_called_once()
-            self.assertEqual(len(received), 4)
-            images = Path(root) / "video_images"
-            for index, (kwargs, red) in enumerate(zip(received, (120, 40, 160, 80)), 1):
+            self.assertEqual(len(received), 5)
+            self.assertEqual(received[-1]["generator"], 7001)
+            self.assertIn("distinct cover composition", received[-1]["prompt"])
+            images = Path(root)
+            for index, (kwargs, red) in enumerate(zip(received[:4], (120, 40, 160, 80)), 1):
                 self.assertEqual(kwargs["image"].getpixel((128, 380)), (red, 0, 0))
-                self.assertEqual(kwargs["image"].size, (512, 896))
+                self.assertEqual(kwargs["image"].size, redraw.NATIVE)
                 self.assertEqual(kwargs["strength"], .58)
                 self.assertEqual(kwargs["num_inference_steps"], 4)
                 self.assertEqual(kwargs["guidance_scale"], 0)
-                for subdir, size in [("native", (512, 896)), ("", (1080, 1920))]:
-                    with Image.open(images / subdir / f"{index:02}.png") as result:
-                        self.assertEqual(result.size, size)
-                        self.assertEqual(result.getpixel((100, 250)), (0, 128, 0))
+                with Image.open(images / f"{index:02}.png") as result:
+                    self.assertEqual(result.size, (1080, 1920))
+                    self.assertEqual(result.getpixel((100, 250)), (0, 128, 0))
+                with Image.open(images / f"scene_native_{index:02}.png") as result:
+                    self.assertEqual(result.size, redraw.NATIVE)
+            with Image.open(images / "thumbnail_scene.png") as cover:
+                self.assertEqual(cover.size, (1080, 1920))
+                self.assertEqual(cover.getpixel((100, 250)), (0, 128, 0))
+            with Image.open(images / "thumbnail_native.png") as cover:
+                self.assertEqual(cover.size, redraw.NATIVE)
+            self.assertFalse((images / "05.png").exists())
 
 
 class NarrativeTests(unittest.TestCase):
