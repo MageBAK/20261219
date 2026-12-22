@@ -73,6 +73,9 @@ def render_video():
     # End the diffusion process before loading voice/alignment models.
     subprocess.run([sys.executable, "-u", "-m", "shorts.redraw"], check=True)
     render_thumbnail()
+    # Keep only the seven deliverable PNGs: one finished thumbnail and six scene images.
+    for intermediate in (OUT / "thumbnail_native.png", OUT / "thumbnail_scene.png", *OUT.glob("scene_native_*.png")):
+        intermediate.unlink(missing_ok=True)
     prepare_speech(data["narration"], OUT, category, target_seconds=30.0)
     timing = artifact_read("speech_timing.json", {})
     if timing.get("engine") == "silent":
