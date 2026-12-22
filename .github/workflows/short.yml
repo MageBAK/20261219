@@ -150,6 +150,11 @@ jobs:
       - name: Install analysis dependencies
         run: python -m pip install --quiet .
 
+      - name: Test source-image reframing and title safeguards
+        run: |
+          python -m unittest discover -s tests -p 'test_source_reframe.py'
+          python -m unittest discover -s tests -p 'test_plan.py'
+
       - name: Install CPU vision dependencies
         run: |
           python -m pip install --quiet 'torch>=2.2,<3' --index-url https://download.pytorch.org/whl/cpu
