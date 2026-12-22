@@ -121,11 +121,11 @@ def main():
     from .source_reframe import _rapid_ocr
     ocr_objects = {name: _rapid_ocr(image) for name, image in images}
     excluded_ocr = re.compile(
-        r"\\b(?:creator\\s*code|use\\s+code|discount\\s*code|promo\\s*code|"
-        r"subscribe|follow\\s+(?:me|us)|like\\s+and\\s+subscribe|"
-        r"sign\\s*in|log\\s*in|unable\\s+to\\s+sign|connection\\s+failed|"
-        r"try\\s+again|error|epic\\s+games|playstation\\s+network|"
-        r"sponsored\\s+by|paid\\s+promotion|link\\s+in\\s+description)\\b", re.I)
+        r"\b(?:creator\s*code|use\s+code|discount\s*code|promo\s*code|"
+        r"subscribe|follow\s+(?:me|us)|like\s+and\s+subscribe|"
+        r"sign\s*in|log\s*in|unable\s+to\s+sign|connection\s+failed|"
+        r"try\s+again|error|epic\s+games|playstation\s+network|"
+        r"sponsored\s+by|paid\s+promotion|link\s+in\s+description)\b", re.I)
     ocr_hints = list(dict.fromkeys(
         " ".join(item["text"].split()) for rows in ocr_objects.values() for item in rows
         if item.get("confidence", 0) >= 0.65 and item.get("text")
