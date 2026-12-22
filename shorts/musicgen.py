@@ -22,7 +22,8 @@ def generate_music(path, category, duration=30):
     import torch
     from transformers import AutoProcessor, MusicgenForConditionalGeneration
 
-    torch.set_num_threads(2)
+    torch.set_num_threads(4)
+    torch.set_num_interop_threads(4)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     moods = {
         "1": "warm cinematic ambient strings and soft piano",
