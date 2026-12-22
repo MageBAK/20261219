@@ -342,19 +342,24 @@ def create_scene_frames(output_dir, image_dir, count=4):
     sources=source_images(output_dir)
     if not sources:
         raise FileNotFoundError("No visually usable source frames; UI/error screens were rejected")
-    pool=[]
+    # Interleave frames so a detector-rich frame cannot occupy every early scene.
+    grouped=[]
     for name,source,analysis in sources:
         objects=analysis["visual_objects"]
-        if objects:
-            for obj in objects:
-                pool.append((name,source,analysis,obj))
-        else:
-            pool.append((name,source,analysis,None))
+        grouped.append([(name,source,analysis,obj) for obj in objects] if objects
+                       else [(name,source,analysis,None)])
+    pool=[]
+    for object_index in range(max((len(group) for group in grouped), default=0)):
+        for group in grouped:
+            if object_index < len(group):
+                pool.append(group[object_index])
     created=[]
     for index in range(count):
         name,source,analysis,obj=pool[index%len(pool)]
         box=obj["bbox"] if obj else None
-        frame,layout=reframe(source,prefer_right=index%2==1,zoom=1.0,
+        repeat_index=index//len(pool)
+        frame,layout=reframe(source,prefer_right=index%2==1,
+                             zoom=1.0+min(.12*repeat_index,.36),
                              subject_box=box,text_objects=analysis["text_objects"],
                              foreground_mask=analysis.get("foreground_mask"),return_layout=True)
         path=image_dir/f"{index+1:02d}.png"
