@@ -57,8 +57,9 @@ def redraw_prompt(shot, tokenizer=None):
 
 def load_pipeline():
     import torch
+    # source-frame analysis may already have initialized PyTorch's inter-op pool.
+    # Do not call set_num_interop_threads() again after parallel work has started.
     torch.set_num_threads(4)
-    torch.set_num_interop_threads(4)
     from diffusers import StableDiffusionImg2ImgPipeline
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
