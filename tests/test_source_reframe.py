@@ -70,6 +70,30 @@ class SourceReframeTests(unittest.TestCase):
             self.assertGreaterEqual(box[2], 600)
             self.assertGreaterEqual(box[3], 250)
 
+    def test_repeated_capture_alternates_wide_close_and_horizontal_flip(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            image = Image.new("RGB", (1280, 720), "#6A4930")
+            analysis = {"text_objects": [], "foreground_mask": None,
+                       "visual_objects": [{"label": "person", "confidence": .9,
+                                           "bbox": [500, 100, 600, 300]}]}
+            specs = [{"visual_ref": "capture_3", "source_subject": "person",
+                      "visual": {"subject": "person"}, "framing": "wide shot"},
+                     {"visual_ref": "capture_3", "source_subject": "person",
+                      "visual": {"subject": "person"}, "framing": "close-up"},
+                     {"visual_ref": "capture_3", "source_subject": "person",
+                      "visual": {"subject": "person"}, "framing": "wide shot"},
+                     {"visual_ref": "capture_3", "source_subject": "person",
+                      "visual": {"subject": "person"}, "framing": "close-up"}]
+            with patch("shorts.source_reframe.source_images",
+                       return_value=[("capture_3.png", image, analysis)]):
+                records = create_scene_frames(root, root / "frames", count=4, scene_specs=specs)
+            layouts = [record["layout"] for record in records]
+            self.assertEqual([layout["zoom"] for layout in layouts], [1.0, 1.36, 1.0, 1.36])
+            self.assertEqual([layout["horizontal_flip"] for layout in layouts], [False, True, False, True])
+            self.assertGreaterEqual(max(layout["zoom"] for layout in layouts) /
+                                    min(layout["zoom"] for layout in layouts) - 1, .25)
+
     def test_missing_source_images_fail_explicitly(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(FileNotFoundError):
