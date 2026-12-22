@@ -110,7 +110,7 @@ jobs:
         if: steps.build-cache.outputs.cache-hit != 'true' && steps.revision.outputs.sha != 'unavailable'
         run: |
           python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DCMAKE_BUILD_TYPE=Release
-          python -m shorts.ops run "Compile llama-server" -- cmake --build llama-build --target llama-server -j 2
+          python -m shorts.ops run "Compile llama-server" -- cmake --build llama-build --target llama-server -j 4
 
       - name: Save llama-server build cache
         if: steps.build-cache.outputs.cache-hit != 'true' && steps.build-server.outcome == 'success'
@@ -180,33 +180,17 @@ jobs:
         with:
           name: audience-interest-${{ github.run_id }}
           path: |
-            output/source_api.json
-            output/comments_api.json
-            output/interest_analysis.json
-            output/interest_analysis.md
-            output/creative_visuals.json
-            output/source_objects.json
-            output/source_masks/*.png
-            output/vision_profile.json
-            output/creative_story.json
-            output/creative_story.md
-            output/scene_visual.json
-            output/thumbnail_background.png
-            output/thumbnail_native.png
-            output/new_thumbnail.png
-            output/video_plan.json
-            output/video_images/*.png
-            output/video_images/native/*.png
-            output/video_images/guides/*.png
-            output/creative_brief.json
-            output/speech.wav
-            output/speech_timing.json
-            output/background.wav
-            output/short.mp4
-            output/word_stream.json
-            output/captions.ass
-            output/original_thumbnail.png
-            output/captures/*.png
-            output/prompt_audit.jsonl
+            shorts_result.json
+            short.mp4
+            speech.wav
+            background.wav
+            original_thumbnail.png
+            thumbnail_background.png
+            thumbnail_native.png
+            new_thumbnail.png
+            capture_*.png
+            mask_*.png
+            scene_*.png
+            scene_native_*.png
           if-no-files-found: error
           retention-days: 7
