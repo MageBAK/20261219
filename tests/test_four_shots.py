@@ -31,6 +31,11 @@ class FourShotsTests(unittest.TestCase):
                     for r in reversed(ROLES)}
         self.raw.update(top_hook_line1="UNDERGROUND JOURNEY", top_hook_line2="CAVERNS REVEALED")
 
+    def test_ocr_code_filter_preserves_plain_acronyms(self):
+        self.assertIsNone(creative_story.CODE_TOKEN.search("NASA"))
+        self.assertIsNone(creative_story.CODE_TOKEN.search("HERO"))
+        self.assertIsNotNone(creative_story.CODE_TOKEN.search("SINX6"))
+
     def test_observation_and_letterbox(self):
         boxed = Image.new("RGB", (160, 120))
         boxed.paste(self.view, (0, 15))
@@ -174,6 +179,10 @@ class FourShotsTests(unittest.TestCase):
                 brief = json.loads(Path("output/creative_brief.json").read_text())
                 self.assertEqual(set(brief), {"core_topic", "key_hook", "facts", "visual_context",
                                                "viewer_pulse", "uncertainties"})
+                story_report = json.loads(Path("output/creative_story.json").read_text())
+                self.assertEqual(story_report["title"], "Underground Caverns Reveal Hidden Tunnels")
+                self.assertEqual(story_report["banner"], {"line1": "UNDERGROUND CAVERNS",
+                                                          "line2": "HIDDEN TUNNELS"})
                 plan = json.loads(Path("output/video_plan.json").read_text())["plan"]
                 self.assertEqual(len(plan["scenes"]), 4)
                 self.assertEqual(plan["outro_seconds"], 1.5)
