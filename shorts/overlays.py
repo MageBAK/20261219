@@ -131,39 +131,70 @@ def caption_cards(words, segments, spans):
 
 
 def banner_y(profile):
-    """Keep one heading position across the thumbnail and all cuts, above the captions."""
-    return 500 if (profile or {}).get("protect_head") else BANNER_Y
+    """Keep the title brush in the upper horizontal center safe zone."""
+    return 190
 
 
 def hook_image(rows):
-    """960 x 300 crop with a 920 x 260 inner panel."""
-    glow = Image.new("L", BANNER_SIZE)
-    ImageDraw.Draw(glow).rounded_rectangle((16, 16, 943, 283), 48, outline=180, width=10)
-    plate = Image.new("RGBA", BANNER_SIZE, "#D4AF37")
-    plate.putalpha(glow.filter(ImageFilter.GaussianBlur(10)))
-    draw = ImageDraw.Draw(plate)
-    draw.rounded_rectangle((20, 20, 939, 279), 45, (15, 20, 15, 215), "#D4AF37", 4)
-    for i, row in enumerate(rows[:2]):
-        text = row.upper().strip()
-        if not text:
-            continue
-        size = (92, 76)[i]
-        gap = (-2, 0)[i]
-        while size > 8 and sum(face(size).getlength(c) for c in text) + gap * (len(text)-1) > 840:
+    """Render a bold, textured yellow brushstroke title plate, centered on a transparent canvas."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    canvas = Image.new("RGBA", BANNER_SIZE, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+    rows = [str(row or "").strip().upper() for row in rows[:2] if str(row or "").strip()]
+    if not rows:
+        return canvas
+
+    # Determine a content-aware width while leaving rough, painted ends.
+    sizes = [92, 76]
+    fonts = []
+    widths = []
+    for i, text in enumerate(rows):
+        size = sizes[min(i, 1)]
+        gap = -2 if i == 0 else 0
+        while size > 18 and sum(face(size).getlength(c) for c in text) + gap * (len(text)-1) > 850:
             size -= 1
-        font = face(size)
-        y = (98, 205)[i] if len(rows) > 1 else 150
-        widths = [font.getlength(c) + gap for c in text]
-        x = (plate.width - sum(widths) + gap) / 2
-        for c, width in zip(text, widths):
-            draw.text((x, y+5), c, font=font, anchor="lm", fill="black", stroke_width=4)
-            x += width
-        x = (plate.width - sum(widths) + gap) / 2
-        for c, width in zip(text, widths):
-            draw.text((x, y), c, font=font, anchor="lm", fill=("white", YELLOW)[i],
-                      stroke_width=3, stroke_fill="#080A08")
-            x += width
-    return plate
+        fonts.append(face(size))
+        widths.append(sum(face(size).getlength(c) for c in text) + gap * (len(text)-1))
+    content_width = max(widths)
+    left = max(22, int((BANNER_SIZE[0] - content_width) / 2 - 48))
+    right = min(BANNER_SIZE[0] - 22, int((BANNER_SIZE[0] + content_width) / 2 + 48))
+    top, bottom = 34, BANNER_SIZE[1] - 34
+
+    # Multiple jagged brush passes form an energetic, imperfect painted band.
+    brush = Image.new("RGBA", BANNER_SIZE, (0, 0, 0, 0))
+    bd = ImageDraw.Draw(brush)
+    bd.polygon([
+        (left-22, 72), (left+12, 45), (left+content_width*.20, 54),
+        (left+content_width*.42, 30), (left+content_width*.63, 48),
+        (right-18, 34), (right+25, 64), (right-4, 92),
+        (right+18, 124), (right-12, 155), (right+8, 190),
+        (right-26, 226), (left+content_width*.72, 245),
+        (left+content_width*.48, 224), (left+content_width*.24, 248),
+        (left-8, 220), (left-30, 184), (left-8, 150),
+        (left-24, 112)
+    ], fill=(255, 222, 0, 245))
+    # Fine tapered streaks make the edges read as painted rather than a clean panel.
+    for k in range(8):
+        y = 48 + k*25
+        bd.line((left-34+(k%3)*9, y, right+24-(k%4)*7, y+(-8 if k%2 else 7)),
+                fill=(255, 230, 18, 210), width=3 if k%2 else 5)
+    brush = brush.filter(ImageFilter.GaussianBlur(0.35))
+    canvas = Image.alpha_composite(canvas, brush)
+    draw = ImageDraw.Draw(canvas)
+
+    for i, (text, font, text_width) in enumerate(zip(rows, fonts, widths)):
+        gap = -2 if i == 0 else 0
+        x = (BANNER_SIZE[0] - text_width + gap) / 2
+        y = (104, 205)[i] if len(rows) > 1 else 150
+        for c in text:
+            advance = font.getlength(c) + gap
+            draw.text((x+3, y+6), c, font=font, anchor="lm", fill=(0, 0, 0, 235),
+                      stroke_width=7, stroke_fill=(0, 0, 0, 235))
+            draw.text((x, y), c, font=font, anchor="lm", fill="#FFFFFF",
+                      stroke_width=5, stroke_fill="#101010")
+            x += advance
+    return canvas
 
 
 def outro_sequence(directory, lead_frames, count):
