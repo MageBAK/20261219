@@ -211,8 +211,10 @@ def main():
     from .four_shots import _clean_hook
     banner1 = _clean_hook(title_data.get("banner_line1"), " ".join(source_core[:2]) or "CORE TOPIC")
     banner2 = _clean_hook(title_data.get("banner_line2"), " ".join(re.findall(r"[A-Za-z]+", integrated["key_hook"])[:3]) or "KEY DETAIL")
-    if banner1 == banner2:
-        banner2 = _clean_hook("KEY DETAIL", "DETAIL")
+    if len(banner1.split()) != 2:
+        banner1 = _clean_hook(" ".join(source_core[:2]) or "CORE TOPIC", "CORE TOPIC")
+    if len(banner2.split()) not in (2, 3) or banner1 == banner2:
+        banner2 = _clean_hook("KEY DETAIL", "KEY DETAIL")
     title_data["banner_line1"], title_data["banner_line2"] = banner1, banner2
     payload["title"] = title
     payload["banner_line1"] = banner1
