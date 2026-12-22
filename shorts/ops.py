@@ -108,12 +108,16 @@ def run_interest_pipeline():
     subprocess.run([sys.executable, "-u", "-m", "shorts.creative_story", "visuals"], check=True)
 
     # Re-load Qwen only after SmolVLM has been released and its results persisted.
-    commands = [[sys.executable, "-u", "-m", "shorts.creative_story", "story"]]
+    run_qwen_commands(
+        [[sys.executable, "-u", "-m", "shorts.creative_story", "story"]],
+        "title and story generation",
+    )
+
+    # These plans are deterministic and do not need the language-model server.
     if os.environ.get("SHORTS_SCENE_THUMBNAIL") == "1":
-        commands.append([sys.executable, "-u", "-m", "shorts.scene_thumbnail", "plan"])
+        subprocess.run([sys.executable, "-u", "-m", "shorts.scene_thumbnail", "plan"], check=True)
     if os.environ.get("SHORTS_CREATIVE_VIDEO") == "1":
-        commands.append([sys.executable, "-u", "-m", "shorts.creative_video", "plan"])
-    run_qwen_commands(commands, "story and video planning")
+        subprocess.run([sys.executable, "-u", "-m", "shorts.creative_video", "plan"], check=True)
 
 def plan_with_server(mode="plan"):
     with tempfile.TemporaryDirectory() as directory:
