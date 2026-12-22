@@ -8,13 +8,14 @@ from .progress import log, activity, audit
 from .timing import scene_segments
 
 
-TITLE = """Rewrite the source title as ONE concise, natural English title sentence.
-Keep the original subject recognizable by preserving its key name and at least two distinctive topic words from the source title.
-Use the description only to clarify the subject or select one specific, supported hook; never change the subject or invent information.
-Use 5–9 words and no more than 55 characters. Do not add a subtitle or a second sentence.
-Do not end with a period or other terminal punctuation.
-Avoid Trailer, Video, Reveal, Official, INSANE, SHOCKING and UNBELIEVABLE.
-Output only one sentence on one line, without quotes, hashtags or markdown."""
+TITLE = """Rewrite the source title as ONE concise, natural English Shorts title (5–9 words, strictly 55 characters or fewer).
+
+RULES:
+1. Identify the main proper noun, brand, or core subject from the source title and place it within your FIRST THREE WORDS.
+2. Preserve the exact actor-to-target relationship; never reverse who did what to whom or invent cause-and-effect not stated in the source.
+3. Use description only to clarify the subject or add one verified fact; never speculate or add outside claims.
+4. Avoid Trailer, Video, Reveal, Official, INSANE, SHOCKING, and UNBELIEVABLE.
+5. Output ONLY one plain line with NO trailing period, NO quotes, NO hashtags, and NO markdown."""
 
 NARRATION = """Write an energetic English Shorts voiceover in 11 complete sentences, targeting 150–170 words.
 Aim for 13–17 words per sentence. Follow these slots using only supplied facts.
@@ -192,10 +193,19 @@ def related(text, source):
 
 
 def clean_source_description(description):
-    """Remove markup, links, and excess whitespace before title-generation context is sent."""
+    """Remove markup, links, hashtags, and clear promotional sentences before title generation."""
     text = re.sub(r"<[^>]*>", " ", str(description or ""))
-    text = re.sub(r"https?://\S+|www\.\S+", " ", text, flags=re.I)
-    text = re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"https?://\\S+|www\\.\\S+", " ", text, flags=re.I)
+    text = re.sub(r"(?<!\\w)#[\\w]+", " ", text, flags=re.UNICODE)
+    promotional = re.compile(
+        r"\\b(?:subscribe(?:\\s+now)?|follow\\s+us|click\\s+the\\s+link|"
+        r"buy\\s+now|join\\s+our\\s+discord|watch\\s+more)\\b",
+        re.I,
+    )
+    sentences = re.split(r"(?<=[.!?])\\s+|[\\r\\n]+", text)
+    kept = [sentence.strip() for sentence in sentences
+            if sentence.strip() and not promotional.search(sentence)]
+    text = re.sub(r"\\s+", " ", " ".join(kept)).strip()
     return text[:300]
 
 
@@ -213,14 +223,32 @@ def short_source_title(source):
 
 
 def valid_short_title(candidate, source):
-    """Require a concise, single-sentence title that preserves the source identity."""
+    """Require concise output and preserve the source's leading subject and word order."""
     value = " ".join(str(candidate or "").split()).strip('"“”')
-    value = re.sub(r"\s+([.!?])", r"\1", value).rstrip(" .!?")
+    value = re.sub(r"\\s+([.!?])", r"\\1", value).rstrip(" .!?")
     words = value.split()
     if not value or len(value) > 55 or not 5 <= len(words) <= 9:
         return False
-    if re.search(r"[.!?](?=\s+\S)", value):
+    if re.search(r"[.!?](?=\\s+\\S)", value):
         return False
+
+    stop = set("the a an and or to of in on for with is are was were be by how why what when where who this that these those".split())
+    source_lead = re.findall(r"[A-Za-z0-9]+", str(source or ""))[:4]
+    lead_terms = [word.lower() for word in source_lead if word.lower() not in stop]
+    if not lead_terms:
+        return False
+
+    candidate_terms = [word.lower() for word in re.findall(r"[A-Za-z0-9]+", value)]
+    if lead_terms[0] not in candidate_terms[:4]:
+        return False
+
+    # A retained source term from after the leading subject cannot precede it.
+    anchor_position = candidate_terms.index(lead_terms[0])
+    source_later_terms = subject_words(" ".join(source_lead[1:]))
+    for term in source_later_terms:
+        if term in candidate_terms and candidate_terms.index(term) < anchor_position:
+            return False
+
     source_terms = subject_words(source)
     shared_terms = subject_words(value) & source_terms
     return len(shared_terms) >= min(2, len(source_terms)) and bool(source_terms)
