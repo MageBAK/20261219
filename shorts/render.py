@@ -194,19 +194,17 @@ ACCENT = "#FFDE58"
 
 
 def active_captions(path, words, segments, frame_count):
-    """Show a single spoken word at a fixed point, independent of scene boundaries."""
+    """Render large Anton words with a reliable clipped white-to-steel ASS gradient."""
     from .overlays import face
 
     spec = ACTIVE_WORD
-    font = face(96)
+    font = face(136)
     family = font.getname()[0]
     cx, cy = spec["center"]
-    color = ass_color(spec["color"])
     scale_y, outline, spacing = spec["scale_y"], spec["outline"], spec["spacing"]
     pop = spec["pop_scale"]
-    # ASS scale tags are absolute. Keep the vertical stretch throughout the pop.
-    transition = (rf"\fscx{100*pop:g}\fscy{scale_y*pop:g}"
-                  rf"\t(0,{spec['pop_ms']},\fscx100\fscy{scale_y})")
+    transition = (rf"\\fscx{100*pop:g}\\fscy{scale_y*pop:g}"
+                  rf"\\t(0,{spec['pop_ms']},\\fscx100\\fscy{scale_y})")
     width = WIDTH - 2 * (spec["margin"] + outline + 10)
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -216,12 +214,11 @@ ScaledBorderAndShadow: yes
 WrapStyle: 2
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Word,{family},96,{color},&H0090857C,&H00000000,&H80000000,-1,0,0,0,100,{scale_y},{spacing},0,1,{outline},{spec['shadow']},5,100,100,0,1
+Style: Word,{family},136,&H00FFFFFF,&H0090857C,&H00000000,&H80000000,-1,0,0,0,100,{scale_y},{spacing},0,1,{outline},{spec['shadow']},5,100,100,0,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 
-    # A shared, floored centisecond boundary makes frame N the first new frame.
     def clock(frame):
         return ass_time((frame * 100 // FPS) / 100)
 
@@ -229,7 +226,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     for word in words:
         if word["start"] >= frame_count / FPS or word["end"] <= 0:
             continue
-        clean = re.sub(r"\{\\[^}]*\}|[\\{}]", "", word["text"])
+        clean = re.sub(r"\\{\\\\[^}]*\\}|[\\\\{}]", "", word["text"])
         parts = [part.strip('.,!?;:"“”()[]…') for part in clean.split()]
         parts = [part for part in parts if any(c.isalnum() for c in part)]
         for i, part in enumerate(parts):
@@ -239,7 +236,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 token.update(text=part, start=word["start"] + step*i, end=word["start"] + step*(i+1))
             tokens.append(token)
 
-    # Reserve one frame per spoken word, even when two onsets round to the same frame.
     tokens = tokens[:frame_count]
     starts = []
     for i, token in enumerate(tokens):
@@ -247,29 +243,43 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         latest = frame_count - len(tokens) + i
         starts.append(max(earliest, min(round(token["start"] * FPS), latest)))
 
+    # libass does not reliably implement \u005c1vc. Use adjacent clipped ASS
+    # color bands instead; each band is rendered by libass itself.
+    bands = 16
     events = []
     for i, token in enumerate(tokens):
         start = starts[i]
         end = min(frame_count, max(start + 1, math.ceil(token["end"] * FPS)))
         if i + 1 < len(tokens):
-            # Bridge only short pauses. Never let simultaneous timestamps stack words.
             if tokens[i+1]["start"] <= token["end"] + spec["max_gap_ms"] / 1000:
                 end = starts[i+1]
             else:
                 end = min(end, starts[i+1])
         text = token["display_text"]
-        # Budget for the largest frame of the pop, including outline and shadow.
         advance = max(font.getlength(text), sum(font.getlength(ch) for ch in text))
-        size = min(spec["max_font_size"], max(1, math.floor(
+        cap = 136 if len(text) <= 9 else 118
+        size = min(cap, max(1, math.floor(
             sum(font.getmetrics()) * width / (pop * max(1, advance)))))
-        gradient = r"\1vc(&HFFFFFF&,&HFFFFFF&,&H90857C&,&H90857C&)"
-        tags = rf"\an5\pos({cx},{cy})\fs{size}\xshad0{transition}" + gradient
-        events.append(f"Dialogue: 0,{clock(start)},{clock(end)},Word,,0,0,0,,"
-                      + "{" + tags + "}" + text + "\n")
-        token.update(start_frame=start, end_frame=end, center=[cx, cy], font_size=size)
+        # The clipping bands follow the full glyph box, including Anton's tall caps.
+        glyph_height = max(1, round(size * 1.18))
+        top = round(cy - glyph_height / 2)
+        bottom = top + glyph_height
+        timing = f"{clock(start)},{clock(end)}"
+        for band in range(bands):
+            ratio = band / max(1, bands - 1)
+            rgb = tuple(round(255 + (target - 255) * ratio)
+                        for target in (144, 133, 124))
+            color = ass_color("#{0:02X}{1:02X}{2:02X}".format(*rgb))
+            y1 = top + (glyph_height * band // bands)
+            y2 = top + (glyph_height * (band + 1) // bands)
+            tags = (rf"\\an5\\pos({cx},{cy})\\fs{size}\\clip(0,{y1},{WIDTH},{y2})"
+                    + rf"\\1c{color}" + transition)
+            events.append(f"Dialogue: 0,{timing},Word,,0,0,0,,"
+                          + "{" + tags + "}" + text + "\\n")
+        token.update(start_frame=start, end_frame=end, center=[cx, cy], font_size=size,
+                     gradient="white_to_steel_silver", gradient_bands=bands)
     path.write_text(header + "".join(events), encoding="utf-8")
     return tokens
-
 
 def phrase_captions(path, words, segments):
     from .timing import caption_groups
