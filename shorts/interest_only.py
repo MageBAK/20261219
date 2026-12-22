@@ -201,7 +201,7 @@ def analyze():
                                                          [c["text"] for c in selected]),
               "format_fallback": not bool(result.get("conclusion"))}
     log(f"INTEREST INPUT | metadata and {len(selected)} of {len(comments)} comments | one model call")
-    save("interest_analysis.json", report)
+    artifact_write("interest_analysis.json", report, stage_name="02_interest", inputs={"source": {"title": title, "description": description}, "selected_comments": selected})
 
     if not report["format_fallback"]:
         cache.mkdir(parents=True, exist_ok=True)
