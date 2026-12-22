@@ -350,12 +350,9 @@ def render(narration, plan, images, output, category=24):
             hook_text = hook_text.upper()
         creative = plan.get("fit_speech", False)
         if creative:
-            from . import overlays
-            font_name = overlays.prepare_type()
-            panel_y = overlays.banner_y(plan.get("visual_profile"))
-            glass_y = panel_y + 20
-            panel = overlays.hook_image(plan.get("hook_lines") or [hook_text])
-            panel.save(hook)
+            # The yellow brush title belongs to thumbnail.png only; keep the video
+            # body unobstructed so the subject remains visible in every scene.
+            Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0)).save(hook)
         else:
             hook_banner(hook_text, hook, category, fixed=fixed_hook)
         plate = tmp / "backplate.png"
@@ -450,13 +447,12 @@ def render(narration, plan, images, output, category=24):
             visible = f":enable='lt(n,{speech_frames})'" if tail else ""
             filters += f"{base_label}[1:v]overlay=eof_action=repeat{visible}[plate];"
             if creative:
-                filters += (f"[plate]split[bg][roi];[roi]crop=920:260:80:{glass_y},gblur=sigma=15[blur];"
-                            f"[bg][blur]overlay=80:{glass_y}{visible}[soft];"
-                            f"[soft][2:v]overlay=60:{panel_y}:eof_action=repeat{visible}")
+                # No top banner or blurred title plate in the video body.
+                # The separately rendered thumbnail keeps its yellow brush title.
                 if tail:
                     badge = overlays.outro_sequence(tmp / "outro", speech_frames, tail)
                     incoming = ["-framerate", str(FPS), "-i", badge]
-                    filters += "[content];[content][3:v]overlay=shortest=1"
+                    filters += f"[plate]format=rgba[content];[content][3:v]overlay=shortest=1"
                 filters += ",format=yuv420p[out]"
             else:
                 filters += (f"[2:v]{hook_filter}[hook_layer];"
