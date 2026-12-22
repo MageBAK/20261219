@@ -35,7 +35,7 @@ def redraw_prompt(shot, tokenizer=None):
                 if story_subject else "")
     shared_environment = (f"same story environment: {story_environment}"
                           if story_environment else "")
-    fragments = [subject, identity, narration_action, v.get("environment"), shared_environment,
+    fragments = [identity, subject, narration_action, v.get("environment"), shared_environment,
                  style, v.get("lighting"), v.get("materials"), v.get("geometry_style"),
                  v.get("rendering_style"), v.get("colors"), v.get("effects"), shot.get("framing")]
     tail = "fine surface textures, sharp focus, no text, no watermark"
