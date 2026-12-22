@@ -398,11 +398,14 @@ def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None):
         selected = by_name.get(requested)
         selection_fallback = ""
         if selected is None:
-            name, source, analysis = sources[index % len(sources)]
-            selection_fallback = "requested_visual_ref_unavailable" if ref else "no_visual_ref"
-        else:
-            name = requested
-            source, analysis = selected
+            reason = "requested_visual_ref_unavailable" if ref else "no_visual_ref"
+            audit("scene_source_selection_rejected", scene=index+1,
+                  requested_visual_ref=ref, reason=reason)
+            raise FileNotFoundError(
+                f"Scene {index+1} has no matching usable source frame for visual_ref={ref!r}"
+            )
+        name = requested
+        source, analysis = selected
         visual = spec.get("visual") or {}
         subject = str(spec.get("source_subject") or visual.get("subject") or "")
         obj = _scene_object(analysis.get("visual_objects") or [], subject)
