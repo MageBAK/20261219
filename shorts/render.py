@@ -263,6 +263,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         glyph_height = max(1, round(size * 1.18))
         top = round(cy - glyph_height / 2)
         timing = f"{clock(start)},{clock(end)}"
+        base_tags = (rf"\an5\pos({cx},{cy})\fs{size}\1c&HFFFFFF&"
+                     + rf"\bord{outline}\shad{spec['shadow']}" + transition)
+        events.append(f"Dialogue: 0,{timing},Word,,0,0,0,,"
+                      + "{" + base_tags + "}" + text + "\n")
         for band in range(bands):
             ratio = band / max(1, bands - 1)
             rgb = tuple(round(255 + (target - 255) * ratio)
@@ -270,9 +274,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             color = ass_color("#{0:02X}{1:02X}{2:02X}".format(*rgb))
             y1 = top + (glyph_height * band // bands)
             y2 = top + (glyph_height * (band + 1) // bands)
-            tags = (rf"\an5\pos({cx},{cy})\fs{size}\clip(0,{y1},{WIDTH},{y2})"
-                    + rf"\1c{color}" + transition)
-            events.append(f"Dialogue: 0,{timing},Word,,0,0,0,,"
+            tags = (rf"\an5\pos({cx},{cy})\fs{size}\bord0\shad0"
+                    + rf"\clip(0,{y1},{WIDTH},{y2})\1c{color}" + transition)
+            events.append(f"Dialogue: 1,{timing},Word,,0,0,0,,"
                           + "{" + tags + "}" + text + "\n")
         token.update(start_frame=start, end_frame=end, center=[cx, cy], font_size=size,
                      gradient="white_to_steel_silver", gradient_bands=bands)
