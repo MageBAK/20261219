@@ -84,6 +84,7 @@ def describe(images):
     observations = {}
     if not images:
         return observations
+    log("ENGINE | loading SmolVLM")
     try:
         import torch
         from transformers import AutoProcessor, AutoModelForVision2Seq
@@ -93,6 +94,8 @@ def describe(images):
             VISION_MODEL, torch_dtype=torch.float32, use_safetensors=True).eval()
     except Exception as exc:
         audit("vision_model_error", error=type(exc).__name__)
+        gc.collect()
+        log(f"ENGINE | SmolVLM unavailable | {type(exc).__name__} | fallback observations")
         return {name: observation(content_view(image), {}) for name, image in images}
     try:
         for name, image in images:
@@ -121,6 +124,7 @@ def describe(images):
     finally:
         del model, processor
         gc.collect()
+        log("ENGINE | SmolVLM stopped")
     return observations
 
 
