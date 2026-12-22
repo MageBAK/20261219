@@ -215,17 +215,12 @@ def evidence_lines(facts):
 
 
 def _visual_lines(visuals):
+    """Allow concrete observed objects or settings, never palette/backdrop narration."""
     for ref, frame in visuals.items():
-        if frame.get("subject") == "person" and frame.get("backdrop"):
-            yield sentence("A figure stands out against a " + frame["backdrop"] + " background"), ref
         for key, pattern in (("subject", "The frame shows {}"),
-                             ("environment", "The background shows {}"),
-                             ("colors", "The frame combines shades of {}")):
+                             ("environment", "The background shows {}")):
             if frame.get(key):
-                detail = frame[key]
-                if key == "colors":
-                    detail = detail.replace(" and ", ", ", max(0, detail.count(" and ")-1))
-                phrase = sentence(pattern.format(detail))
+                phrase = sentence(pattern.format(frame[key]))
                 if _spoken(phrase):
                     yield phrase, ref
 
@@ -281,9 +276,10 @@ def distinct_lines(raw, brief, visuals):
             if destination and role == "primary_evidence":
                 options.insert(0, (destination[1], None))
             reactions = [(x, None) for x in _viewer_lines(brief)]
-            if role == "final_takeaway":
+            # Supporting-detail and takeaway repairs use viewer claims before visuals.
+            if role in ("supporting_detail", "final_takeaway"):
                 options = reactions + options
-            options.extend(sorted(observed, key=lambda pair: ("shades of" in pair[0], pair[1] != ref)))
+            options.extend(sorted(observed, key=lambda pair: (pair[1] != ref)))
             options.extend(reactions)
             candidate, selected = next(((line, frame) for line, frame in options
                                         if not repeats(line, lines)), ("", None))
