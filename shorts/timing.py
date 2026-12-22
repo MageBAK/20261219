@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import wave
 
 from .progress import log
@@ -320,7 +321,7 @@ def force_align(wav, words, duration):
     return aligned, sources[0] if len(set(sources)) == 1 else "whisper_partial"
 
 
-def prepare_speech(narration, output, category=None):
+def prepare_speech(narration, output, category=None, target_seconds=None):
     """Persist speech and word timestamps before image/video rendering."""
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -331,7 +332,8 @@ def prepare_speech(narration, output, category=None):
         try:
             data = timing
             if (data.get("voice_version") == "piper-v2-fast" and data["narration"] == narration
-                    and str(data["category"]) == str(category)):
+                    and str(data["category"]) == str(category)
+                    and data.get("target_seconds") == target_seconds):
                 return wav, data["words"], float(data["duration"])
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -355,13 +357,26 @@ def prepare_speech(narration, output, category=None):
                 audio.setframerate(22050)
                 audio.writeframes(b"\x00\x00" * (22050 * int(duration)))
             words = word_times(narration, [], duration)
-    timing_source = "tts"
+    if target_seconds is not None and duration > 0 and abs(duration - target_seconds) > 0.03:
+        tempo = duration / float(target_seconds)
+        if not 0.5 <= tempo <= 2.0:
+            raise RuntimeError('Speech duration cannot be fitted safely to target')
+        fitted = wav.with_name(wav.stem + '.timed.wav')
+        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(wav),
+                        '-af', 'atempo=' + format(tempo, '.8f'), '-t', format(target_seconds, '.6f'), str(fitted)],
+                       check=True)
+        fitted.replace(wav)
+        factor = float(target_seconds) / duration
+        words = [dict(word, start=word['start'] * factor, end=word['end'] * factor) for word in words]
+        log('AUDIO | duration fit | ' + format(duration, '.2f') + 's -> ' + format(target_seconds, '.2f') + 's')
+        duration = float(target_seconds)
+    timing_source = 'tts'
     if engine == "piper" and os.environ.get("SHORTS_ALIGN_WORDS") == "1":
         try:
             words, timing_source = force_align(wav, words, duration)
         except Exception as exc:
             log(f"WARN | Whisper alignment unavailable ({type(exc).__name__}), using TTS timing")
         log("ALIGNMENT | " + timing_source)
-    artifact_write("speech_timing.json", {"timing_source": timing_source, "voice_version": "piper-v2-fast", "engine": engine, "narration": narration, "category": category, "duration": duration, "words": words}, inputs={"narration": narration, "category": category})
+    artifact_write("speech_timing.json", {"timing_source": timing_source, "voice_version": "piper-v2-fast", "engine": engine, "narration": narration, "category": category, "duration": duration, "target_seconds": target_seconds, "words": words}, inputs={"narration": narration, "category": category, "target_seconds": target_seconds})
     log(f"AUDIO | ready | {duration:.2f}s | {len(words)} words")
     return wav, words, duration
