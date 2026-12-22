@@ -7,14 +7,14 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 from .four_shots import SAMPLING, STRING, record
-from .progress import audit, log
+from .progress import audit, log, artifact_read, artifact_write
 
-OUT = Path("output")
+OUT = Path(".")
 
 
 def save(name, data):
     OUT.mkdir(exist_ok=True)
-    (OUT / name).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    artifact_write(name, data)
 
 
 def api(resource, params):
@@ -152,8 +152,8 @@ def top_comments(comments, limit=10, char_budget=6000):
 
 def fingerprint():
     import hashlib
-    source = json.loads((OUT / "source_api.json").read_text(encoding="utf-8"))
-    collection = json.loads((OUT / "comments_api.json").read_text(encoding="utf-8"))
+    source = artifact_read("source_api.json", {})
+    collection = artifact_read("comments_api.json", {})
     snippet = source.get("snippet") or {}
     data = {"id": source.get("id"),
             "metadata": {k: snippet.get(k) for k in ("title", "description", "publishedAt", "liveBroadcastContent")},
@@ -170,10 +170,9 @@ def analyze():
     collection = json.loads((OUT / "comments_api.json").read_text(encoding="utf-8"))
     key = fingerprint()
     cache = Path(".interest-cache") / key
-    if (cache / "interest_analysis.json").is_file() and (cache / "interest_analysis.md").is_file():
+    if (cache / "interest_analysis.json").is_file():
         import shutil
-        for name in ("interest_analysis.json", "interest_analysis.md"):
-            shutil.copyfile(cache / name, OUT / name)
+        save("interest_analysis.json", json.loads((cache / "interest_analysis.json").read_text(encoding="utf-8")))
         audit("interest_cache_hit", key=key)
         log("INTEREST | reused matching analysis " + key[:12])
         return
@@ -203,13 +202,11 @@ def analyze():
               "format_fallback": not bool(result.get("conclusion"))}
     log(f"INTEREST INPUT | metadata and {len(selected)} of {len(comments)} comments | one model call")
     save("interest_analysis.json", report)
-    (OUT / "interest_analysis.md").write_text(
-        "# Audience interest\n\n" + (point or "No clear interest point.") + "\n", encoding="utf-8")
+
     if not report["format_fallback"]:
         cache.mkdir(parents=True, exist_ok=True)
         import shutil
-        for name in ("interest_analysis.json", "interest_analysis.md"):
-            shutil.copyfile(OUT / name, cache / name)
+        (cache / "interest_analysis.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     audit("interest_only_result", report=report, comments_analyzed=len(selected), comments_collected=len(comments))
     log("INTEREST | " + (point or "null"))
 
