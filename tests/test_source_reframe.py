@@ -1,0 +1,50 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from shorts.source_reframe import SIZE, create_scene_frames, reframe
+
+
+class SourceReframeTests(unittest.TestCase):
+    def test_reframe_outputs_vertical_full_resolution(self):
+        source = Image.new("RGB", (1280, 720), "#9A542B")
+        frame = reframe(source, prefer_right=True)
+        self.assertEqual(frame.size, SIZE)
+
+    def test_native_portrait_is_not_letterboxed_as_a_small_inset(self):
+        source = Image.new("RGB", (720, 1280), "#245078")
+        frame = reframe(source)
+        self.assertEqual(frame.size, SIZE)
+        self.assertEqual(frame.getpixel((540, 960)), (36, 80, 120))
+
+    def test_scene_frames_reuse_original_and_captures(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            captures = root / "captures"
+            captures.mkdir()
+            Image.new("RGB", (1280, 720), "#8A3020").save(root / "original_thumbnail.png")
+            for index in (1, 2, 3):
+                Image.new("RGB", (1280, 720), (index * 30, 80, 120)).save(
+                    captures / f"capture_{index}.png")
+            output = root / "video_images"
+            records = create_scene_frames(root, output, count=4)
+            self.assertEqual(len(records), 4)
+            self.assertEqual([p.name for p in sorted(output.glob("*.png"))],
+                             ["01.png", "02.png", "03.png", "04.png"])
+            for path in output.glob("*.png"):
+                with Image.open(path) as image:
+                    self.assertEqual(image.size, SIZE)
+            self.assertEqual([row["source"] for row in records],
+                             ["original_thumbnail.png", "capture_1.png",
+                              "capture_2.png", "capture_3.png"])
+
+    def test_missing_source_images_fail_explicitly(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(FileNotFoundError):
+                create_scene_frames(temp, Path(temp) / "frames", count=4)
+
+
+if __name__ == "__main__":
+    unittest.main()
