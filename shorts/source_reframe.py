@@ -39,22 +39,27 @@ def _ocr_text_ratio(image):
                 left, top, width, height = map(int, fields[6:10])
             except (ValueError, IndexError):
                 continue
+            if confidence >= 30 and len(fields) >= 12 and fields[11].strip():
+                recognized.append(fields[11].strip().casefold())
             if confidence >= 45 and width > 0 and height > 0:
                 boxes.append((left, top, left + width, top + height))
         if not boxes:
-            return 0.0, 0
+            return 0.0, 0, " ".join(recognized)
         area = sum((r-l)*(b-t) for l,t,r,b in boxes)
-        return min(1.0, area / max(1, sample.width * sample.height)), len(boxes)
+        return min(1.0, area / max(1, sample.width * sample.height)), len(boxes), " ".join(recognized)
     except (OSError, subprocess.SubprocessError, ValueError):
-        return 0.0, 0
+        return 0.0, 0, ""
 
 
 def frame_quality(image):
     """Reject text-heavy, low-visual-content UI frames; retain colorful gameplay."""
     edges, colorfulness, contrast = _metrics(image)
-    text_ratio, text_count = _ocr_text_ratio(image)
+    text_ratio, text_count, recognized = _ocr_text_ratio(image)
     score = edges * 0.42 + colorfulness * 0.24 + contrast * 0.34 - text_ratio * 180
-    ui_like = text_count >= 5 and text_ratio >= 0.055 and colorfulness < 62
+    ui_terms = ("sign in", "unable to sign", "login", "log in", "error",
+                "connection failed", "try again", "epic games")
+    ui_like = ((text_count >= 5 and text_ratio >= 0.055 and colorfulness < 75)
+               or any(term in recognized for term in ui_terms))
     low_detail = edges < 3.2 and colorfulness < 22 and contrast < 24
     return {"score": round(score, 2), "text_ratio": round(text_ratio, 4),
             "text_count": text_count, "edges": round(edges, 2),
