@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from .progress import log, audit
 
-OUT = Path("output")
+OUT = Path(".")
 SIZE = (1080, 1920)
 
 
@@ -401,8 +401,8 @@ def download_video_captures(video_id):
                            (".mp4", ".mkv", ".webm", ".mov")), None)
         if video_path is None:
             raise FileNotFoundError("downloaded video stream not found")
-        directory = OUT / "captures"
-        directory.mkdir(exist_ok=True)
+        directory = OUT
+
         stage = "extract"
         fractions = (0.08, 0.18, 0.28, 0.38, 0.48, 0.58, 0.68, 0.78, 0.90)
         for index, fraction in enumerate(fractions, 1):
@@ -443,7 +443,7 @@ def download_captures(base, video_id=None):
     if not base:
         return captures
     directory = OUT / "captures"
-    directory.mkdir(exist_ok=True)
+
     for index in (1, 2, 3):
         if index in existing:
             continue
@@ -928,8 +928,8 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         if result.size != (width, height):
             raise RuntimeError(f"Unexpected thumbnail native resolution: {result.size}")
         if not scene:
-            Path("output").mkdir(exist_ok=True)
-            result.save(Path("output") / "thumbnail_native.png", compress_level=2)
+            
+            result.save(Path("thumbnail_native.png"), compress_level=2)
         with result:
             return finish_portrait(result, SIZE)
     if square and not panel:
@@ -1105,10 +1105,10 @@ def build_chained_reference(base_capture, original_thumb, prev_frame, is_after):
                   "close_crop": bool(is_after), "previous_blend": 0.0}
 
 def scene_sequence(original, captures, source, plan):
-    directory = OUT / "scene_images"
+    directory = OUT
     directory.mkdir(exist_ok=True)
     from .styles import word_font_size, style
-    captions = OUT / "captioned_scenes"
+    captions = OUT
     captions.mkdir(exist_ok=True)
     size = word_font_size(plan.get("narration", ""), font(100))
     hook = plan.get("top_hook") or thumbnail_text(source.get("title", "")).upper()
@@ -1162,9 +1162,9 @@ def scene_sequence(original, captures, source, plan):
                     continue
                 frame = ImageOps.fit(trim_letterbox(reference), SIZE, method=Image.Resampling.LANCZOS)
                 label = f"{number} / REFERENCE FALLBACK"
-        frame.save(directory / f"{number:02d}.png")
+        frame.save(directory / f"scene_{number:02d}.png")
         preview = scene_overlay(frame, scene.get("narration", ""), hook, size, color)
-        preview.save(captions / f"{number:02d}.png")
+        preview.save(captions / f"caption_scene_{number:02d}.png")
         frames.append((label, preview))
         log(f"SCENE | {number}/6 | {label}")
     board = Image.new("RGB", (len(frames)*330 + 20, 640), "#181B20")
@@ -1252,7 +1252,7 @@ def render_stage():
 
 
 if __name__ == "__main__":
-    OUT.mkdir(parents=True, exist_ok=True)
+
     if sys.argv[1:] == ["title"]:
         title_stage()
     elif sys.argv[1:] == ["render"]:
