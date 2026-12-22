@@ -170,6 +170,7 @@ def create_story():
     observations = visual.get("observations") or {}
     url = visual.get("original_url", "")
     ocr_hints = visual.get("ocr_text_hints") or []
+    from .category_settings import editorial_direction
     from .four_shots import profiles, STORY, SAMPLING, story_schema, direction, visual_identifiers
     interest = json.loads((OUT / "interest_analysis.json").read_text(encoding="utf-8"))
     visuals, cues = profiles(observations, visual_identifiers(snippet))
