@@ -20,7 +20,10 @@ def redraw_prompt(shot, tokenizer=None):
     """Prioritize the selected frame's subject. Keep speech, OCR and metadata out of CLIP."""
     v = shot.get("visual") or {}
     subject = v.get("subject", "")
-    medium = v.get("art_medium", "")
+    story_subject = shot.get("story_subject", "")
+    story_environment = shot.get("story_environment", "")
+    story_style = shot.get("story_style", "")
+    medium = v.get("art_medium", "") or story_style
     if re.search(r"\b(?:monster|kaiju|dragon|dinosaur|reptile|reptilian)\b", subject, re.I):
         style = "cinematic 3D monster movie render, dramatic volumetric lighting"
         if re.search(r"\b(?:scaly|scales|reptile|reptilian)\b", subject, re.I):
@@ -28,9 +31,13 @@ def redraw_prompt(shot, tokenizer=None):
     else:
         style = medium or "cinematic composition"
     narration_action = shot.get("narration", "")
-    fragments = [subject, narration_action, v.get("environment"), style, v.get("lighting"), v.get("materials"),
-                 v.get("geometry_style"), v.get("rendering_style"), v.get("colors"),
-                 v.get("effects"), shot.get("framing")]
+    identity = (f"same recurring main subject, consistent appearance: {story_subject}"
+                if story_subject else "")
+    shared_environment = (f"same story environment: {story_environment}"
+                          if story_environment else "")
+    fragments = [subject, identity, narration_action, v.get("environment"), shared_environment,
+                 style, v.get("lighting"), v.get("materials"), v.get("geometry_style"),
+                 v.get("rendering_style"), v.get("colors"), v.get("effects"), shot.get("framing")]
     tail = "fine surface textures, sharp focus, no text, no watermark"
     selected = []
     for value in (part.strip() for field in fragments if field for part in field.split(",")):
@@ -71,6 +78,10 @@ def generate(scenes, output):
     cover = dict(cover_data.get("shot") or {})
     if not cover:
         raise RuntimeError("Independent thumbnail plan is missing scene_visual.json shot")
+    cover_profile = cover_data.get("visual_profile") or {}
+    cover["story_subject"] = cover_profile.get("character_appearance", "")
+    cover["story_environment"] = cover_profile.get("environment", "")
+    cover["story_style"] = cover_profile.get("art_medium", "")
     cover["framing"] = (
         "wide composition, distinct cover camera angle, centered visible subject, "
         "clean upper title-safe space, crisp cinematic detail"
