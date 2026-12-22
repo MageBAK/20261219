@@ -357,13 +357,13 @@ def prepare_speech(narration, output, category=None, target_seconds=None):
                 audio.setframerate(22050)
                 audio.writeframes(b"\x00\x00" * (22050 * int(duration)))
             words = word_times(narration, [], duration)
-    if target_seconds is not None and duration > 0 and abs(duration - target_seconds) > 0.03:
+    if target_seconds is not None and duration > 0 and duration != target_seconds:
         tempo = duration / float(target_seconds)
         if not 0.5 <= tempo <= 2.0:
             raise RuntimeError('Speech duration cannot be fitted safely to target')
         fitted = wav.with_name(wav.stem + '.timed.wav')
         subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(wav),
-                        '-af', 'atempo=' + format(tempo, '.8f'), '-t', format(target_seconds, '.6f'), str(fitted)],
+                        '-af', f'atempo={tempo:.8f},apad,atrim=duration={target_seconds:.6f}', str(fitted)],
                        check=True)
         fitted.replace(wav)
         factor = float(target_seconds) / duration

@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from PIL import Image
+
 from shorts import overlays
 from shorts.timing import word_times, scene_segments
 from shorts.styles import FPS
@@ -75,19 +77,22 @@ class OverlayTests(unittest.TestCase):
             words = word_times(self.sentence, [], 2.8)
             stream = active_captions(path, words, scene_segments(self.sentence, 1), round(2.8*FPS))
             data = path.read_text()
-            events = [e for e in data.splitlines() if e.startswith("Dialogue:")]
+            events = [e for e in data.splitlines() if e.startswith("Dialogue: 0,")]
+            bands = [e for e in data.splitlines() if e.startswith("Dialogue: 1,")]
             self.assertEqual([e.split("}")[-1] for e in events], self.sentence.rstrip(".").upper().split())
-            self.assertEqual(data.count(r"\pos(540,1080)"), len(words))
-            self.assertEqual(data.count(r"\fscx114\fscy134.52\t(0,60,\fscx100\fscy118)"), len(words))
-            self.assertEqual(data.count(r"\t("), len(words))
-            self.assertIn(",96,", data)
-            self.assertIn(",100,118,-1.5,0,1,6,3.5,5,", data)
-            self.assertIn(r"\1vc(&HFFFFFF&,&HFFFFFF&,&H90857C&,&H90857C&)", data)
-            self.assertIn("ShortsAnton", data)
+            self.assertEqual(len(bands), 16 * len(events))
+            self.assertTrue(all(r"\clip(" in band for band in bands))
+            for event in events + bands:
+                self.assertIn(r"\pos(540,1220)", event)
+                self.assertIn(r"\fscx114\fscy134.52\t(0,60,\fscx100\fscy118)", event)
+            self.assertIn(",136,", data)
+            self.assertIn(",100,118,-1.5,0,1,8,5,5,", data)
+            self.assertNotIn(r"\1vc", data)
+            self.assertIn(overlays.face(136).getname()[0], data)
             self.assertIn("&HFFFFFF&", data)
             self.assertNotIn("00E6FF", data)
             self.assertEqual(" ".join(w["text"] for w in stream), self.sentence)
-            self.assertTrue(all(w["center"] == [540, 1080] for w in stream))
+            self.assertTrue(all(w["center"] == [540, 1220] for w in stream))
             self.assertTrue(all(a["end_frame"] == b["start_frame"] for a, b in zip(stream, stream[1:])))
             self.assertEqual(stream[-1]["end_frame"], round(2.8*FPS))
             self.assertFalse(list(Path(tmp).glob("*.png")))
@@ -133,6 +138,30 @@ class OverlayTests(unittest.TestCase):
                 width = token["font_size"] * font.getlength(token["display_text"]) / sum(font.getmetrics())
                 self.assertLessEqual(width * 1.15 + 2*7, 880)
 
+    def test_overlay_sequence_reuses_plates_and_has_exclusive_end_frames(self):
+        from shorts.render import active_captions
+        words = [dict(text="first", start=0, end=4/FPS),
+                 dict(text="internationalization", start=4/FPS, end=9/FPS),
+                 dict(text="first", start=17/FPS, end=21/FPS)]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stream = active_captions(root / "words.ass", words, [], 21)
+            overlays.word_overlay_sequence(stream, root, 25)
+            self.assertEqual(len(list(root.glob("word_*.png"))), 4)
+            for index, plate in enumerate(["word_000_pop", "word_000_pop", "word_000", "word_000",
+                                           "word_001_pop", "word_001_pop", "word_001", "word_001",
+                                           "word_001"] + ["blank"]*8 + ["word_000_pop"]*2 +
+                                          ["word_000"]*2 + ["blank"]*4):
+                self.assertTrue((root / f"{index:06d}.png").samefile(root / f"{plate}.png"))
+            for plate in root.glob("word_*.png"):
+                with Image.open(plate) as image:
+                    self.assertEqual(image.size, (1080, overlays.WORD_HEIGHT))
+                    left, top, right, bottom = image.getbbox()
+                    self.assertGreater(left, 80)
+                    self.assertLess(right, 1000)
+                    self.assertGreater(top, 0)
+                    self.assertLess(bottom, image.height)
+
     def test_caption_text_cannot_insert_ass_commands_or_extra_lines(self):
         from shorts.render import active_captions
         words = [dict(text=r"{\pos(10,20)}You'll return.", start=0., end=.5),
@@ -142,7 +171,7 @@ class OverlayTests(unittest.TestCase):
             tokens = active_captions(path, words, [], FPS)
             self.assertEqual([t["display_text"] for t in tokens], ["YOU'LL", "RETURN"])
             self.assertNotIn(r"\pos(10,20)", path.read_text())
-            self.assertEqual(path.read_text().count("Dialogue:"), 2)
+            self.assertEqual(path.read_text().count("Dialogue: 0,"), 2)
 
     def test_alignment_preserves_names_and_timing(self):
         from shorts.timing import alignment_times

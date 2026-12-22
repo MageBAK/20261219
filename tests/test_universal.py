@@ -96,9 +96,9 @@ class UniversalTests(unittest.TestCase):
         self.assertNotIn("December", normalize_joint({"sentences":["The story returns on December 23 at 9:35."]},[],())["narration"])
 
     def test_answer_first_contract_and_observation_prompt(self):
-        self.assertIn("ANSWER FIRST", STORY_PROMPT)
-        self.assertIn("Show that same result in shot 1", STORY_PROMPT)
-        self.assertIn("Sentences 2–5 explain", STORY_PROMPT)
+        self.assertIn("1. Answer the headline", STORY_PROMPT)
+        self.assertIn("2. Present the clearest visible observation", STORY_PROMPT)
+        self.assertIn("6. Resolve the opening question", STORY_PROMPT)
         self.assertNotIn("JSON", VISION_PROMPT)
         out = normalize_joint(self.story(self.profile("voxel blocks", "dim red light", "cube head figure", "dark room")), [], ())
         self.assertEqual(out["sentences"][0], "The visible shape provides the strongest clue here.")
@@ -126,7 +126,7 @@ class UniversalTests(unittest.TestCase):
         from shorts.universal import STORY_SCHEMA
         fields = STORY_SCHEMA["properties"]["visual_profile"]["properties"]
         for key in ("art_medium", "lighting_mood"):
-            self.assertEqual(fields[key], {"type": "string"})
+            self.assertEqual(fields[key], {"type": "string", "minLength": 1})
         self.assertNotIn("enum", fields["character_appearance"])
         self.assertNotIn("enum", fields["environment"])
 

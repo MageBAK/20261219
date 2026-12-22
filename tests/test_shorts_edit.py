@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -70,9 +71,64 @@ class EditTests(unittest.TestCase):
         self.assertEqual(result.size, (1080, 1920))
         self.assertEqual(result.getpixel((0, 0)), (255, 0, 0))
         self.assertEqual(result.getpixel((1079, 1919)), (0, 0, 255))
-        expected = enlarged.filter(ImageFilter.UnsharpMask(radius=1.5, percent=85, threshold=4))
+        expected = enlarged.filter(ImageFilter.UnsharpMask(radius=1.1, percent=110, threshold=3))
         self.assertIsNone(ImageChops.difference(expected, result).getbbox())
         self.assertIsNotNone(ImageChops.difference(enlarged, result).getbbox())
+
+    def test_creative_render_uses_one_caption_track_and_separate_outro(self):
+        from shorts import render
+        from shorts.timing import directed_segments
+        lines = ["One.", "Two.", "Three.", "Four.", "Five.", "Six."]
+        narration = " ".join(lines)
+        plan = {"fit_speech": True, "top_hook": "Thumbnail only", "scenes": [{}] * 6,
+                "directed_segments": directed_segments(lines),
+                "narration_target_seconds": 30.0, "outro_seconds": 3.0}
+        words = word_times(narration, [], 30.0)
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(render, "run") as run,
+            patch.object(render, "prepare_speech", return_value=("speech.wav", words, 30.0)) as speech,
+            patch.object(render.overlays, "prepare_type", return_value="Anton"),
+            patch.object(render.overlays, "outro_sequence", return_value="outro/%06d.png") as badge,
+            patch.object(render, "create_bed"), patch.object(render, "create_effects"),
+            patch("shorts.mix.mix_tracks", return_value="mix.wav"),
+            patch("shorts.progress.artifact_read", return_value={}),
+            patch("shorts.progress.artifact_write") as save,
+            patch.dict("os.environ", SHORTS_SYNTH_MUSIC="1", SHORTS_WHISPER_WORDS=""),
+        ):
+            render.render(narration, plan, root, root)
+            self.assertEqual(speech.call_args.kwargs["target_seconds"], 30.0)
+            self.assertEqual(badge.call_args.args[-1], 72)
+            manifest = save.call_args_list[0].args[1]
+            self.assertEqual([row["narration"] for row in manifest["scene_timeline"]], lines)
+            self.assertEqual(manifest["hook_timing"]["design"], "thumbnail_only")
+            self.assertEqual(manifest["outro"]["start_frame"], 720)
+            self.assertEqual(manifest["outro"]["end_frame"], 792)
+            self.assertEqual(manifest["word_stream"]["tokens"][-1]["end_frame"], 720)
+            self.assertEqual(run.call_args.args.count("-i"), 3)
+
+    def test_fitted_speech_matches_frame_boundary_and_is_reused(self):
+        from shorts.timing import prepare_speech
+        cached = {}
+        def synthesize(text, path, category):
+            with wave.open(str(path), "wb") as wav:
+                wav.setparams((1, 2, 16000, 0, "NONE", ""))
+                wav.writeframes(bytes(2 * 16000 * 30 + 2 * 320))
+            return [{"text": text, "start": 0, "end": 30.02}], 30.02
+
+        with tempfile.TemporaryDirectory() as root, \
+             patch("shorts.progress.artifact_read", side_effect=cached.get), \
+             patch("shorts.progress.artifact_write", side_effect=lambda k, v, **kw: cached.update({k: v})), \
+             patch("shorts.piper_voice.synthesize_piper", side_effect=synthesize) as voice, \
+             patch.dict("os.environ", SHORTS_ALIGN_WORDS="0"):
+            result = prepare_speech("Hello", root, 24, target_seconds=30.0)
+            path, words, duration = result
+            self.assertEqual(duration, 30.0)
+            self.assertAlmostEqual(words[0]["end"], duration)
+            with wave.open(str(path)) as wav:
+                self.assertEqual(wav.getnframes(), 30 * wav.getframerate())
+            self.assertEqual(prepare_speech("Hello", root, 24, target_seconds=30.0), result)
+            voice.assert_called_once()
 
     def test_mix(self):
         with tempfile.TemporaryDirectory() as temp:

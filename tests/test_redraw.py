@@ -7,7 +7,7 @@ from unittest.mock import patch
 from PIL import Image, ImageChops, ImageOps
 
 from shorts import redraw, source_reframe
-from shorts.four_shots import ROLES, direction, observation, profiles, visual_identifiers
+from shorts.four_shots import ROLES, direction, evidence_lines, observation, profiles, repeats, visual_identifiers
 from shorts.plan import source_banner
 
 
@@ -23,7 +23,11 @@ class RedrawTests(unittest.TestCase):
         self.assertLessEqual(left, 380)
         self.assertGreaterEqual(right, 450)
         self.assertEqual(data["ocr_overlap"], 0)
-        target = ImageOps.fit(raw.crop((left, top, right, bottom)), redraw.NATIVE,
+        pad = data["headroom_padding_top"]
+        self.assertEqual(top, -pad)
+        source = Image.new("RGB", (raw.width, raw.height + pad), raw.getpixel((0, 0)))
+        source.paste(raw, (0, pad))
+        target = ImageOps.fit(source.crop((left, top + pad, right, bottom + pad)), redraw.NATIVE,
                               method=Image.Resampling.LANCZOS)
         self.assertIsNone(ImageChops.difference(result, target).getbbox())
 
@@ -32,7 +36,8 @@ class RedrawTests(unittest.TestCase):
         for x in range(100, 370, 23):
             raw.paste("white", (x, 178, x+15, 204))
         with patch.object(source_reframe, "_letter_band", return_value=[97, 174, 371, 208]):
-            _, data = source_reframe.reframe(raw, size=redraw.NATIVE, return_layout=True)
+            _, data = source_reframe.reframe(raw, size=redraw.NATIVE, return_layout=True,
+                                            subject_box=[218, 48, 258, 116])
         self.assertEqual(data["ocr_overlap"], 0)
         self.assertLessEqual(data["crop_box"][3], 174)
 
@@ -51,7 +56,8 @@ class RedrawTests(unittest.TestCase):
         seen = observation(view, {"physical": "Foreground: black reptilian monster; city buildings"})
         frames, _ = profiles({"capture_1": seen}, visual_identifiers({"title": "Poster Title"}))
         prompt = redraw.redraw_prompt({"visual": frames["capture_1"], "narration": "Fake answer."})
-        self.assertTrue(prompt.startswith("black reptilian monster, city buildings"))
+        self.assertTrue(prompt.startswith("black reptilian monster, main subject fully visible"))
+        self.assertIn("city buildings", prompt)
         self.assertIn("detailed scales", prompt)
         self.assertNotIn("Fake answer", prompt)
         self.assertNotIn("monster", redraw.redraw_prompt({"visual": {"subject": "white boat"}}))
@@ -69,7 +75,7 @@ class RedrawTests(unittest.TestCase):
         self.assertIn("dark reptilian creature", prompt)
         self.assertIn("same story environment: the same ruined coastal city", prompt)
 
-    def test_four_calls_use_selected_guides_and_save_unblended_outputs(self):
+    def test_six_shots_and_independent_cover_use_selected_guides(self):
         received = []
         class Pipeline:
             tokenizer = None
@@ -77,7 +83,7 @@ class RedrawTests(unittest.TestCase):
                 received.append(kwargs)
                 return SimpleNamespace(images=[Image.new("RGB", redraw.NATIVE, "green")])
         scenes = [{"visual_ref": f"capture_{i}", "visual": {"subject": "a red boat"}}
-                  for i in [3, 1, 4, 2]]
+                  for i in [3, 1, 4, 2, 1, 3]]
         sources = [(f"capture_{i}.png", Image.new("RGB", (480, 270), (i*40, 0, 0)), {})
                    for i in range(1, 5)]
         cover_plan = {"shot": {"visual_ref": "capture_3", "visual": {"subject": "a red boat"}}}
@@ -88,12 +94,13 @@ class RedrawTests(unittest.TestCase):
                         source_reframe, "audit"), patch.object(redraw, "audit"):
             redraw.generate(scenes, root)
             loader.assert_called_once()
-            self.assertEqual(len(received), 5)
+            self.assertEqual(len(received), 7)
+            self.assertEqual([row["generator"] for row in received[:6]], list(range(43, 49)))
             self.assertEqual(received[-1]["generator"], 7001)
             self.assertIn("distinct cover composition", received[-1]["prompt"])
             images = Path(root)
-            for index, (kwargs, red) in enumerate(zip(received[:4], (120, 40, 160, 80)), 1):
-                self.assertEqual(kwargs["image"].getpixel((128, 380)), (red, 0, 0))
+            for index, (kwargs, red) in enumerate(zip(received[:6], (120, 40, 160, 80, 40, 120), strict=True), 1):
+                self.assertEqual(kwargs["image"].getpixel((320, 560)), (red, 0, 0))
                 self.assertEqual(kwargs["image"].size, redraw.NATIVE)
                 self.assertEqual(kwargs["strength"], .58)
                 self.assertEqual(kwargs["num_inference_steps"], 4)
@@ -108,7 +115,7 @@ class RedrawTests(unittest.TestCase):
                 self.assertEqual(cover.getpixel((100, 250)), (0, 128, 0))
             with Image.open(images / "thumbnail_native.png") as cover:
                 self.assertEqual(cover.size, redraw.NATIVE)
-            self.assertFalse((images / "05.png").exists())
+            self.assertFalse((images / "07.png").exists())
 
 
 class NarrativeTests(unittest.TestCase):
@@ -121,24 +128,24 @@ class NarrativeTests(unittest.TestCase):
                                    source_title="Christmas Incident Trailer | Tower Defense Simulator")
             self.assertEqual(banner, ("CHRISTMAS INCIDENT", "DROPS CHRISTMAS DAY"))
 
-    def test_repair_skips_incomplete_clauses_and_promotion(self):
+    def test_evidence_skips_incomplete_clauses_and_promotion(self):
         facts = ["Delve into a story from the distant past; following a certain pumpkin "
                  "lord’s reign of terror, " + self.fact, "Play now https://example.org"]
-        raw = {"primary_evidence": {"sentence": self.hook}}
-        result = direction(raw, {"key_hook": self.hook, "facts": facts}, {"capture_1": {}})
-        self.assertEqual(result["shots"][1]["sentence"], self.fact)
+        self.assertEqual(list(evidence_lines(facts)), [self.fact])
 
-    def test_second_line_uses_distinct_evidence(self):
-        for second in [self.hook, "Christmas Day is when the Christmas Incident launches.",
-                       "The event is explicitly stated to drop on Christmas Day in the official game description.",
-                       ""]:
-            raw = {role: {"visual_ref": "capture_1", "sentence": text}
-                   for role, text in zip(ROLES, [self.hook, second,
-                      "Players face gingerbread men and a familiar robot.",
-                      "One viewer cannot wait to fight again."])}
-            result = direction(raw, {"key_hook": self.hook, "facts": [
-                "DROPS ON CHRISTMAS DAY", self.fact, "Players face gingerbread men and a familiar robot."],
-                "viewer_pulse": ["I cannot wait to fight again."]}, {"capture_1": {}})
-            self.assertEqual([s["sentence"] for s in result["shots"]][:2], [self.hook, self.fact])
-            self.assertEqual(result["repaired_roles"], ["primary_evidence"])
-            self.assertEqual(len(set(s["sentence"] for s in result["shots"])), 4)
+    def test_distinguish_reordered_hook_from_new_evidence(self):
+        self.assertTrue(repeats(self.hook, [self.hook]))
+        self.assertTrue(repeats("Christmas Day is when the Christmas Incident launches.", [self.hook]))
+        self.assertFalse(repeats(self.fact, [self.hook]))
+
+    def test_missing_evidence_is_reported_without_fabricating_narration(self):
+        raw = {role: {"visual_ref": "capture_1", "sentence": text}
+               for role, text in zip(ROLES, [self.hook, "",
+                  "Players face gingerbread men and a familiar robot.",
+                  "One viewer cannot wait to fight again."])}
+        result = direction(raw, {"key_hook": self.hook, "facts": [self.fact]}, {"capture_1": {}})
+        self.assertEqual(result["missing_roles"], [ROLES[1], ROLES[4], ROLES[5]])
+        self.assertTrue(result["format_fallback"])
+        self.assertEqual(result["repaired_roles"], [])
+        self.assertEqual(result["shots"][1]["sentence"], "")
+        self.assertNotIn(self.fact, result["narration"])

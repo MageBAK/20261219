@@ -12,6 +12,7 @@ from shorts.four_shots import (ROLES, _system_fallback, _title_echo, _visual_lin
                                 content_view, direction, focus_brief, image_prompt, observation,
                                 profiles, story_schema, visual_direction, visual_identifiers)
 from shorts.images import shot_prompt
+from shorts.progress import artifact_read
 from shorts.timing import directed_segments, scene_frame_counts
 
 
@@ -76,6 +77,7 @@ class FourShotsTests(unittest.TestCase):
 
     def test_identical_hook_lines_use_the_observed_topic(self):
         brief = dict(self.brief, conclusion="The Winter Festival opens on the weekend.")
+        self.raw["conclusion_hook"]["sentence"] = brief["conclusion"]
         self.raw.update(top_hook_line1="THIS WEEKEND", top_hook_line2="THIS WEEKEND")
         story = direction(self.raw, brief, {"capture_1": {}})
         self.assertEqual(story["top_hook_line1"], "WINTER FESTIVAL")
@@ -96,12 +98,12 @@ class FourShotsTests(unittest.TestCase):
         self.assertNotIn("subject", cues[0])
         story = direction(self.raw, self.brief, frames)
         self.assertEqual([s["role"] for s in story["shots"]], list(ROLES))
-        self.assertEqual(story["shots"][0]["sentence"], self.brief["conclusion"])
+        self.assertEqual(story["shots"][0]["sentence"], self.raw["conclusion_hook"]["sentence"])
         self.assertFalse(story["format_fallback"])
         first = story["shots"][0]
         self.assertEqual(first["focus"], "environment")
         prompt = image_prompt(first)
-        self.assertTrue(prompt.startswith("3D rendered scene, dark enclosed space"))
+        self.assertTrue(prompt.startswith("wide shot, main subject fully visible, 3D rendered scene, dark enclosed space"))
         self.assertIn("glowing particles", prompt)
         self.assertEqual(shot_prompt({}, dict(first, narration="a clock")), prompt)
         for forbidden in ("yellow", "journey", "2026", "UNKNOWN", "clock", "summer"):
@@ -146,10 +148,10 @@ class FourShotsTests(unittest.TestCase):
 
     def test_repair_never_reads_palette_or_backdrop_and_uses_viewer_claims(self):
         visual_lines = list(_visual_lines({"capture_1": {
-            "subject": "a figure", "environment": "a dark corridor",
+            "subject": "a figure wearing red clothes", "environment": "a dark corridor with arches",
             "colors": "blue, cyan and teal", "backdrop": "blue"}}))
-        self.assertEqual(visual_lines, [("The frame shows a figure.", "capture_1"),
-                                       ("The background shows a dark corridor.", "capture_1")])
+        self.assertEqual(visual_lines, [("The frame shows a figure wearing red clothes.", "capture_1"),
+                                       ("The background shows a dark corridor with arches.", "capture_1")])
         claims = {"viewer_pulse": ["I cannot wait to fight again.", "Where is the new shop?"]}
         self.assertIn("One viewer says I cannot wait to fight again.", list(_viewer_lines(claims)))
         self.assertIn("One viewer asks where is the new shop.", list(_viewer_lines(claims)))
@@ -179,6 +181,33 @@ class FourShotsTests(unittest.TestCase):
                                     total_seconds=7, segments=segments)
         self.assertEqual(counts, [72, 48, 24, 24])
 
+    def test_observations_use_ranked_refs_and_not_unconfirmed_detector_names(self):
+        current = [{"index": i, "image": self.view, "url": ""} for i in (1, 2, 3)]
+        analysis = {"text_objects": [], "size": self.view.size,
+                    "visual_objects": [{"confidence": .79, "bbox": [10, 5, 125, 84],
+                                        "label": "elephant"}]}
+        ranked = [(name + ".png", self.view, analysis)
+                  for name in ("capture_1", "capture_3", "capture_2", "original_thumbnail")]
+        def observe(images):
+            return {ref: observation(image, {}) for ref, image in images}
+        with patch.object(creative_story, "artifact_read", return_value={"id": "video"}), \
+             patch.object(creative_story, "write"), \
+             patch("shorts.thumbnail_review.download_source", return_value=(self.view, "", "")), \
+             patch("shorts.thumbnail_review.download_captures", return_value=current), \
+             patch("shorts.source_reframe.source_images", return_value=ranked), \
+             patch.object(creative_story, "describe", side_effect=observe):
+            result = creative_story.prepare_visuals()
+            refs = ["capture_1", "capture_3", "capture_2"]
+            self.assertEqual(list(result["observations"]), [*refs, "original"])
+            frames, _ = profiles(result["observations"])
+            self.assertEqual(list(frames), refs)
+            schema = story_schema(frames)["properties"]["conclusion_hook"]
+            self.assertEqual(schema["properties"]["visual_ref"]["enum"], refs)
+            self.assertNotIn("elephant", json.dumps(frames))
+            ranked.clear()
+            with self.assertRaisesRegex(FileNotFoundError, "No usable"):
+                creative_story.prepare_visuals()
+
     def test_one_pass_to_video_plan(self):
         old = Path.cwd()
         with tempfile.TemporaryDirectory() as temp:
@@ -195,7 +224,10 @@ class FourShotsTests(unittest.TestCase):
                                      "banner_line2": "HIDDEN TUNNELS"}),
                          json.dumps(self.raw)]) as model, \
                      patch("shorts.thumbnail_review.download_source", return_value=(None, "", "")), \
-                     patch("shorts.thumbnail_review.download_captures", return_value=[]), \
+                     patch("shorts.thumbnail_review.download_captures", return_value=[
+                         {"index": 1, "image": self.view, "url": ""}]), \
+                     patch("shorts.source_reframe.source_images", return_value=[
+                         ("capture_1.png", self.view, {"text_objects": []})]), \
                      patch("shorts.creative_story.describe", return_value={"capture_1": self.entry}):
                     interest_only.analyze()
                     creative_story.main()
@@ -205,16 +237,22 @@ class FourShotsTests(unittest.TestCase):
                 story_payload = model.call_args.args[1]
                 self.assertNotIn("summer 2026", story_payload["facts"])
                 self.assertEqual(story_payload["title"], "Underground Caverns Reveal Hidden Tunnels")
-                brief = json.loads(Path("output/creative_brief.json").read_text())
+                brief = artifact_read("creative_brief.json")
                 self.assertEqual(set(brief), {"core_topic", "key_hook", "facts", "visual_context",
                                                "viewer_pulse", "uncertainties"})
-                story_report = json.loads(Path("output/creative_story.json").read_text())
+                story_report = artifact_read("creative_story.json")
                 self.assertEqual(story_report["title"], "Underground Caverns Reveal Hidden Tunnels")
                 self.assertEqual(story_report["banner"], {"line1": "UNDERGROUND CAVERNS",
                                                           "line2": "HIDDEN TUNNELS"})
-                plan = json.loads(Path("output/video_plan.json").read_text())["plan"]
+                plan = artifact_read("video_plan.json")["plan"]
                 self.assertEqual(len(plan["scenes"]), 6)
                 self.assertEqual(plan["outro_seconds"], 3.0)
+                self.assertEqual(plan["narration_target_seconds"], 30.0)
+                self.assertEqual([seg["text"] for seg in plan["directed_segments"]],
+                                 [self.raw[r]["sentence"] for r in ROLES])
+                self.assertTrue(all(s["visual_ref"] == "capture_1" for s in plan["scenes"]))
+                self.assertEqual([f.name for f in Path(".").glob("*.json")], ["shorts_result.json"])
+                self.assertEqual(story_payload["viewer_pulse"], ["summer 2026"])
                 self.assertIn("dark enclosed space", shot_prompt(plan, plan["scenes"][0]))
             finally:
                 os.chdir(old)

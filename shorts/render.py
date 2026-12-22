@@ -11,6 +11,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from . import overlays
 from .fonts import FONT_DIR, font_path
 from .progress import log, activity
 from .music import create_bed
@@ -259,7 +260,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         advance = max(font.getlength(text), sum(font.getlength(ch) for ch in text))
         cap = 136 if len(text) <= 9 else 118
         size = min(cap, max(1, math.floor(
-            sum(font.getmetrics()) * width / (pop * max(1, advance)))))
+            font.size * width / (pop * max(1, advance)))))
         glyph_height = max(1, round(size * 1.18))
         top = round(cy - glyph_height / 2)
         timing = f"{clock(start)},{clock(end)}"
@@ -373,6 +374,7 @@ def render(narration, plan, images, output, category=24):
         label = backplate(plate, plan, category)
         wav, words, speech_duration = prepare_speech(narration, output, category, target_seconds=plan.get('narration_target_seconds'))
         if creative:
+            font_name = overlays.prepare_type()
             words, timing_source = overlays.aligned_words(words, speech_duration)
             from .progress import artifact_read
             if timing_source == "tts":
@@ -444,7 +446,6 @@ def render(narration, plan, images, output, category=24):
                 phase += speed * frame_count / FPS
                 base_label = "[timed]"
             elif clock_story and i in (0, 2, 3, 4):
-                from PIL import Image, ImageDraw
                 dial = Image.new("RGBA", (144, 144))
                 pen = ImageDraw.Draw(dial)
                 pen.ellipse((6, 6, 138, 138), fill=(22, 12, 24, 210), outline="#ff5349", width=6)
@@ -486,36 +487,12 @@ def render(narration, plan, images, output, category=24):
             # Keep the timed token stream, but render each distinct word once as
             # transparent Pillow PNGs; FFmpeg only switches the cached overlays.
             stream = active_captions(subs, words, segments, body_frames)
-            from .overlays import word_overlay_assets
-            assets = word_overlay_assets(stream, tmp / "word_overlays")
-            path_indexes = {}
-            for asset in assets.values():
-                for key in ("pop", "normal"):
-                    path = asset[key]
-                    if path not in path_indexes:
-                        path_indexes[path] = 2 + len(path_indexes)
-                        word_inputs.extend(["-loop", "1", "-framerate", str(FPS), "-i", path])
-            filters = [f"[0:v]settb=1/{FPS},setpts=N[base]"]
-            current = "base"
-            for i, token in enumerate(stream):
-                text = token["display_text"]
-                size = 136 if len(text) <= 9 else 118
-                asset = assets.get((text, size))
-                if not asset:
-                    continue
-                start, end = float(token["start"]), float(token["end"])
-                pop_end = min(end, start + 0.06)
-                pop_idx = path_indexes[asset["pop"]]
-                normal_idx = path_indexes[asset["normal"]]
-                filters.append(f"[{pop_idx}:v]format=rgba[pop{i}]")
-                filters.append(f"[{current}][pop{i}]overlay=x=0:y=1090:eof_action=repeat:"
-                               f"enable='between(t,{start:.6f},{pop_end:.6f})'[popmix{i}]")
-                filters.append(f"[{normal_idx}:v]format=rgba[steady{i}]")
-                filters.append(f"[popmix{i}][steady{i}]overlay=x=0:y=1100:eof_action=repeat:"
-                               f"enable='between(t,{pop_end:.6f},{end:.6f})'[mix{i}]")
-                current = f"mix{i}"
-            filters.append(f"[{current}]format=yuv420p[vout]")
-            caption_args = ["-filter_complex", ";".join(filters), "-map", "[vout]"]
+            track = overlays.word_overlay_sequence(stream, tmp / "word_overlays", total_frames)
+            word_inputs = ["-framerate", str(FPS), "-i", track]
+            y = ACTIVE_WORD["center"][1] - overlays.WORD_HEIGHT // 2
+            graph = (f"[0:v]settb=1/{FPS},setpts=N[base];"
+                     f"[base][2:v]overlay=x=0:y={y}:shortest=1,format=yuv420p[vout]")
+            caption_args = ["-filter_complex", graph, "-map", "[vout]"]
         else:
             stream = captions(narration, subs, category, plan, words, duration)
             caption_args = ["-vf", f"settb=1/{FPS},setpts=N,ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0"]
@@ -541,10 +518,10 @@ def render(narration, plan, images, output, category=24):
                     "tokens": stream}}
         if creative:
             manifest.update(subtitle_mode="single_word", subtitle_preset="metallic_png_overlay",
-                            font="Anton", speaker=None,
+                            font=font_name, speaker=None, timing_source=timing_source,
                             hook_timing={"start": 0, "end": 0, "persist": False,
                                          "design": "thumbnail_only"},
-                            word_stream={"y_ratio": 1220/HEIGHT, "tokens": stream,
+                            word_stream={"y_ratio": ACTIVE_WORD["center"][1]/HEIGHT, "tokens": stream,
                                          "case": "upper", "merge_short_function_words": False,
                                          "default_color": "white_to_steel_silver",
                                          "gradient_renderer": "pillow_transparent_word_png",

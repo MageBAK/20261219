@@ -22,23 +22,26 @@ class StoryRecoveryTests(unittest.TestCase):
                  "viewer_pulse": ["Should I reset my password?", question]}
         anchor = four_shots.focus_brief(brief, title)
         self.assertEqual(brief["facts"], [fact])
-        self.assertEqual(brief["viewer_pulse"], [question])
+        self.assertIn(question, brief["viewer_pulse"])
+        self.assertNotIn(question, brief["facts"])
         banner = source_banner("FORTNITE ATTACK", "PASSWORD NOW", hook, source_title=anchor)
         self.assertEqual(banner, ("ATTACK ON TITAN", "COSMETICS RETURN"))
-        lines = [hook, "A new message confirms the Fortnite cosmetics return.",
-                 "Password resets are tied to the cosmetics return.",
-                 "This security update protects players during the launch."]
+        lines = [hook, "You will find them in the item shop.",
+                 "The returning set includes the previously announced cosmetics.",
+                 "The announcement describes their return to the shop.",
+                 "One viewer asks who has been waiting for this return.",
+                 "That puts the crossover back in the item shop."]
         raw = {k: {"sentence": text, "visual_ref": "capture_3"}
                for k, text in zip(four_shots.ROLES, lines)}
         frames = {ref: {"subject": "person", "backdrop": "blue"} for ref in ("capture_1", "capture_3")}
         result = four_shots.direction(raw, brief, frames)
         self.assertNotRegex(result["narration"].lower(), "security|password|message")
         shots = result["shots"]
-        self.assertTrue(all(7 <= len(s["sentence"].split()) <= 11 for s in shots))
+        self.assertEqual([s["sentence"] for s in shots], lines)
         self.assertIn("cosmetics are officially returning", shots[0]["sentence"])
         self.assertIn("item shop", shots[1]["sentence"])
-        self.assertTrue(shots[3]["sentence"].startswith("One viewer asks"))
-        self.assertEqual([s["visual_ref"] for s in shots], ["capture_3", "capture_1"] * 2)
+        self.assertTrue(shots[4]["sentence"].startswith("One viewer asks"))
+        self.assertEqual([s["visual_ref"] for s in shots], ["capture_3", "capture_1"] * 3)
 
     def test_no_invented_date_or_reversed_polarity(self):
         fact = "The new expansion isn't confirmed for March."
@@ -83,14 +86,15 @@ class FrameRecoveryTests(unittest.TestCase):
             self.assertNotEqual(Path(rows[0]["path"]).read_bytes(), Path(rows[1]["path"]).read_bytes())
             self.assertFalse(rows[1]["layout"]["repeat_crop"])
 
-    def test_tall_portrait_moves_panel_below_head_but_above_captions(self):
+    def test_tall_portrait_keeps_thumbnail_title_at_top(self):
         obj = {"label": "person", "confidence": .7, "bbox": [290, 60, 350, 310]}
         profile = {"protect_head": creative_story.tall_portrait({"size": (480, 360),
                                                                  "visual_objects": [obj]})}
         y = overlays.banner_y(profile)
-        self.assertGreater(y, 460)
+        self.assertTrue(profile["protect_head"])
+        self.assertEqual(y, 190)
         self.assertLess(y + overlays.BANNER_SIZE[1], 900)
-        self.assertEqual(overlays.banner_y({}), 160)
+        self.assertEqual(overlays.banner_y({}), y)
         obj["label"] = "car"
         self.assertFalse(creative_story.tall_portrait({"size": (480, 360), "visual_objects": [obj]}))
 

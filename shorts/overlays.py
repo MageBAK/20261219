@@ -1,5 +1,6 @@
 """Speech-timed typography for vertical stories. No markup reaches the audio."""
 import json
+import math
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -8,13 +9,14 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from .fonts import font_path, main as prepare_fonts
 from .progress import log
-from .styles import FPS, WIDTH
+from .styles import ACTIVE_WORD, FPS, WIDTH
 from .timing import caption_groups, normalized
 
 FONT = "Anton"
 YELLOW = "#FFE600"
 BANNER_SIZE = (960, 300)
 BANNER_Y = 190
+WORD_HEIGHT = 288
 
 
 def prepare_type():
@@ -228,10 +230,9 @@ def metallic_word(text, size, path, *, pop=False):
     """Create one transparent Anton word plate with a continuous steel gradient."""
     from PIL import ImageChops, ImageFilter
 
-    prepare_type()
     font = face(size)
     canvas_size = (WIDTH, 240)
-    scale = 1.14 if pop else 1.0
+    scale = ACTIVE_WORD["pop_scale"] if pop else 1.0
     mask = Image.new("L", canvas_size, 0)
     draw = ImageDraw.Draw(mask)
     stroke = 8
@@ -244,7 +245,7 @@ def metallic_word(text, size, path, *, pop=False):
         mask = pop_canvas
     bbox = mask.getbbox()
     if not bbox:
-        Image.new("RGBA", canvas_size).save(path)
+        Image.new("RGBA", (WIDTH, WORD_HEIGHT)).save(path)
         return path
     # Build glyph fill separately from the expanded outline.
     glyph = Image.new("L", canvas_size, 0)
@@ -302,7 +303,10 @@ def metallic_word(text, size, path, *, pop=False):
     hi = Image.new("RGBA", mask.size, (255,255,255,0))
     hi.putalpha(highlight)
     result = Image.alpha_composite(result, hi)
-    result.save(path, compress_level=1)
+    # Both states must have the same dimensions and baseline for image2.
+    plate = Image.new("RGBA", (WIDTH, WORD_HEIGHT))
+    plate.paste(result, (0, (WORD_HEIGHT - result.height) // 2))
+    plate.save(path, compress_level=1)
     return path
 
 
@@ -314,7 +318,7 @@ def word_overlay_assets(words, directory):
         text = str(word.get("display_text") or word.get("text") or "").upper()
         if not text:
             continue
-        size = 136 if len(text) <= 9 else 118
+        size = word.get("font_size") or (136 if len(text) <= 9 else 118)
         key = (text, size)
         if key not in unique:
             stem = f"word_{len(unique):03d}"
@@ -324,3 +328,20 @@ def word_overlay_assets(words, directory):
             metallic_word(text, size, pop, pop=True)
             unique[key] = {"normal": normal, "pop": pop, "size": size}
     return unique
+
+
+def word_overlay_sequence(tokens, directory, total_frames):
+    """Feed one transparent track to FFmpeg, reusing the cached word plates."""
+    assets = word_overlay_assets(tokens, directory)
+    blank = directory / "blank.png"
+    Image.new("RGBA", (WIDTH, WORD_HEIGHT)).save(blank, compress_level=1)
+    frames = [blank] * total_frames
+    pop_frames = math.ceil(ACTIVE_WORD["pop_ms"] * FPS / 1000)
+    for token in tokens:
+        asset = assets[token["display_text"], token["font_size"]]
+        start = token["start_frame"]
+        for frame in range(start, min(token["end_frame"], total_frames)):
+            frames[frame] = asset["pop" if frame - start < pop_frames else "normal"]
+    for index, path in enumerate(frames):
+        os.link(path, directory / f"{index:06d}.png")
+    return directory / "%06d.png"

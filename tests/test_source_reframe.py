@@ -50,14 +50,15 @@ class SourceReframeTests(unittest.TestCase):
     def test_scene_frames_reuse_original_and_captures(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            captures = root / "captures"
-            captures.mkdir()
             Image.new("RGB", (1280, 720), "#8A3020").save(root / "original_thumbnail.png")
             for index in (1, 2, 3):
                 Image.new("RGB", (1280, 720), (index * 30, 80, 120)).save(
-                    captures / f"capture_{index}.png")
+                    root / f"capture_{index}.png")
             output = root / "video_images"
-            records = create_scene_frames(root, output, count=4)
+            specs = [{"visual_ref": ref} for ref in ("original", "capture_1", "capture_2", "capture_3")]
+            with patch("shorts.source_reframe.artifact_read", return_value={}), \
+                 patch("shorts.source_reframe.artifact_write"):
+                records = create_scene_frames(root, output, count=4, scene_specs=specs)
             self.assertEqual(len(records), 4)
             self.assertEqual([p.name for p in sorted(output.glob("*.png"))],
                              ["01.png", "02.png", "03.png", "04.png"])
@@ -67,6 +68,28 @@ class SourceReframeTests(unittest.TestCase):
             self.assertEqual([row["source"] for row in records],
                              ["original_thumbnail.png", "capture_1.png",
                               "capture_2.png", "capture_3.png"])
+
+    def test_letterbox_retains_text_when_no_object_is_detected(self):
+        image = Image.new("RGB", (320, 180), "red")
+        sources = [("capture_2.png", image, {"text_objects": [{"bbox": [0, 0, 160, 90]}]})]
+        with tempfile.TemporaryDirectory() as tmp, patch(
+                "shorts.source_reframe.source_images", return_value=sources), patch("shorts.source_reframe.audit"):
+            row, = create_scene_frames(tmp, Path(tmp) / "guides", 1, [{"visual_ref": "capture_2"}],
+                                       size=(90, 160))
+            self.assertEqual(row["layout"]["mode"], "blur_letterbox")
+            self.assertEqual(row["layout"]["ocr_overlap"], .25)
+            self.assertFalse(row["text_objects_avoided"])
+
+    def test_subject_too_wide_for_a_portrait_window_keeps_the_full_frame(self):
+        image = Image.new("RGB", (480, 360), "navy")
+        obj = {"label": "figure", "confidence": .79, "bbox": [135, 74, 476, 315]}
+        sources = [("capture_1.png", image, {"visual_objects": [obj]})]
+        with tempfile.TemporaryDirectory() as tmp, patch(
+                "shorts.source_reframe.source_images", return_value=sources), patch("shorts.source_reframe.audit"):
+            row, = create_scene_frames(tmp, tmp, 1, [{"visual_ref": "capture_1"}], size=(90, 160))
+            self.assertEqual(row["layout"]["mode"], "blur_letterbox")
+            self.assertEqual(row["layout"]["crop_box"], [0, 0, 480, 360])
+            self.assertTrue(row["text_objects_avoided"])
 
     def test_scene_pool_interleaves_frames_before_reusing_one(self):
         with tempfile.TemporaryDirectory() as temp:

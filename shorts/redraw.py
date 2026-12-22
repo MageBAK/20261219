@@ -30,14 +30,13 @@ def redraw_prompt(shot, tokenizer=None):
             style += ", detailed scales"
     else:
         style = medium or "cinematic composition"
-    narration_action = shot.get("narration", "")
     identity = (f"same recurring main subject, consistent appearance: {story_subject}"
                 if story_subject else "")
     shared_environment = (f"same story environment: {story_environment}"
                           if story_environment else "")
     # Put the recurring subject and full-frame visibility ahead of optional style details.
     subject_guard = "main subject fully visible, centered, unobstructed, not cropped"
-    fragments = [identity, subject, subject_guard, narration_action, v.get("environment"),
+    fragments = [identity, subject, subject_guard, v.get("environment"),
                  shared_environment, style, v.get("lighting"), v.get("materials"),
                  v.get("geometry_style"), v.get("rendering_style"), v.get("colors"),
                  v.get("effects"), shot.get("framing")]

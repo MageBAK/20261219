@@ -167,19 +167,21 @@ def prepare_visuals():
     images = ([("original", original)] if original is not None else []) + [
         ("capture_" + str(c["index"]), c["image"]) for c in captures]
     from .source_reframe import source_images
-    # Offer Qwen only frames the compositor can resolve, in source order.
+    # Offer Qwen only frames the compositor can resolve, in ranked order.
     usable = source_images(OUT) if images else []
-    by_ref = {("original" if name == "original_thumbnail.png" else Path(name).stem): analysis
-              for name, _, analysis in usable}
-    if images and not by_ref:
-        raise FileNotFoundError("No usable source frames for Img2Img")
-    # Keep the detector-confidence/visual-quality ranking from source_images all
-    # the way into VLM observations and story visual_ref selection.
+    # Filenames include ".png" on disk. Both the VLM and the story use logical refs.
     image_by_name = dict(images)
-    images = [(name, image_by_name[name]) for name, _, _ in usable if name in image_by_name]
+    by_ref = {}
+    for filename, _, analysis in usable:
+        ref = "original" if filename == "original_thumbnail.png" else Path(filename).stem
+        if ref in image_by_name:
+            by_ref[ref] = analysis
+    if not by_ref:
+        raise FileNotFoundError("No usable source frames for Img2Img")
+    images = [(ref, image_by_name[ref]) for ref in by_ref]
     ocr_objects = {name: item["text_objects"] for name, item in by_ref.items()}
     observations = describe(images)
-    # A failed observation can still use a prominent detector category, never an identity.
+    # Detector boxes can guide a crop, but a class guess must not become the story subject.
     from .four_shots import palette
     for name, image in images:
         entry = observations.get(name)
@@ -194,18 +196,6 @@ def prepare_visuals():
             background = palette(image.convert("RGB"), exclude=mask)
             if background:
                 entry["backdrop"] = background[0]
-        w, h = analysis.get("size", (1, 1))
-        candidates = []
-        for obj in analysis.get("visual_objects", []):
-            x1, y1, x2, y2 = obj["bbox"]
-            area = (x2-x1)*(y2-y1)/max(1, w*h)
-            if obj["confidence"] >= .5 and area >= .045:
-                candidates.append((area*obj["confidence"], obj["label"]))
-        if candidates:
-            label = max(candidates)[1]
-            entry["physical"]["subject_geometry"] = label
-            entry["subject_source"] = "object_detector"
-            audit("detector_subject", frame=name, label=label)
     excluded_ocr = re.compile(
         r"\b(?:creator\s*code|use\s+code|discount\s*code|promo\s*code|"
         r"subscribe|follow\s+(?:me|us)|like\s+and\s+subscribe|"
@@ -254,7 +244,11 @@ def create_story():
     }
     integrated["viewer_pulse"] = [v for v in integrated["viewer_pulse"] if v] if isinstance(integrated["viewer_pulse"], list) else []
     integrated["uncertainties"] = [v for v in integrated["uncertainties"] if v] if isinstance(integrated["uncertainties"], list) else ([integrated["uncertainties"]] if integrated["uncertainties"] else [])
-    integrated["facts"] = list(dict.fromkeys(integrated["facts"]))
+    # If the same line was returned in both pools, keep comment-only text attributed.
+    reactions = {line.casefold() for line in integrated["viewer_pulse"]}
+    description = clean_editorial_text(snippet.get("description") or "").casefold()
+    integrated["facts"] = [fact for fact in dict.fromkeys(integrated["facts"])
+                           if fact.casefold() not in reactions or fact.casefold() in description]
     anchor = snippet.get("title") or ""
     write("creative_brief.json", integrated)
     # Keep the original source title available to local validators, not to the

@@ -19,7 +19,7 @@ def direct_shots(story, thumbnail, segments):
     scenes = []
     for i, segment in enumerate(segments):
         shot = shots[i] if i < len(shots) else {}
-        if "visual" in shot or story.get("mode") == "four_shots":
+        if "visual" in shot or story.get("mode") == "six_shots":
             selected = visual_direction(shot, profile)
             visual = selected.get("visual") or {}
             scenes.append({"role": shot["role"], **selected,
@@ -47,7 +47,7 @@ def plan():
     story = artifact_read("creative_story.json", {})
     thumbnail = artifact_read("scene_visual.json", {})
     from .timing import directed_segments
-    directed = story.get("mode") == "four_shots"
+    directed = story.get("mode") == "six_shots"
     if directed and len(story.get("shots") or []) != 6:
         raise RuntimeError("Creative story must contain exactly six narration-aligned shots")
     segments = (directed_segments([s["sentence"] for s in story["shots"]]) if directed
@@ -79,11 +79,12 @@ def render_video():
     # Keep only the seven deliverable PNGs: one finished thumbnail and six scene images.
     for intermediate in (OUT / "thumbnail_native.png", OUT / "thumbnail_scene.png", *OUT.glob("scene_native_*.png")):
         intermediate.unlink(missing_ok=True)
-    prepare_speech(data["narration"], OUT, category, target_seconds=30.0)
+    target = data["plan"].get("narration_target_seconds")
+    prepare_speech(data["narration"], OUT, category, target_seconds=target)
     timing = artifact_read("speech_timing.json", {})
     if timing.get("engine") == "silent":
         raise RuntimeError("Speech synthesis failed")
-    if abs(float(timing.get("duration", 0)) - 30.0) > 0.05:
+    if target is not None and abs(float(timing.get("duration", 0)) - target) > 0.05:
         raise RuntimeError("Narration audio did not meet the 30-second target")
     os.environ["SHORTS_SYNTH_MUSIC"] = "1"
     render(data["narration"], data["plan"], OUT, OUT, category)

@@ -169,6 +169,10 @@ def analyze_frame(image):
             "ui_like": ui_like, "foreground_mask": mask}
 
 
+def _intersection(a, b):
+    return max(0, min(a[2], b[2])-max(a[0], b[0])) * max(0, min(a[3], b[3])-max(a[1], b[1]))
+
+
 def _crop_around_object(image, obj, text_objects, zoom=1.0, previous=()):
     """Choose a portrait crop, favoring subject coverage, clear edges and then centering."""
     w, h = image.size
@@ -183,22 +187,20 @@ def _crop_around_object(image, obj, text_objects, zoom=1.0, previous=()):
     contextual = min(height, max(minimum*1.55, height*.80))
     height = min(height, max(1, round(max(minimum*1.06, contextual/zoom))))
     width = max(1, min(w, round(height*9/16)))
-    def intersection(a, b):
-        return max(0, min(a[2], b[2])-max(a[0], b[0])) * max(0, min(a[3], b[3])-max(a[1], b[1]))
     choices = []
     for dx in (0, -.08, .08, -.18, .18, -.32, .32):
         for dy in (0, -.10, .10, -.22, .22, -.35, .35):
             left = max(0, min(w-width, round(cx-width/2+dx*width)))
             top = max(0, min(h-height, round(cy-height/2+dy*height)))
             box = (left, top, left+width, top+height)
-            overlap = sum(intersection(box, t["bbox"]) for t in text_objects)/(width*height)
+            overlap = sum(_intersection(box, t["bbox"]) for t in text_objects)/(width*height)
             distance = abs(left + width/2 - cx)/width + abs(top + height/2 - cy)/height
             # Prefer a distinct view after preserving subject coverage and avoiding type.
-            similarity = max((intersection(box, prior) / max(
+            similarity = max((_intersection(box, prior) / max(
                 width*height, (prior[2]-prior[0])*(prior[3]-prior[1]))
                 for prior in previous), default=0.)
             penalty = similarity if similarity >= .90 else 0.
-            choices.append(((-intersection(box, obj["bbox"]), overlap, penalty, distance), box))
+            choices.append(((-_intersection(box, obj["bbox"]), overlap, penalty, distance), box))
     score, box = min(choices)
     return box, round(score[1], 5)
 
@@ -311,11 +313,11 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
                 break
 
     if has_subject_box:
-        # Keep the detected subject's top edge below 28% of the final portrait.
+        # Leave 28% headroom where possible without cutting off the subject below.
         # When the source itself has insufficient headroom, extend its top edge with
         # a blurred, color-matched strip rather than clipping or generating the subject.
         crop_height = crop[3] - crop[1]
-        required_top = round(box[1] - crop_height*.28)
+        required_top = max(round(box[1] - crop_height*.28), round(box[3]) - crop_height)
         headroom_padding = max(0, -required_top)
         adjusted_top = max(0, required_top)
         headroom_ratio = round((box[1] - required_top) / max(1, crop_height), 4)
@@ -328,8 +330,8 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
                 expanded = Image.new("RGB", (width, height + headroom_padding))
                 expanded.paste(edge, (0, 0))
                 expanded.paste(content, (0, headroom_padding))
-                crop_image = expanded.crop((crop[0], adjusted_top + headroom_padding,
-                                            crop[2], adjusted_top + headroom_padding + crop_height))
+                # The original image starts below the padding in the expanded canvas.
+                crop_image = expanded.crop((crop[0], 0, crop[2], crop_height))
             else:
                 crop_image = content.crop((crop[0], adjusted_top,
                                            crop[2], adjusted_top + crop_height))
@@ -343,6 +345,9 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
         crop_image = content.crop(crop)
         headroom_ratio = None
         headroom_padding = 0
+    # Headroom can change which OCR regions are visible after the initial search.
+    area = (crop[2] - crop[0]) * (crop[3] - crop[1])
+    overlap = sum(_intersection(crop, item["bbox"]) for item in text) / max(1, area)
     crop = [crop[0], crop[1]+top, crop[2], crop[3]+top]
     frame = ImageOps.fit(crop_image, size, method=Image.Resampling.LANCZOS)
     if horizontal_flip:
@@ -354,7 +359,7 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
     return (frame, layout) if return_layout else frame
 
 
-def blur_letterbox(image, *, size=SIZE, return_layout=False):
+def blur_letterbox(image, *, size=SIZE, text_objects=(), return_layout=False):
     """Preserve the complete source frame over a blurred, color-matched portrait backdrop."""
     image = ImageOps.exif_transpose(image).convert("RGB")
     background = ImageOps.fit(image, size, method=Image.Resampling.LANCZOS)
@@ -367,7 +372,9 @@ def blur_letterbox(image, *, size=SIZE, return_layout=False):
     edge = max(8, round(min(foreground.size)*.025))
     mask = mask.filter(ImageFilter.GaussianBlur(edge))
     background.paste(foreground, (x, y), mask)
-    layout = {"mode": "blur_letterbox", "crop_box": [0, 0, image.width, image.height],
+    crop = [0, 0, image.width, image.height]
+    overlap = sum(_intersection(crop, item["bbox"]) for item in text_objects) / (image.width * image.height)
+    layout = {"mode": "blur_letterbox", "crop_box": crop, "ocr_overlap": overlap,
               "source_size": list(image.size), "guide_size": list(size),
               "visual_object": None, "horizontal_flip": False}
     return (background, layout) if return_layout else background
@@ -491,6 +498,7 @@ def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None, *, siz
     """Bind each scene to its selected VLM frame and best observed subject box."""
     output_dir,image_dir=Path(output_dir),Path(image_dir)
 
+    image_dir.mkdir(parents=True, exist_ok=True)
     sources=source_images(output_dir)
     if not sources:
         raise FileNotFoundError("No visually usable source frames; UI/error screens were rejected")
@@ -547,10 +555,11 @@ def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None, *, siz
         else:
             zoom = 1.0
             flip = False
-        if obj is None:
-            # A detector miss is not permission to crop an arbitrary mask or empty background.
-            # Preserve the full source frame and let the blurred portrait surround fill the canvas.
-            frame, layout = blur_letterbox(source, size=size, return_layout=True)
+        # A portrait window cannot contain a subject wider than its maximum width.
+        # Preserve the complete frame in that case and when detection missed.
+        if not box or box[2] - box[0] > round(source.height * 9 / 16):
+            frame, layout = blur_letterbox(source, size=size, return_layout=True,
+                                           text_objects=analysis.get("text_objects", []))
         else:
             frame, layout = reframe(source, prefer_right=index%2 == 1, previous=prior,
                                     zoom=zoom, horizontal_flip=flip, size=size,
