@@ -305,7 +305,7 @@ def source_images(output_dir):
                 analysis = {k:v for k,v in cached.items()
                             if k in ("size","text_objects","visual_objects","text_area_ratio","ui_like")}
                 mask_path = mask_dir/(path.stem+".png")
-                analysis["foreground_mask"] = Image.open(mask_path).convert("L") if mask_path.is_file() else None
+                analysis["foreground_mask"] = Image.open(mask_path).convert("L").copy() if mask_path.is_file() else None
             else:
                 analysis = analyze_frame(frame)
             quality = frame_quality(frame, analysis)
