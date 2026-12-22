@@ -203,8 +203,8 @@ def active_captions(path, words, segments, frame_count):
     cx, cy = spec["center"]
     scale_y, outline, spacing = spec["scale_y"], spec["outline"], spec["spacing"]
     pop = spec["pop_scale"]
-    transition = (rf"\\fscx{100*pop:g}\\fscy{scale_y*pop:g}"
-                  rf"\\t(0,{spec['pop_ms']},\\fscx100\\fscy{scale_y})")
+    transition = (rf"\fscx{100*pop:g}\fscy{scale_y*pop:g}"
+                  rf"\t(0,{spec['pop_ms']},\fscx100\fscy{scale_y})")
     width = WIDTH - 2 * (spec["margin"] + outline + 10)
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -226,7 +226,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     for word in words:
         if word["start"] >= frame_count / FPS or word["end"] <= 0:
             continue
-        clean = re.sub(r"\\{\\\\[^}]*\\}|[\\\\{}]", "", word["text"])
+        clean = re.sub(r"\{\\[^}]*\}|[\\{}]", "", word["text"])
         parts = [part.strip('.,!?;:"“”()[]…') for part in clean.split()]
         parts = [part for part in parts if any(c.isalnum() for c in part)]
         for i, part in enumerate(parts):
@@ -243,8 +243,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         latest = frame_count - len(tokens) + i
         starts.append(max(earliest, min(round(token["start"] * FPS), latest)))
 
-    # libass does not reliably implement \u005c1vc. Use adjacent clipped ASS
-    # color bands instead; each band is rendered by libass itself.
+    # libass does not reliably implement \1vc. Adjacent clipped ASS color bands
+    # provide the same vertical gradient using supported clip and primary-color tags.
     bands = 16
     events = []
     for i, token in enumerate(tokens):
@@ -260,10 +260,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         cap = 136 if len(text) <= 9 else 118
         size = min(cap, max(1, math.floor(
             sum(font.getmetrics()) * width / (pop * max(1, advance)))))
-        # The clipping bands follow the full glyph box, including Anton's tall caps.
         glyph_height = max(1, round(size * 1.18))
         top = round(cy - glyph_height / 2)
-        bottom = top + glyph_height
         timing = f"{clock(start)},{clock(end)}"
         for band in range(bands):
             ratio = band / max(1, bands - 1)
@@ -272,10 +270,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             color = ass_color("#{0:02X}{1:02X}{2:02X}".format(*rgb))
             y1 = top + (glyph_height * band // bands)
             y2 = top + (glyph_height * (band + 1) // bands)
-            tags = (rf"\\an5\\pos({cx},{cy})\\fs{size}\\clip(0,{y1},{WIDTH},{y2})"
-                    + rf"\\1c{color}" + transition)
+            tags = (rf"\an5\pos({cx},{cy})\fs{size}\clip(0,{y1},{WIDTH},{y2})"
+                    + rf"\1c{color}" + transition)
             events.append(f"Dialogue: 0,{timing},Word,,0,0,0,,"
-                          + "{" + tags + "}" + text + "\\n")
+                          + "{" + tags + "}" + text + "\n")
         token.update(start_frame=start, end_frame=end, center=[cx, cy], font_size=size,
                      gradient="white_to_steel_silver", gradient_bands=bands)
     path.write_text(header + "".join(events), encoding="utf-8")
