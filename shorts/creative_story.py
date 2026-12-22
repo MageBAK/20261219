@@ -94,7 +94,7 @@ def main():
                     key=lambda v: (v.get("width") or 0) * (v.get("height") or 0), reverse=True)
                     if v.get("url")), "")}
     original, url, base = download_source(metadata)
-    captures = download_captures(base)
+    captures = download_captures(base, metadata.get("video_id"))
     images = ([("original", original)] if original is not None else []) + [
         ("capture_" + str(c["index"]), c["image"]) for c in captures]
     observations = describe(images)
