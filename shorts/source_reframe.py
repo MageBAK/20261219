@@ -285,6 +285,7 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
     if not box and foreground_mask is not None:
         mask = foreground_mask.crop(bounds).point(lambda p: 255 if p > 128 else 0)
         box = mask.getbbox()
+    has_subject_box = box is not None
     if not box:
         # A low-confidence detector result is not a crop anchor. Use the central
         # 20–80% source region and let the portrait crop retain its center.
@@ -304,32 +305,38 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
             if not overlap:
                 break
 
-    # Keep the detected subject's top edge below 28% of the final portrait.
-    # When the source itself has insufficient headroom, extend its top edge with
-    # a blurred, color-matched strip rather than clipping or generating the subject.
-    crop_height = crop[3] - crop[1]
-    required_top = round(box[1] - crop_height*.28)
-    headroom_padding = max(0, -required_top)
-    adjusted_top = max(0, required_top)
-    headroom_ratio = round((box[1] - required_top) / max(1, crop_height), 4)
-    if crop[1] > required_top:
-        if headroom_padding:
-            edge = content.crop((0, 0, width, 1)).resize(
-                (width, headroom_padding), Image.Resampling.BICUBIC)
-            edge = edge.filter(ImageFilter.GaussianBlur(
-                radius=min(36, max(8, headroom_padding/3))))
-            expanded = Image.new("RGB", (width, height + headroom_padding))
-            expanded.paste(edge, (0, 0))
-            expanded.paste(content, (0, headroom_padding))
-            crop_image = expanded.crop((crop[0], adjusted_top + headroom_padding,
-                                        crop[2], adjusted_top + headroom_padding + crop_height))
+    if has_subject_box:
+        # Keep the detected subject's top edge below 28% of the final portrait.
+        # When the source itself has insufficient headroom, extend its top edge with
+        # a blurred, color-matched strip rather than clipping or generating the subject.
+        crop_height = crop[3] - crop[1]
+        required_top = round(box[1] - crop_height*.28)
+        headroom_padding = max(0, -required_top)
+        adjusted_top = max(0, required_top)
+        headroom_ratio = round((box[1] - required_top) / max(1, crop_height), 4)
+        if crop[1] > required_top:
+            if headroom_padding:
+                edge = content.crop((0, 0, width, 1)).resize(
+                    (width, headroom_padding), Image.Resampling.BICUBIC)
+                edge = edge.filter(ImageFilter.GaussianBlur(
+                    radius=min(36, max(8, headroom_padding/3))))
+                expanded = Image.new("RGB", (width, height + headroom_padding))
+                expanded.paste(edge, (0, 0))
+                expanded.paste(content, (0, headroom_padding))
+                crop_image = expanded.crop((crop[0], adjusted_top + headroom_padding,
+                                            crop[2], adjusted_top + headroom_padding + crop_height))
+            else:
+                crop_image = content.crop((crop[0], adjusted_top,
+                                           crop[2], adjusted_top + crop_height))
+            crop = [crop[0], required_top, crop[2], required_top + crop_height]
         else:
-            crop_image = content.crop((crop[0], adjusted_top,
-                                       crop[2], adjusted_top + crop_height))
-        crop = [crop[0], required_top, crop[2], required_top + crop_height]
+            crop_image = content.crop(crop)
+            headroom_ratio = round((box[1] - crop[1]) / max(1, crop_height), 4)
+            headroom_padding = 0
     else:
+        # A center crop is not a detected subject; do not push the whole frame down.
         crop_image = content.crop(crop)
-        headroom_ratio = round((box[1] - crop[1]) / max(1, crop_height), 4)
+        headroom_ratio = None
         headroom_padding = 0
     crop = [crop[0], crop[1]+top, crop[2], crop[3]+top]
     frame = ImageOps.fit(crop_image, size, method=Image.Resampling.LANCZOS)
