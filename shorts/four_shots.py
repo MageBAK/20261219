@@ -545,10 +545,25 @@ def visual_direction(shot, profile):
     ref = shot.get("visual_ref")
     frames = profile.get("frames", {})
     if frames:
-        visual = frames.get(ref) or {}
+        visual = dict(frames.get(ref) or {})
     else:
-        visual = {"art_medium": profile.get("art_medium"), "lighting": profile.get("lighting_mood"),
-                  "subject": profile.get("character_appearance"), "environment": profile.get("environment")}
+        visual = {}
+    # A missing per-frame visual_object must not erase the story's shared subject.
+    # Rehydrate only profile-level observations already present in the input.
+    profile_fallbacks = {
+        "art_medium": profile.get("art_medium"),
+        "lighting": profile.get("lighting_mood"),
+        "subject": profile.get("character_appearance"),
+        "environment": profile.get("environment"),
+        "materials": profile.get("materials"),
+        "colors": profile.get("colors"),
+        "geometry_style": profile.get("geometry_style"),
+        "rendering_style": profile.get("rendering_style"),
+        "effects": profile.get("visual_effects"),
+    }
+    for key, value in profile_fallbacks.items():
+        if not visual.get(key) and isinstance(value, str) and value.strip():
+            visual[key] = value.strip()
     focus = shot.get("focus")
     framing = shot.get("framing")
     return {"visual_ref": ref, "visual": visual,
