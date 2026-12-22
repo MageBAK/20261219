@@ -1,16 +1,108 @@
-"""Reuse original YouTube imagery as polished 9:16 assets; never synthesize replacement scenes."""
+"""Reuse valid source-video frames and detected subjects as 9:16 assets; never synthesize scenes."""
 from pathlib import Path
+import json
+import subprocess
 
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps, ImageStat
 
-
 SIZE = (1080, 1920)
+_DETECTOR = None
+
+
+def _metrics(image):
+    small = image.convert("RGB").resize((96, 96))
+    gray = small.convert("L")
+    edges = ImageStat.Stat(gray.filter(ImageFilter.FIND_EDGES)).mean[0]
+    saturation = ImageStat.Stat(ImageEnhance.Color(small).enhance(1.0)).stddev
+    colorfulness = sum(saturation) / 3
+    contrast = sum(ImageStat.Stat(gray).stddev)
+    return edges, colorfulness, contrast
+
+
+def _ocr_text_ratio(image):
+    """Estimate the fraction of a frame occupied by readable UI/text using installed Tesseract."""
+    try:
+        import io
+        sample = ImageOps.contain(image.convert("RGB"), (640, 640))
+        data = io.BytesIO()
+        sample.save(data, format="PNG")
+        result = subprocess.run(
+            ["tesseract", "stdin", "stdout", "--psm", "11", "tsv"],
+            input=data.getvalue(), capture_output=True, timeout=12, check=True)
+        rows = result.stdout.decode("utf-8", errors="replace").splitlines()[1:]
+        boxes = []
+        for row in rows:
+            fields = row.split("\t")
+            if len(fields) < 12:
+                continue
+            try:
+                confidence = float(fields[10])
+                left, top, width, height = map(int, fields[6:10])
+            except (ValueError, IndexError):
+                continue
+            if confidence >= 45 and width > 0 and height > 0:
+                boxes.append((left, top, left + width, top + height))
+        if not boxes:
+            return 0.0, 0
+        area = sum((r-l)*(b-t) for l,t,r,b in boxes)
+        return min(1.0, area / max(1, sample.width * sample.height)), len(boxes)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return 0.0, 0
+
+
+def frame_quality(image):
+    """Reject text-heavy, low-visual-content UI frames; retain colorful gameplay."""
+    edges, colorfulness, contrast = _metrics(image)
+    text_ratio, text_count = _ocr_text_ratio(image)
+    score = edges * 0.42 + colorfulness * 0.24 + contrast * 0.34 - text_ratio * 180
+    ui_like = text_count >= 5 and text_ratio >= 0.055 and colorfulness < 62
+    low_detail = edges < 3.2 and colorfulness < 22 and contrast < 24
+    return {"score": round(score, 2), "text_ratio": round(text_ratio, 4),
+            "text_count": text_count, "edges": round(edges, 2),
+            "colorfulness": round(colorfulness, 2), "ui_like": ui_like,
+            "usable": not ui_like and not low_detail}
 
 
 def _saliency_score(image):
     gray = image.convert("L")
     edges = gray.filter(ImageFilter.FIND_EDGES)
     return ImageStat.Stat(edges).mean[0] + 0.22 * ImageStat.Stat(gray).stddev[0]
+
+
+def _detected_subject_boxes(image):
+    """Return person boxes from a small COCO detector; gracefully fall back when unavailable."""
+    global _DETECTOR
+    try:
+        import torch
+        from transformers import AutoImageProcessor, AutoModelForObjectDetection
+        if _DETECTOR is None:
+            model_id = "hustvl/yolos-tiny"
+            processor = AutoImageProcessor.from_pretrained(model_id)
+            model = AutoModelForObjectDetection.from_pretrained(model_id).eval()
+            _DETECTOR = (processor, model)
+        processor, model = _DETECTOR
+        inputs = processor(images=image.convert("RGB"), return_tensors="pt")
+        with torch.inference_mode():
+            outputs = model(**inputs)
+        target_sizes = torch.tensor([image.size[::-1]])
+        results = processor.post_process_object_detection(
+            outputs, threshold=0.55, target_sizes=target_sizes)[0]
+        boxes = []
+        for score, label, box in zip(results["scores"], results["labels"], results["boxes"]):
+            label_name = str(model.config.id2label.get(int(label), "")).casefold()
+            if label_name != "person":
+                continue
+            left, top, right, bottom = [int(v) for v in box.tolist()]
+            w, h = right-left, bottom-top
+            if w < image.width * 0.035 or h < image.height * 0.08:
+                continue
+            pad_x, pad_y = int(w * 0.28), int(h * 0.18)
+            bounds = (max(0, left-pad_x), max(0, top-pad_y),
+                      min(image.width, right+pad_x), min(image.height, bottom+pad_y))
+            boxes.append((float(score), bounds))
+        return [box for _, box in sorted(boxes, reverse=True)[:4]]
+    except Exception:
+        return []
 
 
 def _best_portrait_crop(image, prefer_right=False):
@@ -39,33 +131,42 @@ def _best_portrait_crop(image, prefer_right=False):
     return image.crop((left, 0, left + target_width, height))
 
 
-def reframe(image, *, prefer_right=False, zoom=1.0):
-    """Create a vertical frame with smart crop or a blurred full-frame letterbox."""
+def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None):
+    """Create a vertical frame around a detected subject or preserve the full source frame."""
     image = ImageOps.exif_transpose(image).convert("RGB")
     image = ImageEnhance.Color(image).enhance(1.06)
     image = ImageEnhance.Contrast(image).enhance(1.04)
-    if image.width / image.height <= 9 / 16:
-        crop = image
-    else:
-        crop = _best_portrait_crop(image, prefer_right=prefer_right)
-    if crop is not None:
-        if zoom > 1:
-            w, h = crop.size
-            nw, nh = round(w / zoom), round(h / zoom)
-            crop = crop.crop(((w-nw)//2, (h-nh)//2, (w+nw)//2, (h+nh)//2))
-        foreground = ImageOps.fit(crop, SIZE, method=Image.Resampling.LANCZOS)
+    if subject_box:
+        crop = image.crop(subject_box)
+        # Expand toward portrait dimensions while keeping the detected subject in frame.
+        w, h = crop.size
+        target_h = max(h, int(w * 16 / 9))
+        target_w = max(w, int(h * 9 / 16))
+        canvas_crop = Image.new("RGB", (target_w, target_h), (0, 0, 0))
+        canvas_crop.paste(crop, ((target_w-w)//2, (target_h-h)//2))
+        foreground = ImageOps.fit(canvas_crop, SIZE, method=Image.Resampling.LANCZOS)
         canvas = foreground
     else:
-        background = ImageOps.fit(image, SIZE, method=Image.Resampling.LANCZOS)
-        background = background.filter(ImageFilter.GaussianBlur(25))
-        background = ImageEnhance.Brightness(background).enhance(0.48)
-        foreground = ImageOps.contain(image, (SIZE[0], 650), method=Image.Resampling.LANCZOS)
-        y = 790 - foreground.height // 2
-        canvas = background
-        canvas.paste(foreground, ((SIZE[0]-foreground.width)//2, y))
+        if image.width / image.height <= 9 / 16:
+            crop = image
+        else:
+            crop = _best_portrait_crop(image, prefer_right=prefer_right)
+        if crop is not None:
+            if zoom > 1:
+                w, h = crop.size
+                nw, nh = round(w / zoom), round(h / zoom)
+                crop = crop.crop(((w-nw)//2, (h-nh)//2, (w+nw)//2, (h+nh)//2))
+            canvas = ImageOps.fit(crop, SIZE, method=Image.Resampling.LANCZOS)
+        else:
+            background = ImageOps.fit(image, SIZE, method=Image.Resampling.LANCZOS)
+            background = background.filter(ImageFilter.GaussianBlur(25))
+            background = ImageEnhance.Brightness(background).enhance(0.48)
+            foreground = ImageOps.contain(image, (SIZE[0], 650), method=Image.Resampling.LANCZOS)
+            y = 790 - foreground.height // 2
+            canvas = background
+            canvas.paste(foreground, ((SIZE[0]-foreground.width)//2, y))
     canvas = ImageEnhance.Sharpness(canvas).enhance(1.12)
     canvas = canvas.filter(ImageFilter.UnsharpMask(radius=1.4, percent=75, threshold=4))
-    # Protect the banner and lower caption lanes with subtle, feathered dimming.
     shade = Image.new("RGBA", SIZE, (0, 0, 0, 0))
     pixels = shade.load()
     for y in range(SIZE[1]):
@@ -79,35 +180,58 @@ def reframe(image, *, prefer_right=False, zoom=1.0):
 
 
 def source_images(output_dir):
-    """Load the original thumbnail and highest-quality downloaded captures in stable order."""
+    """Load only visually useful source frames; remove login/error screens when OCR detects them."""
     output_dir = Path(output_dir)
-    candidates = []
-    for path in [output_dir / "original_thumbnail.png",
-                 *(output_dir / "captures" / f"capture_{i}.png" for i in (1, 2, 3))]:
-        if path.is_file():
-            try:
-                with Image.open(path) as image:
-                    candidates.append((path.name, image.convert("RGB").copy()))
-            except (OSError, ValueError):
-                continue
-    return candidates
+    candidates, rejected = [], []
+    paths = [output_dir / "original_thumbnail.png",
+             *(output_dir / "captures" / f"capture_{i}.png" for i in range(1, 13))]
+    for path in paths:
+        if not path.is_file():
+            continue
+        try:
+            with Image.open(path) as image:
+                frame = image.convert("RGB").copy()
+            quality = frame_quality(frame)
+            record = {"name": path.name, **quality}
+            if quality["usable"]:
+                candidates.append((path.name, frame, quality["score"]))
+            else:
+                rejected.append(record)
+        except (OSError, ValueError):
+            continue
+    candidates.sort(key=lambda item: item[2], reverse=True)
+    source_images.last_rejected = rejected
+    source_images.last_quality = [{"name": n, "score": s} for n, _, s in candidates]
+    return [(name, image) for name, image, _ in candidates]
+
+
+source_images.last_rejected = []
+source_images.last_quality = []
 
 
 def create_scene_frames(output_dir, image_dir, count=4):
-    """Write numbered scene frames from source imagery; no diffusion model is loaded."""
+    """Create scenes from the best source frames and detected people; no diffusion inference."""
     output_dir, image_dir = Path(output_dir), Path(image_dir)
     image_dir.mkdir(parents=True, exist_ok=True)
     sources = source_images(output_dir)
     if not sources:
-        raise FileNotFoundError("No original thumbnail or source captures are available")
+        raise FileNotFoundError("No visually usable source frames; UI/error screens were rejected")
+    pool = []
+    for name, source in sources:
+        boxes = _detected_subject_boxes(source)
+        if boxes:
+            for box_index, box in enumerate(boxes):
+                pool.append((name, source, box, "detected_person_crop"))
+        else:
+            pool.append((name, source, None, "source_reframe"))
     created = []
     for index in range(count):
-        name, source = sources[index % len(sources)]
-        # Reuse each original once; repeated sources receive a restrained closer crop.
-        zoom = 1.0 if index < len(sources) else 1.08 + 0.04 * (index - len(sources))
-        frame = reframe(source, prefer_right=(index == 0), zoom=zoom)
+        name, source, box, method = pool[index % len(pool)]
+        zoom = 1.0 if index < len(pool) else 1.06 + 0.03 * (index - len(pool))
+        frame = reframe(source, prefer_right=(index % 2 == 1), zoom=zoom, subject_box=box)
         path = image_dir / f"{index + 1:02d}.png"
         frame.save(path, optimize=True)
         created.append({"scene": index + 1, "source": name, "path": str(path),
-                        "size": list(frame.size), "method": "source_reframe"})
+                        "size": list(frame.size), "method": method,
+                        "subject_box": list(box) if box else None})
     return created
