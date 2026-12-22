@@ -13,8 +13,7 @@ def _metrics(image):
     small = image.convert("RGB").resize((96, 96))
     gray = small.convert("L")
     edges = ImageStat.Stat(gray.filter(ImageFilter.FIND_EDGES)).mean[0]
-    saturation = ImageStat.Stat(ImageEnhance.Color(small).enhance(1.0)).stddev
-    colorfulness = sum(saturation) / 3
+    colorfulness = ImageStat.Stat(small.convert("HSV").getchannel("S")).mean[0]
     contrast = sum(ImageStat.Stat(gray).stddev)
     return edges, colorfulness, contrast
 
