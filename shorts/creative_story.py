@@ -97,21 +97,26 @@ def describe(images):
     if not images:
         return observations
     log("ENGINE | loading SmolVLM")
+    torch = processor = model = None
     try:
-        import torch
+        import torch as torch_module
         from transformers import AutoProcessor, AutoModelForVision2Seq
-        # source_reframe configures the process-wide inter-op pool before frame analysis.
-        # PyTorch raises RuntimeError if set_num_interop_threads() is called again after work starts.
-        # Keep the per-op thread limit here, but never reconfigure the already-initialized inter-op pool.
+        torch = torch_module
+        # source_reframe owns the process-wide inter-op pool. Never reset it after inference starts.
         torch.set_num_threads(4)
         processor = AutoProcessor.from_pretrained(VISION_MODEL)
         model = AutoModelForVision2Seq.from_pretrained(
-            VISION_MODEL, torch_dtype=torch.float32, use_safetensors=True, attn_implementation="eager").eval()
+            VISION_MODEL, torch_dtype=torch.float32, use_safetensors=True,
+            attn_implementation="eager").eval()
+        log("ENGINE | SmolVLM ready | CPU | float32 | eager attention | 4 intra-op threads")
     except Exception as exc:
-        reason = "torchvision::nms" if "torchvision::nms" in str(exc) else type(exc).__name__
-        audit("vision_model_error", error=type(exc).__name__, reason=reason)
+        message = str(exc).strip()[:500]
+        reason = "torchvision::nms" if "torchvision::nms" in message else type(exc).__name__
+        audit("vision_model_error", stage="load", error=type(exc).__name__,
+              reason=reason, error_message=message)
+        del model, processor, torch
         gc.collect()
-        log(f"ENGINE | SmolVLM unavailable | {reason} | fallback observations")
+        log(f"ENGINE | SmolVLM unavailable | {reason} | {message or 'no error message'} | fallback observations")
         return {name: observation(content_view(image), {}) for name, image in images}
     try:
         for name, image in images:
@@ -135,7 +140,8 @@ def describe(images):
                     audit("visual_observation", image=name, model=VISION_MODEL, view_size=view.size,
                           field=field, prompt=question, prefix=prefix, response=answer)
                 except Exception as exc:
-                    audit("visual_observation_error", image=name, field=field, error=type(exc).__name__)
+                    audit("visual_observation_error", image=name, field=field,
+                          error=type(exc).__name__, error_message=str(exc).strip()[:500])
             observations[name] = observation(view, answers)
     finally:
         del model, processor
