@@ -1113,15 +1113,19 @@ def scene_sequence(original, captures, source, plan):
             capture = reference if actual_index is not None else None
             creative = os.environ.get("SHORTS_CREATIVE_STORY") == "1"
             if creative:
-                chained, reference_info = None, {"mode": "original_fiction"}
+                if reference is None:
+                    raise FileNotFoundError("source capture unavailable")
+                from .source_reframe import reframe
+                frame = reframe(reference, prefer_right=(number == 1),
+                                zoom=1.0 if number <= len(captures) + 1 else 1.08)
+                label = f"{number} / SOURCE REFRAME / {actual_index or 'THUMBNAIL'}"
             else:
                 chained, reference_info = build_chained_reference(
                     capture, original, previous_frame, scene.get("position") == "after")
-            frame = generate_background(scene["prompt"], chained, scene=number,
-                                        reference_prepared=True, reference_info=reference_info,
-                                        seed=42 if creative else None)
+                frame = generate_background(scene["prompt"], chained, scene=number,
+                                            reference_prepared=True, reference_info=reference_info)
+                label = f"{number} / AI / REF {actual_index if actual_index is not None else 'ORIGINAL'}"
             previous_frame = frame
-            label = f"{number} / AI / REF {actual_index if actual_index is not None else 'ORIGINAL'}"
         except Exception as exc:
             previous_frame = None
             log(f"WARN | scene {number} | {type(exc).__name__}; using reference")
@@ -1187,13 +1191,21 @@ def render_stage():
     visual = source_visual(original, source)
     shot = {"visual": visual, "framing": "wide shot", "focus": "environment"}
     seed = 42
-    log("THUMBNAIL | generating one image")
-    background = generate_background("", None if creative else original, thumbnail_label=label,
-                                     category=category, seed=seed, universal_shot=shot,
-                                     universal_profile={"art_medium": visual.get("art_medium", "")})
-    audit("thumbnail_generated", seed=seed, candidates=1)
-    if logo_card:
-        background = restore_logo_relief(background, original)
+    if creative:
+        if original is None:
+            raise FileNotFoundError("Original thumbnail is unavailable")
+        from .source_reframe import reframe
+        background = reframe(original, prefer_right=True)
+        audit("thumbnail_generated", source="original_thumbnail", reference_used=True,
+              generation="disabled", output_size=list(background.size))
+    else:
+        log("THUMBNAIL | generating one image")
+        background = generate_background("", original, thumbnail_label=label,
+                                         category=category, seed=seed, universal_shot=shot,
+                                         universal_profile={"art_medium": visual.get("art_medium", "")})
+        audit("thumbnail_generated", seed=seed, candidates=1)
+        if logo_card:
+            background = restore_logo_relief(background, original)
     generated = engraved_nameplate(background, label, placement="top")
     generated.save(OUT / "new_thumbnail.png")
     FEEDBACK_PATH.unlink(missing_ok=True)
