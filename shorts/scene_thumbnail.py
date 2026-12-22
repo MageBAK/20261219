@@ -29,27 +29,29 @@ def plan():
 
 
 def render():
-    """Reuse the exact opening shot and its native file without another model call."""
+    """Overlay the brush title on the independently generated cover frame."""
     from .overlays import banner_y, hook_image, prepare_type
     from PIL import Image
-    from shutil import copyfile
 
     data = artifact_read("scene_visual.json", {})
-    source = OUT / "01.png"
-    copyfile(OUT / "scene_native_01.png", OUT / "thumbnail_native.png")
-    copyfile(source, OUT / "thumbnail_background.png")
+    source = OUT / "thumbnail_scene.png"
+    if not source.is_file():
+        raise FileNotFoundError("Independent cover frame thumbnail_scene.png was not generated")
     with Image.open(source) as background:
         final = background.convert("RGBA")
     top, badge = data["lettering_top"], data["lettering_badge"]
     font_name = prepare_type()
     panel = hook_image([line for line in (top, badge) if line])
     y = banner_y(data.get("visual_profile"))
-    final.alpha_composite(panel, ((final.width-panel.width)//2, y))
-    final.convert("RGB").save(OUT / "new_thumbnail.png")
+    x = (final.width-panel.width)//2
+    final.alpha_composite(panel, (x, y))
+    final.convert("RGB").save(OUT / "thumbnail.png")
     audit("thumbnail_final", source=str(source), reference_used=True,
-          generation="img2img_first_shot", lettering_top=top, lettering_badge=badge,
-          font=font_name, design="glass", y=y, output_size=list(final.size))
-    log("OUTPUT | new_thumbnail.png | opening shot with banner")
+          generation="independent_img2img_cover", seed=7001,
+          lettering_top=top, lettering_badge=badge,
+          font=font_name, design="yellow_brush_centered", x=x, y=y,
+          output_size=list(final.size))
+    log("OUTPUT | thumbnail.png | independently generated cover with centered brush title")
 
 
 if __name__ == "__main__":
