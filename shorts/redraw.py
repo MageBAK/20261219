@@ -84,7 +84,7 @@ def generate(scenes, output):
         if frame.size != NATIVE:
             raise RuntimeError(f"{stage} expected native {NATIVE}, got {frame.size}")
         filename = f"{index:02}.png"
-        frame.save(native / filename)
+        frame.save(native / f"scene_native_{filename}")
         # 512:896 is 4:7. Fit to 9:16 without stretching or blending back any source pixels.
         finish_portrait(frame).save(directory / filename, compress_level=2)
         seconds = round(time.monotonic()-started, 2)
