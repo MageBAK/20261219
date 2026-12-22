@@ -3,19 +3,19 @@ import json
 import sys
 from pathlib import Path
 
-from .progress import audit, log
+from .progress import audit, log, artifact_read, artifact_write
 
-OUT = Path("output")
+OUT = Path(".")
 
 
 def write(name, data):
-    (OUT / name).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    artifact_write(name, data)
 
 
 def plan():
     from .four_shots import visual_direction
     from .redraw import redraw_prompt
-    story = json.loads((OUT / "creative_story.json").read_text(encoding="utf-8"))
+    story = artifact_read("creative_story.json", {})
     profile = story["visual_profile"]
     shot = visual_direction(story["shots"][0], profile)
     prompt = redraw_prompt(shot)
@@ -34,9 +34,9 @@ def render():
     from PIL import Image
     from shutil import copyfile
 
-    data = json.loads((OUT / "scene_visual.json").read_text(encoding="utf-8"))
-    source = OUT / "video_images" / "01.png"
-    copyfile(source.parent / "native" / source.name, OUT / "thumbnail_native.png")
+    data = artifact_read("scene_visual.json", {})
+    source = OUT / "scene_01.png"
+    copyfile(OUT / "scene_native_01.png", OUT / "thumbnail_native.png")
     copyfile(source, OUT / "thumbnail_background.png")
     with Image.open(source) as background:
         final = background.convert("RGBA")
