@@ -282,6 +282,14 @@ def create_story():
         audit("universal_story_model_error", error=type(exc).__name__)
         raw = ""
     result = direction(read_object(raw), integrated, visuals, title_data=title_data)
+    word_counts = [len(shot["sentence"].split()) for shot in result["shots"]]
+    total_words = sum(word_counts)
+    if len(result["shots"]) != 6 or any(not 14 <= count <= 17 for count in word_counts):
+        raise RuntimeError("Six-shot narration must contain six complete 14-17-word sentences")
+    if not 84 <= total_words <= 102:
+        raise RuntimeError("Six-shot narration is outside the 84-102-word / 30-second target")
+    audit("narration_target", target_seconds=30, total_words=total_words,
+          words_per_scene=word_counts, status="passed")
     first = result["shots"][0]["visual"]
     profile = {"art_medium": first.get("art_medium", ""), "character_appearance": first.get("subject", ""),
                "environment": first.get("environment", ""), "frames": visuals,
