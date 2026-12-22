@@ -223,12 +223,6 @@ def main():
         collect(args.video_id, max(1, args.max_pages))
     else:
         analyze()
-        if os.environ.get("SHORTS_CREATIVE_STORY") == "1":
-            from .creative_story import main as create_story
-            create_story()
-            if os.environ.get("SHORTS_SCENE_THUMBNAIL") == "1":
-                from .scene_thumbnail import plan as plan_scene
-                plan_scene()
 
 
 if __name__ == "__main__":
