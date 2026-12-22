@@ -41,8 +41,9 @@ title word and character limits, subject placement, preserved negation, and bann
 Return JSON only."""
 TITLE_SCHEMA = {
     "type": "object",
-    "properties": {"title": {"type": "string"}, "banner_line1": {"type": "string"},
-                   "banner_line2": {"type": "string"}},
+    "properties": {"title": {"type": "string", "minLength": 1, "maxLength": 55},
+                   "banner_line1": {"type": "string", "minLength": 1},
+                   "banner_line2": {"type": "string", "minLength": 1}},
     "required": ["title", "banner_line1", "banner_line2"],
     "additionalProperties": False,
 }
