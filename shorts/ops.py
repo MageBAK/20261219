@@ -88,13 +88,18 @@ def run_qwen_commands(commands, label):
 
 
 def run_interest_pipeline():
-    """Collect first, then alternate Qwen and SmolVLM so their weights never overlap."""
-    from .select_video import main as select_video
-    select_video()
-    subprocess.run([sys.executable, "-u", "-m", "shorts.interest_only", "collect"], check=True)
+    """Select and analyze under Qwen, then run SmolVLM alone before reloading Qwen."""
+    selection_and_analysis = (
+        "import os; "
+        "from shorts.select_video import main as select_video; "
+        "from shorts.interest_only import collect, analyze; "
+        "select_video(); "
+        "collect(os.environ['SOURCE_VIDEO_ID'], 10); "
+        "analyze()"
+    )
     run_qwen_commands(
-        [[sys.executable, "-u", "-m", "shorts.interest_only", "analyze"]],
-        "audience analysis",
+        [[sys.executable, "-u", "-c", selection_and_analysis]],
+        "video selection and audience analysis",
     )
     if os.environ.get("SHORTS_CREATIVE_STORY") != "1":
         return
