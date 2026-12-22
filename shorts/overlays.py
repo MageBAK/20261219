@@ -130,8 +130,13 @@ def caption_cards(words, segments, spans):
     return groups
 
 
+def banner_y(profile):
+    """Keep one heading position across the thumbnail and all cuts, above the captions."""
+    return 500 if (profile or {}).get("protect_head") else BANNER_Y
+
+
 def hook_image(rows):
-    """960 x 300 crop placed at (60, 160) with a 920 x 260 inner panel."""
+    """960 x 300 crop with a 920 x 260 inner panel."""
     glow = Image.new("L", BANNER_SIZE)
     ImageDraw.Draw(glow).rounded_rectangle((16, 16, 943, 283), 48, outline=180, width=10)
     plate = Image.new("RGBA", BANNER_SIZE, "#D4AF37")

@@ -256,7 +256,16 @@ def source_banner(first, second, conclusion, *, source_title="", headline="", fa
         return row
 
     topic = trim(lead) or trim(answer) or next((trim(x) for x in facts if trim(x)), [])
-    if len(a) != 2 or a == b or not supported(a):
+    # Keep a connected name intact, even if it follows a platform or publisher.
+    name = re.search(r"\b([A-Z][\w'-]+ (?:on|of|and|in|for|at) [A-Z][\w'-]+)\b", conclusion or "")
+    connected = words(name[1]) if name else []
+    if connected and (not a or a[-1] == connected[0] or a == connected):
+        a = connected
+        after = conclusion[name.end():].strip()
+        action = re.match(r"([A-Za-z]+s) are (?:officially )?returning\b", after, re.I)
+        if action and not set(answer) & {"NOT", "NEVER", "NO", "WITHOUT"}:
+            return " ".join(a), action[1].upper() + " RETURN"
+    if len(a) not in (2, 3) or a == b or not supported(a):
         a = topic[:2]
     if not a:
         a = trim(answer)[:2]

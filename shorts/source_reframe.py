@@ -152,7 +152,7 @@ def analyze_frame(image):
             "ui_like": ui_like, "foreground_mask": mask}
 
 
-def _crop_around_object(image, obj, text_objects, zoom=1.0):
+def _crop_around_object(image, obj, text_objects, zoom=1.0, previous=()):
     """Choose a portrait crop, favoring subject coverage, clear edges and then centering."""
     w, h = image.size
     x1, y1, x2, y2 = obj["bbox"]
@@ -161,7 +161,10 @@ def _crop_around_object(image, obj, text_objects, zoom=1.0):
     minimum = max(y2-y1, (x2-x1)*16/9)
     # Keep some background even when the detector has only found a face.
     zoom = max(1., min(1.36, float(zoom)))
-    height = min(height, max(1, round(max(minimum, max(minimum*1.55, height*.80)/zoom))))
+    # Cap the contextual extent before zooming; otherwise tall subjects silently
+    # produce the very same full-height window at every magnification.
+    contextual = min(height, max(minimum*1.55, height*.80))
+    height = min(height, max(1, round(max(minimum*1.06, contextual/zoom))))
     width = max(1, min(w, round(height*9/16)))
     def intersection(a, b):
         return max(0, min(a[2], b[2])-max(a[0], b[0])) * max(0, min(a[3], b[3])-max(a[1], b[1]))
@@ -173,7 +176,12 @@ def _crop_around_object(image, obj, text_objects, zoom=1.0):
             box = (left, top, left+width, top+height)
             overlap = sum(intersection(box, t["bbox"]) for t in text_objects)/(width*height)
             distance = abs(left + width/2 - cx)/width + abs(top + height/2 - cy)/height
-            choices.append(((-intersection(box, obj["bbox"]), overlap, distance), box))
+            # Prefer a distinct view after preserving subject coverage and avoiding type.
+            similarity = max((intersection(box, prior) / max(
+                width*height, (prior[2]-prior[0])*(prior[3]-prior[1]))
+                for prior in previous), default=0.)
+            penalty = similarity if similarity >= .90 else 0.
+            choices.append(((-intersection(box, obj["bbox"]), overlap, penalty, distance), box))
     score, box = min(choices)
     return box, round(score[1], 5)
 
@@ -242,7 +250,7 @@ def _letter_band(image):
 
 
 def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objects=None,
-            foreground_mask=None, return_layout=False, size=SIZE):
+            foreground_mask=None, return_layout=False, size=SIZE, previous=()):
     """Crop untouched source pixels. A segmentation mask can locate but never replace pixels."""
     image = ImageOps.exif_transpose(image).convert("RGB")
     bounds = _content_bounds(image)
@@ -274,13 +282,14 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
         box = [x-1, height/2-1, x+1, height/2+1]
         if width <= height*9/16+1:
             box = [0, 0, width, height]
-    crop, overlap = _crop_around_object(content, {"bbox": box}, text, zoom=zoom)
+    prior = [local(region) for region in previous]
+    crop, overlap = _crop_around_object(content, {"bbox": box}, text, zoom=zoom, previous=prior)
     if overlap and text:
         # If shifting was insufficient, tighten only as far as object coverage allows.
         for scale in (1.16, 1.30, 1.36):
             if scale <= zoom:
                 continue
-            smaller, score = _crop_around_object(content, {"bbox": box}, text, zoom=scale)
+            smaller, score = _crop_around_object(content, {"bbox": box}, text, zoom=scale, previous=prior)
             if score < overlap:
                 crop, overlap = smaller, score
             if not overlap:
@@ -386,6 +395,25 @@ def _scene_object(objects, subject):
     return max(ranked, key=lambda row: row[0])[1] if ranked else None
 
 
+def _other_silhouette(mask, previous):
+    """Find a separate prominent silhouette outside all previously used portrait crops."""
+    if mask is None or not previous:
+        return None
+    remaining = mask.point(lambda p: 255 if p > 12 else 0)
+    for left, _, right, _ in previous:
+        remaining.paste(0, (left, 0, right, mask.height))
+    box = remaining.getbbox()
+    if not box or box[3]-box[1] < mask.height*.35 or box[2]-box[0] < mask.width*.07:
+        return None
+    # A shape clipped by the preceding crop is part of the same subject, not another view.
+    if any(min(abs(box[2]-left), abs(box[0]-right)) < mask.width*.035
+           for left, _, right, _ in previous):
+        return None
+    if remaining.histogram()[255] < mask.width*mask.height*.025:
+        return None
+    return list(box)
+
+
 def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None, *, size=SIZE):
     """Bind each scene to its selected VLM frame and best observed subject box."""
     output_dir,image_dir=Path(output_dir),Path(image_dir)
@@ -396,7 +424,7 @@ def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None, *, siz
     by_name = {name: (source, analysis) for name, source, analysis in sources}
     specs = list(scene_specs or [])
     created=[]
-    uses = {}
+    regions = {}
     # Only the standalone preview has no editorial plan. Production always pins visual_ref.
     if scene_specs is None:
         sources.sort(key=lambda row: row[0] != "original_thumbnail.png")
@@ -421,15 +449,24 @@ def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None, *, siz
         visual = spec.get("visual") or {}
         subject = str(spec.get("source_subject") or visual.get("subject") or "")
         objects = analysis.get("visual_objects") or []
-        seen = uses.get(name, 0)
-        uses[name] = seen + 1
+        prior = regions.setdefault(name, [])
+        seen = len(prior)
         obj = (objects[seen % len(objects)] if scene_specs is None and objects
                else _scene_object(objects, subject))
         box = obj.get("bbox") if obj else None
-        frame,layout=reframe(source,prefer_right=index%2==1,
-                             zoom=min(1.30, 1 + .10*seen), size=size, text_objects=analysis.get("text_objects", []),
-                             subject_box=box,foreground_mask=analysis.get("foreground_mask"),
-                             return_layout=True)
+        mask = analysis.get("foreground_mask")
+        # Do not swap a specifically described subject for a different silhouette.
+        generic = subject.strip().lower() in {"", "person", "figure", "character"}
+        alternate = _other_silhouette(mask, prior) if scene_specs is not None and generic else None
+        if alternate:
+            box, obj = alternate, None
+        frame, layout = reframe(source, prefer_right=index%2 == 1, previous=prior,
+                                zoom=1 if alternate else min(1.35, 1 + .18*seen), size=size,
+                                text_objects=analysis.get("text_objects", []), subject_box=box,
+                                foreground_mask=mask, return_layout=True)
+        layout["alternate_silhouette"] = alternate
+        layout["repeat_crop"] = layout["crop_box"] in prior
+        prior.append(layout["crop_box"])
         path=image_dir/f"{index+1:02d}.png"
         frame.save(path,optimize=True)
         audit("scene_source_selection", scene=index+1, requested_visual_ref=ref,

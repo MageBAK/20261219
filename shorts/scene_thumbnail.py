@@ -30,7 +30,7 @@ def plan():
 
 def render():
     """Reuse the exact opening shot and its native file without another model call."""
-    from .overlays import BANNER_Y, hook_image, prepare_type
+    from .overlays import banner_y, hook_image, prepare_type
     from PIL import Image
     from shutil import copyfile
 
@@ -43,11 +43,12 @@ def render():
     top, badge = data["lettering_top"], data["lettering_badge"]
     font_name = prepare_type()
     panel = hook_image([line for line in (top, badge) if line])
-    final.alpha_composite(panel, ((final.width-panel.width)//2, BANNER_Y))
+    y = banner_y(data.get("visual_profile"))
+    final.alpha_composite(panel, ((final.width-panel.width)//2, y))
     final.convert("RGB").save(OUT / "new_thumbnail.png")
     audit("thumbnail_final", source=str(source), reference_used=True,
           generation="img2img_first_shot", lettering_top=top, lettering_badge=badge,
-          font=font_name, design="glass", y=BANNER_Y, output_size=list(final.size))
+          font=font_name, design="glass", y=y, output_size=list(final.size))
     log("OUTPUT | new_thumbnail.png | opening shot with banner")
 
 

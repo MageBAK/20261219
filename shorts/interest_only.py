@@ -114,12 +114,13 @@ Prefer a question the description answers. Ignore isolated names, jokes and vagu
 Never join different comments into a single claim. Use proper names only when present
 verbatim in the title or description. Do not turn comment-only names into source facts.
 facts: copy three different, informative verbatim excerpts from the description when available.
-Cover the answer, setting and one specific detail. Skip rhetorical questions and promotion.
+Use excerpts about the selected question only. Never link separate announcements just because
+they share a video. Skip unrelated headlines, rhetorical questions and promotion.
 audience_claims: copy relevant verbatim excerpts from individual comments only, or return [].
 conclusion: answer the question first in one 7-10 word English sentence using ONLY the title
 and description as evidence. For missing information explicitly limit the answer to this
 source. Never infer a release date from publication time, unrelated comments or silence.
-No guesses, opening questions, calls to action, links or credits. Return the JSON object only."""
+Start with the subject. No yes/no preamble, guesses, questions, calls to action, links or credits. Return the JSON object only."""
 
 
 def excerpts(items, sources):

@@ -113,7 +113,8 @@ class NarrativeTests(unittest.TestCase):
                       "Players face gingerbread men and a familiar robot.",
                       "One viewer cannot wait to fight again."])}
             result = direction(raw, {"key_hook": self.hook, "facts": [
-                "DROPS ON CHRISTMAS DAY", self.fact]}, {"capture_1": {}})
+                "DROPS ON CHRISTMAS DAY", self.fact, "Players face gingerbread men and a familiar robot."],
+                "viewer_pulse": ["I cannot wait to fight again."]}, {"capture_1": {}})
             self.assertEqual([s["sentence"] for s in result["shots"]][:2], [self.hook, self.fact])
             self.assertEqual(result["repaired_roles"], ["primary_evidence"])
             self.assertEqual(len(set(s["sentence"] for s in result["shots"])), 4)

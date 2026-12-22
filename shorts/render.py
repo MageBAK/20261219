@@ -353,6 +353,8 @@ def render(narration, plan, images, output, category=24):
         if creative:
             from . import overlays
             font_name = overlays.prepare_type()
+            panel_y = overlays.banner_y(plan.get("visual_profile"))
+            glass_y = panel_y + 20
             panel = overlays.hook_image(plan.get("hook_lines") or [hook_text])
             panel.save(hook)
         else:
@@ -449,9 +451,9 @@ def render(narration, plan, images, output, category=24):
             visible = f":enable='lt(n,{speech_frames})'" if tail else ""
             filters += f"{base_label}[1:v]overlay=eof_action=repeat{visible}[plate];"
             if creative:
-                filters += ("[plate]split[bg][roi];[roi]crop=920:260:80:180,gblur=sigma=15[blur];"
-                            f"[bg][blur]overlay=80:180{visible}[soft];"
-                            f"[soft][2:v]overlay=60:160:eof_action=repeat{visible}")
+                filters += (f"[plate]split[bg][roi];[roi]crop=920:260:80:{glass_y},gblur=sigma=15[blur];"
+                            f"[bg][blur]overlay=80:{glass_y}{visible}[soft];"
+                            f"[soft][2:v]overlay=60:{panel_y}:eof_action=repeat{visible}")
                 if tail:
                     badge = overlays.outro_sequence(tmp / "outro", speech_frames, tail)
                     incoming = ["-framerate", str(FPS), "-i", badge]
@@ -495,7 +497,7 @@ def render(narration, plan, images, output, category=24):
             manifest.update(subtitle_mode="active_word", subtitle_preset="ass_karaoke",
                             font=font_name, speaker=None, timing_source=timing_source,
                             hook_timing={"start": 0, "end": body_duration, "persist": True,
-                                         "design": "glass", "box": [80, 180, 920, 260]},
+                                         "design": "glass", "box": [80, glass_y, 920, 260]},
                             word_stream={"y_ratio": ACTIVE_WORD["center"][1]/HEIGHT, "tokens": stream,
                                          "highlight_color": ACTIVE_WORD["highlight"], "transition": "pop",
                                          "pop_duration_sec": ACTIVE_WORD["pop_ms"]/1000,

@@ -1,0 +1,3 @@
+# Keep the native torchvision operators and torch on matching Linux CPU builds.
+torch==2.8.0+cpu
+torchvision==0.23.0+cpu

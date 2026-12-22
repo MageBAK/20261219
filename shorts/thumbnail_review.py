@@ -5,6 +5,7 @@ from io import BytesIO
 from pathlib import Path
 import re
 import sys
+import shutil
 import subprocess
 from urllib.request import Request, urlopen
 
@@ -375,22 +376,25 @@ def download_video_captures(video_id):
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", str(video_id or "")):
         return []
     url = f"https://www.youtube.com/watch?v={video_id}"
-    video_path = None
+    downloader = [sys.executable, "-m", "yt_dlp", "--no-warnings", "--no-playlist"]
+    if shutil.which("node"):
+        downloader += ["--js-runtimes", "node"]
+    captures = []
+    stage = "metadata"
     try:
         metadata = subprocess.run(
-            [sys.executable, "-m", "yt_dlp", "--dump-single-json", "--skip-download",
-             "--no-warnings", "--no-playlist", url],
+            [*downloader, "--dump-single-json", "--skip-download", url],
             check=True, capture_output=True, text=True, timeout=45)
         info = json.loads(metadata.stdout)
         duration = float(info.get("duration") or 0)
         if duration <= 0 or duration > 1800:
             log(f"CAPTURE | native extraction skipped | duration={duration:.0f}s")
             return []
+        stage = "download"
         output = OUT / "source_video.%(ext)s"
         subprocess.run(
-            [sys.executable, "-m", "yt_dlp", "--no-warnings", "--no-progress", "--quiet",
-             "--no-playlist", "--max-filesize", "500M", "-f",
-             "bestvideo[height>=720]/bestvideo/best", "-o", str(output), url],
+            [*downloader, "--no-progress", "--quiet", "--max-filesize", "500M", "-f",
+             "bestvideo[height>=720]/best[height>=720]/bestvideo/best", "-o", str(output), url],
             check=True, capture_output=True, text=True, timeout=240)
         videos = sorted(OUT.glob("source_video.*"))
         video_path = next((p for p in videos if p.suffix.lower() in
@@ -399,7 +403,7 @@ def download_video_captures(video_id):
             raise FileNotFoundError("downloaded video stream not found")
         directory = OUT / "captures"
         directory.mkdir(exist_ok=True)
-        captures = []
+        stage = "extract"
         fractions = (0.08, 0.18, 0.28, 0.38, 0.48, 0.58, 0.68, 0.78, 0.90)
         for index, fraction in enumerate(fractions, 1):
             timestamp = duration * fraction
@@ -416,8 +420,16 @@ def download_video_captures(video_id):
             log(f"CAPTURE | {index} | source video | {image.width}x{image.height} | {timestamp:.1f}s")
         return captures
     except (OSError, ValueError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
-        log(f"WARN | native source captures unavailable | {type(exc).__name__}")
-        return []
+        # Do not expose signed URLs, cookies or stderr in the workflow artifact.
+        detail = str(getattr(exc, "stderr", "")).lower()
+        reason = next((reason for token, reason in (
+            ("sign in", "sign-in required"), ("not a bot", "access restricted"),
+            ("http error 403", "HTTP 403"), ("unavailable", "unavailable"),
+            ("javascript", "JS runtime"), ("format", "stream format"),
+        ) if token in detail), type(exc).__name__)
+        log(f"WARN | native source {stage} | {reason} | retained {len(captures)} frames")
+        audit("native_capture_fallback", stage=stage, reason=reason, retained=len(captures))
+        return captures
     finally:
         for path in OUT.glob("source_video.*"):
             path.unlink(missing_ok=True)
