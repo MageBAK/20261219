@@ -59,7 +59,15 @@ def render():
     # The thumbnail uses the original source image, favoring the right-side subject
     # when a portrait crop is possible (common for thumbnails with left-side text).
     source_name, source, analysis = sources[0]
-    background, layout = reframe(source, prefer_right=True, text_objects=analysis['text_objects'], return_layout=True)
+    visual_objects = analysis.get("visual_objects") or []
+    primary = max(visual_objects, key=lambda item: (
+        item["confidence"] * (item["bbox"][2]-item["bbox"][0]) *
+        (item["bbox"][3]-item["bbox"][1]))) if visual_objects else None
+    background, layout = reframe(
+        source, prefer_right=True,
+        subject_box=primary["bbox"] if primary else None,
+        text_objects=analysis["text_objects"],
+        foreground_mask=analysis.get("foreground_mask"), return_layout=True)
     background.save(OUT / "thumbnail_background.png")
     final = background.convert("RGBA")
     top, badge = data["lettering_top"], data["lettering_badge"]
@@ -67,7 +75,8 @@ def render():
     panel = hook_image([top, badge])
     final.alpha_composite(panel, ((final.width-panel.width)//2, BANNER_Y))
     final.convert("RGB").save(OUT / "new_thumbnail.png")
-    audit("thumbnail_final", source=source_name, reference_used=True, layout=layout,
+    audit("thumbnail_final", source=source_name, reference_used=True,
+          visual_object=primary, layout=layout,
           generation="disabled", lettering_top=top, lettering_badge=badge,
           font=font_name, design="glass", y=BANNER_Y, output_size=list(final.size))
     log("OUTPUT | new_thumbnail.png | source image reframed | no diffusion inference")
