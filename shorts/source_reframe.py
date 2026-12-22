@@ -136,14 +136,19 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None):
     image = ImageEnhance.Color(image).enhance(1.06)
     image = ImageEnhance.Contrast(image).enhance(1.04)
     if subject_box:
-        crop = image.crop(subject_box)
-        # Expand toward portrait dimensions while keeping the detected subject in frame.
-        w, h = crop.size
-        target_h = max(h, int(w * 16 / 9))
-        target_w = max(w, int(h * 9 / 16))
-        canvas_crop = Image.new("RGB", (target_w, target_h), (0, 0, 0))
-        canvas_crop.paste(crop, ((target_w-w)//2, (target_h-h)//2))
-        foreground = ImageOps.fit(canvas_crop, SIZE, method=Image.Resampling.LANCZOS)
+        left, top, right, bottom = subject_box
+        cx, cy = (left + right) / 2, (top + bottom) / 2
+        box_w, box_h = right-left, bottom-top
+        target_ratio = 9 / 16
+        if box_w / max(1, box_h) < target_ratio:
+            box_w = box_h * target_ratio
+        else:
+            box_h = box_w / target_ratio
+        box_w, box_h = min(image.width, box_w * 1.35), min(image.height, box_h * 1.25)
+        left = max(0, min(image.width - int(box_w), round(cx - box_w/2)))
+        top = max(0, min(image.height - int(box_h), round(cy - box_h/2)))
+        crop = image.crop((left, top, left + int(box_w), top + int(box_h)))
+        foreground = ImageOps.fit(crop, SIZE, method=Image.Resampling.LANCZOS)
         canvas = foreground
     else:
         if image.width / image.height <= 9 / 16:
