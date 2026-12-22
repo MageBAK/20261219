@@ -291,8 +291,14 @@ def create_story():
     audit("narration_target", target_seconds=30, total_words=total_words,
           words_per_scene=word_counts, status="passed")
     first = result["shots"][0]["visual"]
-    profile = {"art_medium": first.get("art_medium", ""), "character_appearance": first.get("subject", ""),
-               "environment": first.get("environment", ""), "frames": visuals,
+    shared_subject = next((shot.get("visual", {}).get("subject", "").strip()
+                           for shot in result["shots"]
+                           if shot.get("visual", {}).get("subject", "").strip()), "")
+    shared_environment = next((shot.get("visual", {}).get("environment", "").strip()
+                               for shot in result["shots"]
+                               if shot.get("visual", {}).get("environment", "").strip()), "")
+    profile = {"art_medium": first.get("art_medium", ""), "character_appearance": shared_subject,
+               "environment": shared_environment, "frames": visuals,
                "protect_head": any(observations.get(s["visual_ref"], {}).get("tall_portrait")
                                    for s in result["shots"])}
     report = {"mode": "four_shots", "video_id": source["id"], "input": payload,
