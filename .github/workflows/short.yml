@@ -169,7 +169,7 @@ jobs:
           python -m pip install --quiet 'piper-tts==1.9.2' 'faster-whisper==1.2.1'
           python -u -m shorts.piper_voice download
 
-      - name: Redraw four shots, generate an independent thumbnail and render
+      - name: Redraw six shots, generate an independent thumbnail and render
         env:
           SHORTS_ALIGN_WORDS: '1'
         run: python -u -m shorts.creative_video render
@@ -192,6 +192,8 @@ jobs:
             02.png
             03.png
             04.png
+            05.png
+            06.png
             capture_*.png
             mask_*.png
             scene_*.png
