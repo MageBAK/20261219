@@ -131,7 +131,7 @@ def main():
         if item.get("confidence", 0) >= 0.65 and item.get("text")
         and len(item["text"].split()) >= 2
         and not excluded_ocr.search(item["text"])
-        and not re.search(r"\\b[A-Z0-9]{4,}\\b", item["text"])))
+        and not re.search(r"\b[A-Z0-9]{4,}\b", item["text"])))
     visual = {"original_url": url, "captures": [
                   {"index": c["index"], "url": c["url"], "timestamp": c.get("timestamp"),
                    "size": list(c["image"].size)} for c in captures],
