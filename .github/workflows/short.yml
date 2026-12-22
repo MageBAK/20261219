@@ -185,7 +185,6 @@ jobs:
             speech.wav
             background.wav
             original_thumbnail.png
-            thumbnail_background.png
             thumbnail_native.png
             thumbnail.png
             thumbnail_scene.png
