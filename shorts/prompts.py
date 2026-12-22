@@ -117,7 +117,7 @@ def get_prompt(name, **values):
     template = os.environ.get(f"SHORTS_{name}_PROMPT") or DEFAULTS[name]
     guardrail = PROMPT_GUARDRAILS.get(name)
     if guardrail:
-        template = template.rstrip() + "\\n\\n" + guardrail
+        template = template.rstrip() + "\n\n" + guardrail
     return template.format(**values) if values else template
 
 # Model input keys and output contracts live beside the prompt text.
