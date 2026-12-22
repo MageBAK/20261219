@@ -1,4 +1,4 @@
-"""Plan one original visual scene, then render a single text-to-image thumbnail."""
+"""Plan thumbnail lettering and render a vertical thumbnail from original source imagery."""
 import json
 import sys
 from pathlib import Path
