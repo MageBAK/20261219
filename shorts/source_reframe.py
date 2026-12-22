@@ -227,7 +227,7 @@ def frame_quality(image, analysis=None):
             "ui_like": analysis["ui_like"], "usable": not analysis["ui_like"] and not low_detail}
 
 
-def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objects=None, foreground_mask=None):
+def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objects=None, foreground_mask=None, return_layout=False):
     """Render source pixels as 9:16; never hallucinate or redraw an object."""
     image = ImageOps.exif_transpose(image).convert("RGB")
     image = ImageEnhance.Color(image).enhance(1.04)
@@ -336,7 +336,7 @@ def create_scene_frames(output_dir, image_dir, count=4):
         name,source,analysis,obj=pool[index%len(pool)]
         box=obj["bbox"] if obj else None
         frame,layout=reframe(source,prefer_right=index%2==1,zoom=1.0,
-                             subject_box=box,text_objects=analysis["text_objects"],\n                             foreground_mask=analysis.get("foreground_mask"))
+                             subject_box=box,text_objects=analysis["text_objects"],\n                             foreground_mask=analysis.get("foreground_mask"),return_layout=True)
         path=image_dir/f"{index+1:02d}.png"
         frame.save(path,optimize=True)
         created.append({"scene":index+1,"source":name,"path":str(path),
