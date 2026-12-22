@@ -267,7 +267,8 @@ def _letter_band(image):
 
 
 def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objects=None,
-            foreground_mask=None, return_layout=False, size=SIZE, previous=()):
+            foreground_mask=None, return_layout=False, size=SIZE, previous=(),
+            horizontal_flip=False):
     """Crop untouched source pixels. A segmentation mask can locate but never replace pixels."""
     image = ImageOps.exif_transpose(image).convert("RGB")
     bounds = _content_bounds(image)
@@ -313,8 +314,11 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
                 break
     crop = [crop[0], crop[1]+top, crop[2], crop[3]+top]
     frame = ImageOps.fit(image.crop(crop), size, method=Image.Resampling.LANCZOS)
+    if horizontal_flip:
+        frame = ImageOps.mirror(frame)
     layout = {"mode": "clean_crop", "crop_box": crop, "ocr_overlap": overlap,
-              "source_size": list(image.size), "guide_size": list(size)}
+              "source_size": list(image.size), "guide_size": list(size),
+              "zoom": round(float(zoom), 2), "horizontal_flip": bool(horizontal_flip)}
     return (frame, layout) if return_layout else frame
 
 
@@ -475,8 +479,20 @@ def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None, *, siz
         alternate = _other_silhouette(mask, prior) if scene_specs is not None and generic else None
         if alternate:
             box, obj = alternate, None
+        framing = str(spec.get("framing") or "").casefold()
+        # For repeated captures, alternate a true wide crop and a 36% tighter
+        # crop. Mirror alternate views to avoid near-identical compositions.
+        if alternate:
+            zoom = 1.0
+            flip = False
+        elif seen:
+            zoom = 1.36 if ("close" in framing or seen % 2 == 1) else 1.0
+            flip = seen % 2 == 1
+        else:
+            zoom = 1.0
+            flip = False
         frame, layout = reframe(source, prefer_right=index%2 == 1, previous=prior,
-                                zoom=1 if alternate else min(1.35, 1 + .18*seen), size=size,
+                                zoom=zoom, horizontal_flip=flip, size=size,
                                 text_objects=analysis.get("text_objects", []), subject_box=box,
                                 foreground_mask=mask, return_layout=True)
         layout["alternate_silhouette"] = alternate
