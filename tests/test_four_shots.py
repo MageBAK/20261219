@@ -27,7 +27,7 @@ class FourShotsTests(unittest.TestCase):
                       "conclusion": "The journey begins inside a network of caverns.",
                       "facts": ["Underground caverns", "A network of tunnels"],
                       "audience_claims": ["summer 2026"]}
-        self.raw = {r: {"sentence": "The scene reveals a network of tunnels.",
+        self.raw = {r: {"sentence": "The scene reveals a network of tunnels stretching beneath the abandoned city after the final battle.",
                         "visual_ref": "capture_1", "framing": "wide shot", "focus": "subject"}
                     for r in reversed(ROLES)}
         self.raw.update(top_hook_line1="UNDERGROUND JOURNEY", top_hook_line2="CAVERNS REVEALED")
