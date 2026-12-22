@@ -369,7 +369,7 @@ def render(narration, plan, images, output, category=24):
             hook_banner(hook_text, hook, category, fixed=fixed_hook)
         plate = tmp / "backplate.png"
         label = backplate(plate, plan, category)
-        wav, words, speech_duration = prepare_speech(narration, output, category)
+        wav, words, speech_duration = prepare_speech(narration, output, category, target_seconds=plan.get('narration_target_seconds'))
         if creative:
             words, timing_source = overlays.aligned_words(words, speech_duration)
             from .progress import artifact_read
