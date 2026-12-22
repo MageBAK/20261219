@@ -214,6 +214,8 @@ def main():
     if len(banner1.split()) != 2:
         banner1 = _clean_hook(" ".join(source_core[:2]) or "CORE TOPIC", "CORE TOPIC")
     if len(banner2.split()) not in (2, 3) or banner1 == banner2:
+        banner2 = _clean_hook("MAIN ANSWER", "MAIN ANSWER")
+    if banner1 == banner2:
         banner2 = _clean_hook("KEY DETAIL", "KEY DETAIL")
     title_data["banner_line1"], title_data["banner_line2"] = banner1, banner2
     payload["title"] = title
