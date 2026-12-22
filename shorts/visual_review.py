@@ -188,8 +188,8 @@ def plan():
             log(f"WARN | original story brief | {type(exc).__name__}")
     theme = brief.get("theme") or re.sub(r"#\w+", "", str(source.get("title") or "a mystery")).strip()
     title = brief.get("title") or f"The Mystery Behind {theme}"
-    bible = brief.get("character_bible") or "A fictional adult protagonist in a teal jacket, curious expression"
-    style = brief.get("visual_style") or "stylized cinematic illustration, teal and warm amber palette"
+    bible = brief.get("character_bible") or ""
+    style = brief.get("visual_style") or ""
     premise = brief.get("premise") or f"A fictional protagonist encounters an unexpected mystery inspired by {theme}."
     narration = ""
     if online:

@@ -9,7 +9,7 @@ from PIL import Image
 
 from shorts import creative_story, creative_video, interest_only, scene_thumbnail
 from shorts.four_shots import (ROLES, content_view, direction, image_prompt, observation,
-                                profiles, story_schema)
+                                profiles, story_schema, visual_direction, visual_identifiers)
 from shorts.images import shot_prompt
 from shorts.timing import directed_segments, scene_frame_counts
 
@@ -40,6 +40,23 @@ class FourShotsTests(unittest.TestCase):
         self.assertIsNone(self.entry["text"]["exact_text"])
         self.assertEqual(observation(self.view, {})["text"]["text_status"], "UNKNOWN")
 
+    def test_physical_phrases_retain_structure_and_materials(self):
+        answers = {"style": '{"art_medium":"3d_render","lighting":"no_light","materials":["metal","wood"]}',
+                   "physical": "In the foreground, a red figure with raised arms. In the background, a blue tower."}
+        names = visual_identifiers({"title": "Trailer | Tower Defense Simulator"})
+        frames, _ = profiles({"capture_1": observation(self.view, answers)}, names)
+        prompt = image_prompt({"visual": frames["capture_1"]})
+        for cue in ("red figure", "blue tower", "metal and wood"):
+            self.assertIn(cue, prompt)
+        self.assertNotIn("no_light", prompt)
+
+    def test_identical_hook_lines_use_the_observed_topic(self):
+        brief = dict(self.brief, conclusion="The Winter Festival opens on the weekend.")
+        self.raw.update(top_hook_line1="THIS WEEKEND", top_hook_line2="THIS WEEKEND")
+        story = direction(self.raw, brief, {"capture_1": {}})
+        self.assertEqual(story["top_hook_line1"], "WINTER FESTIVAL")
+        self.assertEqual(story["top_hook_line2"], "THIS WEEKEND")
+
     def test_partial_observation(self):
         frame = observation(self.view, {"physical": '{"subject_count": 1, "subject_geometry": "round form", "env',
                                         "text": '{"text_status":"READABLE","exact_text":"sample"}'})
@@ -65,6 +82,43 @@ class FourShotsTests(unittest.TestCase):
         self.assertEqual(shot_prompt({}, dict(first, narration="a clock")), prompt)
         for forbidden in ("yellow", "journey", "2026", "UNKNOWN", "clock", "summer"):
             self.assertNotIn(forbidden, prompt)
+
+    def test_no_platform_or_script_in_render_path(self):
+        names = visual_identifiers({"title": "Deepwoken Across The Boundary", "description": "In Roblox"})
+        observed = observation(self.view, {
+            "style": '{"art_medium":"3d_render","rendering_style":"Deepwoken flat shading",'
+                     '"geometry_style":"angular edges","materials":"rough stone"}',
+            "physical": '{"subject_count":1,"subject_geometry":"Roblox cubic head",'
+                        '"environment":"The Boundary dark cavern"}',
+            "text": '{"text_status":"READABLE","exact_text":"Sample Game"}'})
+        frames, _ = profiles({"capture_1": observed}, names)
+        raw = {"visual_ref": "capture_1", "sentence": "FakeProduct will appear!",
+               "visual": {"subject": "unobserved prop"}, "action": "inserting another name",
+               "focus": "subject", "framing": "wide shot"}
+        shot = visual_direction(raw, {"frames": frames})
+        self.assertNotIn("sentence", shot)
+        prompt = image_prompt(shot)
+        for word in ("deepwoken", "roblox", "boundary", "unobserved", "fakeproduct", "sample game"):
+            self.assertNotIn(word, prompt.lower())
+        for cue in ("flat shading", "angular edges", "rough stone", "cubic head", "dark cavern"):
+            self.assertIn(cue, prompt.lower())
+
+    def test_category_is_editorial_only(self):
+        from shorts.category_settings import editorial_direction
+        self.assertEqual(len({editorial_direction(k) for k in ("19", "25", "27", "20")}), 4)
+        self.assertNotIn("fictional", editorial_direction("20"))
+        shot = {"visual": {"subject": "blue shape", "colors": "blue and white"}}
+        for k in ("19", "25", "27", "20"):
+            self.assertEqual(image_prompt(shot), image_prompt(dict(shot, editorial_direction=editorial_direction(k))))
+
+    def test_legacy_thumbnail_uses_only_observations(self):
+        from shorts.style_reference import source_visual
+        with patch("shorts.creative_story.describe", return_value={"original": self.entry}) as describe:
+            a = source_visual(self.view, {"title": "New game trailer"})
+            b = source_visual(self.view, {"title": "Wildlife presentation"})
+        self.assertEqual(a, b)
+        self.assertEqual(describe.call_args.args[0], [("original", self.view)])
+        self.assertNotIn("subject", a)
 
     def test_role_schema_and_local_recovery(self):
         frames, _ = profiles({})

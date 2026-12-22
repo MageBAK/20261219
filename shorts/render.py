@@ -16,7 +16,7 @@ from .progress import log, activity
 from .music import create_bed
 from .musicgen import generate_music
 from .effects import create_effects
-from .styles import (WIDTH, HEIGHT, FPS, HOOK_Y, CAPTION_Y, CAPTION_BOUNDS,
+from .styles import (ACTIVE_WORD, WIDTH, HEIGHT, FPS, HOOK_Y, CAPTION_Y, CAPTION_BOUNDS,
                      SPEAKER_Y, BASE_FONT_SIZE, CAPTION_STYLE, HOOK_DESIGN, speaker_color, style, word_font_size)
 from .timing import prepare_speech, word_times, merge_functions, normalized, scene_segments, scene_frame_counts
 
@@ -193,6 +193,85 @@ CAPTION_CENTER = (510, round(HEIGHT * 0.755))
 ACCENT = "#FFDE58"
 
 
+def active_captions(path, words, segments, frame_count):
+    """One ASS track. Each word has its own anchor so the pop cannot move its neighbors."""
+    from .overlays import face
+    from .timing import caption_groups
+
+    spec = ACTIVE_WORD
+    font = face(100)
+    family = font.getname()[0]
+    cx, cy = spec["center"]
+    scale_y, outline, spacing = spec["scale_y"], spec["outline"], spec["spacing"]
+    yellow = ass_color(spec["highlight"])
+    pop = spec["pop_scale"]
+    width = WIDTH - 2 * (spec["margin"] + outline + 10)
+    header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {WIDTH}
+PlayResY: {HEIGHT}
+ScaledBorderAndShadow: yes
+WrapStyle: 2
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Word,{family},100,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,{scale_y},{spacing},0,1,{outline},3,5,100,100,0,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    events, stream = [], []
+    # libass reads centiseconds. Floor each boundary so frame N sees its own event.
+    def clock(frame):
+        return ass_time((frame * 100 // FPS) / 100)
+
+    def event(start, end, tags, text, active=False):
+        if end <= start:
+            return
+        if active:
+            ms = min(spec["pop_ms"], round((end-start) * 1000 / FPS))
+            tags += (rf"\1c{yellow}\t(0,{ms//2},\fscx{round(100*pop)}\fscy{round(scale_y*pop)})"
+                     rf"\t({ms//2},{ms},\fscx100\fscy{scale_y})")
+        events.append(f"Dialogue: {int(active)},{clock(start)},{clock(end)},Word,,0,0,0,,"
+                      + "{" + tags + "}" + text + "\n")
+
+    starts = []
+    for index, word in enumerate(words):
+        lower = starts[-1]+1 if starts else 0
+        starts.append(max(lower, min(round(word["start"]*FPS), frame_count-len(words)+index)))
+    starts.append(frame_count)
+    for group, card in enumerate(caption_groups(words, segments)):
+        a, b = card["word_start"], card["word_end"]
+        parts = [re.sub(r"[\\{}]", "", w["text"]).upper() for w in words[a:b]]
+        lengths = [font.getlength(part) for part in parts]
+        def measure(i, j):
+            return sum(lengths[i:j]) + 34 * max(0, j-i-1)
+        edges = [0, len(parts)]
+        if len(parts) > 1 and measure(*edges) * pop > width:
+            split = min(range(1, len(parts)), key=lambda i: max(measure(0, i), measure(i, len(parts))))
+            edges.insert(1, split)
+        rows = list(zip(edges, edges[1:]))
+        scale = min(1., width / (pop * max(1., *(measure(i, j) for i, j in rows))))
+        # ASS font size measures ascent plus descent. Match the PIL layout metric.
+        size = max(1, round(sum(font.getmetrics()) * scale))
+        for line, (lo, hi) in enumerate(rows):
+            x = cx - scale * measure(lo, hi) / 2
+            y = round(cy + (line-(len(rows)-1)/2) * 120 * scale)
+            for k in range(lo, hi):
+                i = a+k
+                center = round(x + scale * lengths[k]/2)
+                tags = rf"\an5\pos({center},{y})\fs{size}"
+                t = starts[i]
+                end = min(starts[i+1], max(t+1, round(words[i]["end"]*FPS)))
+                event(starts[a], t, tags, parts[k])
+                event(t, end, tags, parts[k], active=True)
+                event(end, starts[b], tags, parts[k])
+                stream.append({**words[i], "group": group, "start_frame": t, "end_frame": end,
+                               "group_start_frame": starts[a], "group_end_frame": starts[b],
+                               "center": [center, y], "font_size": size})
+                x += scale * (lengths[k] + 34)
+    path.write_text(header + "".join(events), encoding="utf-8")
+    return stream
+
+
 def phrase_captions(path, words, segments):
     from .timing import caption_groups
     stream = caption_groups(words, segments)
@@ -283,6 +362,9 @@ def render(narration, plan, images, output, category=24):
         wav, words, speech_duration = prepare_speech(narration, output, category)
         if creative:
             words, timing_source = overlays.aligned_words(words, speech_duration)
+            timing_path = output / "speech_timing.json"
+            if timing_source == "tts" and timing_path.exists():
+                timing_source = json.loads(timing_path.read_text()).get("timing_source", "tts")
         body_frames = max((3 if creative else 30) * FPS, math.ceil(speech_duration * FPS))
         body_duration = body_frames / FPS
         outro_frames = round(plan.get("outro_seconds", 0) * FPS) if creative else 0
@@ -386,22 +468,13 @@ def render(narration, plan, images, output, category=24):
             clips.append(clip)
         listing = tmp / "clips.txt"
         listing.write_text("".join(f"file '{p.name}'\n" for p in clips))
-        subs = tmp / "captions.ass"
+        subs = output / "captions.ass"
         if creative:
-            stream = overlays.caption_cards(words, segments, plan.get("highlights", []))
-            # The encoded video rounds up to a full frame. Hold the last card through that frame.
-            if stream and 0 <= body_duration - stream[-1]["end"] < 1 / FPS:
-                stream[-1]["end"] = body_duration
-            inputs = overlays.frame_sequence(tmp / "cards", stream, total_frames)
-            # Fractional MP4 durations can put a concatenated frame just before
-            # its caption timestamp. Both streams use the same integer frames.
-            caption_args = ["-framerate", str(FPS), "-i", inputs, "-filter_complex_threads", "1",
-                            "-filter_complex", f"[0:v]settb=1/{FPS},setpts=N[bg];"
-                            f"[bg][2:v]overlay=0:{overlays.STRIP_Y}:shortest=1[v]",
-                            "-map", "[v]"]
+            stream = active_captions(subs, words, segments, body_frames)
         else:
             stream = captions(narration, subs, category, plan, words, duration)
-            caption_args = ["-vf", f"ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0"]
+        # Normalize concatenated clip timestamps before painting vector subtitles.
+        caption_args = ["-vf", f"settb=1/{FPS},setpts=N,ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0"]
         rapid = spec["mode"] == "speaker_word_rapid"
         manifest = {"category_id": category, "language": "en", "subtitle_mode": spec["mode"],
                     "subtitle_preset": "word_highlight", "font": spec["font"],
@@ -419,13 +492,14 @@ def render(narration, plan, images, output, category=24):
                     "pop_scale": 1.12 if rapid else 1.0, "pop_duration_sec": 0.09 if rapid else 0.0,
                     "tokens": stream}}
         if creative:
-            manifest.update(subtitle_mode="phrase", subtitle_preset="kinetic_highlight",
+            manifest.update(subtitle_mode="active_word", subtitle_preset="ass_karaoke",
                             font=font_name, speaker=None, timing_source=timing_source,
                             hook_timing={"start": 0, "end": body_duration, "persist": True,
                                          "design": "glass", "box": [80, 180, 920, 260]},
-                            word_stream={"y_ratio": (overlays.STRIP_Y + 210)/HEIGHT, "tokens": stream,
-                                         "highlight_color": overlays.YELLOW, "transition": "bounce",
-                                         "pop_duration_sec": overlays.BOUNCE, "pop_scale": 1.12})
+                            word_stream={"y_ratio": ACTIVE_WORD["center"][1]/HEIGHT, "tokens": stream,
+                                         "highlight_color": ACTIVE_WORD["highlight"], "transition": "pop",
+                                         "pop_duration_sec": ACTIVE_WORD["pop_ms"]/1000,
+                                         "pop_scale": ACTIVE_WORD["pop_scale"]})
         if outro_frames:
             manifest["outro"] = {"start_frame": body_frames, "end_frame": total_frames,
                                  "start": body_duration, "end": duration, "label": "SUBSCRIBE FOR MORE",

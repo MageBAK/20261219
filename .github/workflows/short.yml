@@ -177,11 +177,12 @@ jobs:
 
       - name: Prepare narration voice
         run: |
-          python -m pip install --quiet 'piper-tts==1.9.2'
+          python -m pip install --quiet 'piper-tts==1.9.2' 'faster-whisper==1.2.1'
           python -u -m shorts.piper_voice download
 
       - name: Render narrated vertical video
         env:
+          SHORTS_ALIGN_WORDS: '1'
           SD_WIDTH: '720'
           SD_HEIGHT: '1280'
           SD_STEPS: '4'
@@ -215,6 +216,7 @@ jobs:
             output/background.wav
             output/short.mp4
             output/word_stream.json
+            output/captions.ass
             output/original_thumbnail.png
             output/captures/*.png
             output/prompt_audit.jsonl

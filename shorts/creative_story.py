@@ -62,11 +62,13 @@ def describe(images):
                     messages = [{"role": "user", "content": [
                         {"type": "image"}, {"type": "text", "text": question}]}]
                     prompt = processor.apply_chat_template(messages, add_generation_prompt=True)
-                    prefix = {"style": '{"art_medium": "', "physical": '{"subject_count": ',
+                    prefix = {"style": '{"art_medium": "', "physical": "",
                               "text": '{"text_status": "'}[field]
                     batch = processor(text=prompt + prefix, images=[view], return_tensors="pt")
                     with torch.inference_mode():
-                        tokens = model.generate(**batch, max_new_tokens=128, do_sample=False)
+                        tokens = model.generate(**batch, max_new_tokens=64 if field == "physical" else 112,
+                                                no_repeat_ngram_size=4 if field == "physical" else 0,
+                                                do_sample=False)
                     answer = processor.batch_decode(tokens[:, batch["input_ids"].shape[1]:],
                                                     skip_special_tokens=True)[0].strip()
                     answers[field] = answer if answer.startswith("{") else prefix + answer
@@ -99,12 +101,13 @@ def main():
     visual = {"original_url": url, "captures": [{"index": c["index"], "url": c["url"]} for c in captures],
               "observations": observations, "note": "Thumbnail candidates have unknown timestamps."}
     write("creative_visuals.json", visual)
-    from .universal import identifiers
-    from .four_shots import profiles, STORY, SAMPLING, story_schema, direction
+    from .category_settings import editorial_direction
+    from .four_shots import profiles, STORY, SAMPLING, story_schema, direction, visual_identifiers
     interest = json.loads((OUT / "interest_analysis.json").read_text(encoding="utf-8"))
-    visuals, cues = profiles(observations, identifiers(snippet))
+    visuals, cues = profiles(observations, visual_identifiers(snippet))
     payload = {key: interest[key] for key in ("core_question", "conclusion", "facts", "audience_claims")}
     payload["visual_cues"] = cues
+    payload["editorial_direction"] = editorial_direction(snippet.get("categoryId"))
     audit("universal_story_input", **payload)
     log("STORY | conclusion first, evidence, supporting detail, takeaway")
     try:

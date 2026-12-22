@@ -15,9 +15,6 @@ FONT = "Montserrat Black"
 YELLOW = "#FFE600"
 BANNER_SIZE = (960, 300)
 BANNER_Y = 160
-STRIP_SIZE = (WIDTH, 420)
-STRIP_Y = 1360
-BOUNCE = 0.12
 
 
 def prepare_type():
@@ -162,68 +159,6 @@ def hook_image(rows):
                       stroke_width=3, stroke_fill="#080A08")
             x += width
     return plate
-
-
-def subtitle_image(lines):
-    """Keep the ink inside the mobile safe zone even at peak scale."""
-    ink = Image.new("RGBA", STRIP_SIZE)
-    draw = ImageDraw.Draw(ink)
-    for i, line in enumerate(lines):
-        if not line:
-            continue
-        size, stroke, y = ((105, 14, 135), (120, 16, 275))[i]
-        if not lines[0]:
-            y = 210
-        size = min(size, int(84400 / max(1, face(100).getlength(line))))
-        font = face(max(1, size))
-        draw.text((WIDTH//2, y), line, font=font, anchor="mm", fill=("white", YELLOW)[i],
-                  stroke_width=stroke, stroke_fill="black")
-    shadow = Image.new("RGBA", STRIP_SIZE)
-    shadow.putalpha(ink.getchannel("A").filter(ImageFilter.GaussianBlur(12)).point(lambda a: a * .78))
-    result = Image.new("RGBA", STRIP_SIZE)
-    result.alpha_composite(shadow, (0, 10))
-    result.alpha_composite(ink)
-    return result
-
-
-def bounce_scale(frame):
-    # Snap the apex to an actual display frame, including at 24 fps.
-    peak = max(1, round(FPS * BOUNCE / 2))
-    end = max(peak+1, round(FPS * BOUNCE))
-    if frame < peak:
-        return .85 + .27 * frame / peak
-    return 1 + .12 * max(0, end-frame) / (end-peak)
-
-
-def frame_sequence(directory, cards, count):
-    """A single RGBA input for FFmpeg. Identical frames share a PNG inode."""
-    directory.mkdir(exist_ok=True)
-    blank = directory / "empty.png"
-    Image.new("RGBA", STRIP_SIZE).save(blank)
-    paths = [blank] * count
-    for i, card in enumerate(cards):
-        start = max(0, round(card["start"] * FPS))
-        end = min(count, round(card["end"] * FPS))
-        card.update(start_frame=start, end_frame=end)
-        strip = subtitle_image(card["lines"])
-        saved = {}
-        for frame in range(start, end):
-            scale = bounce_scale(frame-start)
-            if scale not in saved:
-                target = directory / f"card-{i}-{frame}.png"
-                if scale == 1:
-                    canvas = strip
-                else:
-                    canvas = Image.new("RGBA", STRIP_SIZE)
-                    w, h = (round(n * scale) for n in STRIP_SIZE)
-                    resized = strip.resize((w, h), Image.Resampling.BILINEAR)
-                    canvas.alpha_composite(resized, ((WIDTH-w)//2, (STRIP_SIZE[1]-h)//2))
-                canvas.save(target, compress_level=2)
-                saved[scale] = target
-            paths[frame] = saved[scale]
-    for n, path in enumerate(paths):
-        os.link(path, directory / f"{n:06d}.png")
-    return directory / "%06d.png"
 
 
 def outro_sequence(directory, lead_frames, count):

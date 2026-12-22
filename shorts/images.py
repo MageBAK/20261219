@@ -134,28 +134,14 @@ def generate_images(plan, directory, category=None, strict=False):
         else:
             log("MODEL | efficient attention enabled")
         pipeline.enable_vae_tiling()
-        lighting = {
-            "1": "cinematic warm light", "2": "dramatic street lighting",
-            "10": "studio lighting", "15": "warm natural light",
-            "17": "stadium lighting", "19": "warm dusk light",
-            "20": "cinematic game lighting", "22": "soft natural light",
-            "23": "playful studio lighting", "24": "backstage lighting",
-            "25": "neutral editorial lighting", "26": "soft studio lighting",
-            "27": "clear demonstration lighting", "28": "cool technical lighting",
-            "29": "muted daylight",
-        }.get(str(category), "natural lighting")
         guidance = float(os.environ.get("SD_GUIDANCE_SCALE", "0"))
         for i, scene in enumerate(plan["scenes"], 1):
             if "visual" in scene or plan.get("subject"):
                 prompt = shot_prompt(plan, scene, pipeline.tokenizer)
-                seed = 42 + i - 1
             else:
-                subject = " ".join(scene["prompt"].split()[:35])
-                continuity = " ".join(str(plan.get("visual_bible", "")).split()[:12])
-                framing = "clean cinematic game environment, no HUD, no interface" if str(category) == "20" else "clean vertical composition"
-                style_cue = str(plan.get("rendering_style") or "")
-                prompt = f"{style_cue}, {subject}, {lighting}, clean composition" if style_cue else f"{subject}, {continuity}, {lighting}, {framing}, unmarked surfaces, no signs or lettering"
-                seed = 42 + i - 1
+                # Older callers may supply a prepared physical prompt, never a category preset.
+                prompt = ", ".join(v for v in (plan.get("rendering_style"), scene.get("prompt")) if v)
+            seed = 42 + i - 1
             token_count = len(pipeline.tokenizer(prompt, add_special_tokens=True, truncation=False, verbose=False)["input_ids"])
             generator = torch.Generator(device=device).manual_seed(seed)
             grid = dict(width=image_width, height=image_height)

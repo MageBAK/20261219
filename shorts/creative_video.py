@@ -10,15 +10,16 @@ OUT = Path("output")
 
 
 def direct_shots(story, thumbnail, segments):
-    """No genre-specific director or second LLM call. Consume the joint plan."""
+    """Bind camera directions to the selected observations without a second LLM call."""
+    from .four_shots import visual_direction
     from .universal import physical_text
     profile = story["visual_profile"]
     shots = story["shots"]
     scenes = []
     for i, segment in enumerate(segments):
         shot = shots[i] if i < len(shots) else {}
-        if "visual" in shot:
-            scenes.append({k: shot[k] for k in ("role", "visual_ref", "visual", "framing", "focus")})
+        if "visual" in shot or story.get("mode") == "four_shots":
+            scenes.append({"role": shot["role"], **visual_direction(shot, profile)})
             scenes[-1].update(narration=segment["text"], word_start=segment["word_start"],
                               word_end=segment["word_end"])
             continue

@@ -4,7 +4,6 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from PIL import Image
 
 from shorts import overlays
 from shorts.timing import word_times, scene_segments
@@ -69,24 +68,36 @@ class OverlayTests(unittest.TestCase):
             self.assertEqual(" ".join(visible), self.sentence.upper())
 
     def test_safe_area_and_bounce(self):
+        from shorts.render import active_captions
         self.assertEqual(overlays.hook_image(["ONE STEP", "REWINDS TIME?"]).size, (960, 300))
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "seq"
-            cards = [{"lines": ["THE HANDS", "JUMP FORWARD"], "start": 0, "end": 6/FPS}]
-            overlays.frame_sequence(root, cards, 7)
-            bounds = []
-            for i in range(7):
-                with Image.open(root / f"{i:06d}.png") as image:
-                    self.assertEqual(image.size, (1080, 420))
-                    box = image.getchannel("A").point(lambda x: 255 if x > 190 else 0).getbbox()
-                    if i == 6:
-                        self.assertIsNone(box)
-                    else:
-                        self.assertTrue(0 < box[0] < box[2] < 1080 and 0 < box[1] < box[3] < 420)
-                        bounds.append(box[2] - box[0])
-            self.assertLess(bounds[0], bounds[3])
-            self.assertGreater(bounds[1], bounds[3])
-            self.assertEqual(bounds[3], bounds[5])
+            path = Path(tmp) / "captions.ass"
+            words = word_times(self.sentence, [], 2.8)
+            stream = active_captions(path, words, scene_segments(self.sentence, 1), round(2.8*FPS))
+            data = path.read_text()
+            self.assertEqual(data.count(r"\1c&H00E6FF&"), len(words))
+            self.assertEqual(data.count(r"\t(0,50,\fscx107\fscy120)"), len(words))
+            self.assertIn(",100,112,-1,0,1,6,", data)
+            self.assertEqual(" ".join(w["text"] for w in stream), self.sentence)
+            self.assertTrue(all(100 <= w["center"][0] <= 980 for w in stream))
+            self.assertTrue(all(a["end_frame"] == b["start_frame"] for a, b in zip(stream, stream[1:])))
+            self.assertEqual(stream[-1]["end_frame"], round(2.8*FPS))
+            self.assertFalse(list(Path(tmp).glob("*.png")))
+
+    def test_alignment_preserves_names_and_timing(self):
+        from shorts.timing import alignment_times
+        words = word_times("One multi-token name.", [], 1.2)
+        expected = [w["text"] for w in words]
+        aligned, mode = alignment_times(words, [0, 1, 4, 5],
+                                        [(0, 0), (1, 12), (2, 18), (3, 20), (4, 37)], 1.2)
+        self.assertEqual(mode, "whisper_forced")
+        self.assertEqual([w["text"] for w in aligned], expected)
+        self.assertEqual([w["start"] for w in aligned], [0, .24, .74])
+        partial, mode = alignment_times(words, [0, 1, 4, 5], [(0, 0), (4, 37)], 1.2)
+        self.assertEqual(mode, "whisper_partial")
+        self.assertEqual([w["text"] for w in partial], expected)
+        self.assertEqual(partial[1]["end"], partial[2]["start"])
+        self.assertEqual(alignment_times(words, [0, 1, 4, 5], [], 1.2), (words, "tts"))
 
     def test_optional_alignment(self):
         words = word_times("One step.", [], 1)

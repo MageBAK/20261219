@@ -76,19 +76,16 @@ def main():
                        sorted(colors.getcolors(96 * 96), reverse=True)[:5]]
             colors.close()
         scene_plan = json.loads((OUT / "scene_plan.json").read_text(encoding="utf-8"))
-        medium = scene_plan["rendering_style"]
-        direction = scene_plan["scene_visual"]
-        palette_names = scene_plan["palette"]
-        if "roblox" in medium.lower() and re.search(r"\b(avatar|character|person)\b", direction, re.I):
-            # Describe the subject once. Long portrait prompts can repeat heads.
-            medium = "glossy stylized 3D Roblox render"
-            direction = re.sub(r"^\s*(?:a|an|one|single|the)\s+", "", direction, flags=re.I)
-            direction = "one " + direction
-            prompt = f"{direction.rstrip(' .')}, head and shoulders portrait, {medium}, {palette_names} lighting"
-        else:
-            prompt = f"{direction.rstrip(' .')}, {medium}, {palette_names}, cinematic lighting"
-        subject = prompt
-        background = generate_background(prompt, None, fresh=True, seed=42)
+        from .four_shots import image_prompt
+        from .style_reference import source_visual
+        shot = scene_plan.get("shot")
+        if not shot or "visual" not in shot:
+            shot = {"visual": source_visual(original, source), "framing": "wide shot", "focus": "environment"}
+        medium = shot["visual"].get("art_medium", "")
+        prompt = image_prompt(shot)
+        subject = direction = prompt
+        background = generate_background(prompt, None, fresh=True, seed=42,
+                                         universal_profile={"art_medium": medium}, universal_shot=shot)
         audit("thumbnail_single_image", prompt=prompt, attempts=1, quality_review=False,
               style_palette=palette, source_medium=medium, scene_visual=direction)
         from .progress import timed

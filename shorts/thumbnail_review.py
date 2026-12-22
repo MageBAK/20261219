@@ -1,6 +1,5 @@
 """Collect a source thumbnail, generate a titled vertical thumbnail, and compare."""
 import json
-from .prompts import get_prompt
 import os
 from io import BytesIO
 from pathlib import Path
@@ -68,68 +67,6 @@ FEEDBACK_PATH = Path("thumbnail-feedback/feedback.json")
 LAST_THUMBNAIL_PROMPT = ""
 
 
-def read_thumbnail_feedback(video_id):
-    if not video_id or not FEEDBACK_PATH.exists():
-        return {}
-    try:
-        data = json.loads(FEEDBACK_PATH.read_text(encoding="utf-8"))
-        return data if data.get("video_id") == video_id else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def refine_thumbnail_prompt(prompt, feedback):
-    """Remove repeated optional cues while retaining the main subject."""
-    parts = [p.strip() for p in str(prompt).split(",") if p.strip()]
-    present = {str(x).casefold() for x in feedback.get("present", [])}
-    weak = {str(x).casefold() for x in feedback.get("weak", [])}
-    kept, seen = [], set()
-    for index, part in enumerate(parts):
-        key = part.casefold()
-        if key in seen or (index > 0 and key in present):
-            continue
-        if index > 0 and key in weak and key in {
-            "foreground framing", "directional lighting", "cinematic rim light", "deep focus"
-        }:
-            continue
-        kept.append(part)
-        seen.add(key)
-    result = ", ".join(kept)
-    if feedback:
-        audit("thumbnail_prompt_refinement", previous=prompt, present=sorted(present),
-              weak=sorted(weak), refined=result)
-    return result
-
-
-def source_visual_anchor(source, brief):
-    """Prefer explicitly named physical subjects, including multiword objects."""
-    candidates = (
-        "diving bell", "space station", "race car", "referee whistle", "computer chip",
-        "electric guitar", "steam locomotive", "suspension bridge", "camera lens",
-        "robot arm", "satellite", "submarine", "airplane", "motorcycle", "telescope",
-        "whistle", "guitar", "microphone", "robot", "drone", "engine", "vehicle",
-        "cat", "dog", "horse", "bird", "volcano", "building",
-    )
-    for text in (str(source.get("title") or ""), brief):
-        for phrase in candidates:
-            if re.search(r"\b" + re.escape(phrase) + r"\b", text, re.I):
-                return phrase
-    return ""
-
-
-def anchor_thumbnail_subject(prompt, anchor, source_text):
-    if not anchor:
-        return prompt
-    # A single named object remains the focal point even when feedback favors another cue.
-    if anchor == "diving bell":
-        return "a squat wide diving bell, single domed roof and round glass viewport, short cylindrical steel shell, broad circular rim, cable attached at top, underwater"
-    if re.search(r"\b" + re.escape(anchor) + r"\b", prompt, re.I):
-        return prompt
-    return f"single large {anchor} in foreground, {prompt}"
-
-
-
-
 def evaluate_thumbnail_feedback(image, video_id, effective_prompt):
     """Estimate relative cue visibility with CLIP for the next matching video run."""
     if not video_id or not effective_prompt:
@@ -176,52 +113,11 @@ def evaluate_thumbnail_feedback(image, video_id, effective_prompt):
         log(f"WARN | visual feedback | {type(exc).__name__}; details in prompt audit")
 
 
-def thumbnail_subject_fallback(brief):
-    """Prefer a concrete source sentence over promotional title copy."""
-    sentences = [p.strip(" ,.!?") for p in re.split(r"[.!?]+\s*", brief) if p.strip(" ,.!?")]
-    concrete = re.compile(r"\b(bell|diver|ruins|arch|car|person|people|animal|cat|dog|device|"
-                          r"machine|phone|building|vehicle|food|player|athlete|instrument|forest|city)\b", re.I)
-    chosen = next((p for p in sentences if concrete.search(p)), sentences[0] if sentences else brief)
-    chosen = re.sub(r"^(let|get ready to)\s+", "", chosen, flags=re.I)
-    chosen = re.split(r"\b(and take you|filled with untold|for more|subscribe)\b", chosen, maxsplit=1, flags=re.I)[0]
-    return " ".join(chosen.split()[:22]).strip(" ,.")
-
-
 def plan_thumbnail(source, title):
-    from .plan import generate
-    brief = visual_brief(source)
-    feedback = read_thumbnail_feedback(source.get("video_id"))
-    anchor = source_visual_anchor(source, brief)
-    prompt = thumbnail_subject_fallback(brief)
-    if os.environ.get("SHORTS_OFFLINE") != "1":
-        try:
-            system = os.environ.get("SHORTS_THUMBNAIL_PROMPT") or (
-                "Describe one source-consistent vertical thumbnail as one short English visual phrase. "
-                "Use 12 to 22 words: one dominant foreground subject, visible action, setting, distinctive material. "
-                "Frame the main subject large and close with a clear silhouette; keep background secondary. "
-                 "Use only the title and relevant opening context. Ignore sponsorships and unrelated products. " +
-                "Use the explicitly named source object when provided. Do not invent people or creatures. "
-                "For objects use believable proportions and depth. Avoid title copy, abstract claims, "
-                "text and labels. Return only the phrase on one line, without JSON. "
-                "If feedback exists, retain the subject, rephrase weak cues as visible details, "
-                "and add source-consistent details without repeating strong cues.")
-            raw = generate(system, {"thumbnail_title": title, "description": brief,
-                                    "source_subject": anchor,
-                                    "visual_feedback": {k: feedback.get(k, []) for k in ("present", "weak")}},
-                           100, partial=True)
-            candidate = raw.strip().splitlines()[0].strip(' "`') if raw.strip() else ""
-            candidate = re.split(r"[.!?](?:\s|$)", candidate, maxsplit=1)[0]
-            candidate = re.sub(r"^(prompt|description)\s*:\s*", "", candidate, flags=re.I)
-            if 6 <= len(candidate.split()) <= 32 and re.search(r"[A-Za-z]{3}", candidate):
-                prompt = candidate
-        except Exception as exc:
-            log(f"WARN | thumbnail direction | {type(exc).__name__}; using source details")
-    prompt = anchor_thumbnail_subject(prompt, anchor, brief + " " + str(source.get("title", "")))
-    prompt = refine_thumbnail_prompt(prompt, feedback)
+    """Defer art direction until the pixels are available in render_stage."""
     (OUT / "thumbnail_plan.json").write_text(json.dumps(
-        {"title": title, "source_brief": brief, "visual_prompt": prompt,
-         "visual_feedback": feedback}, ensure_ascii=False, indent=2), encoding="utf-8")
-    log("THUMBNAIL | art direction ready")
+        {"title": title, "style_source": "independent_observations"}, ensure_ascii=False, indent=2),
+        encoding="utf-8")
 
 
 def valid_english(text, source):
@@ -263,46 +159,6 @@ def visual_focus(line, brief, number):
 
 
 # One palette per video, with category-appropriate rendering.
-ATMOSPHERE = {
-    "1": "warm amber, muted indigo", "2": "cool blue, warm amber",
-    "10": "deep crimson, warm gold", "15": "warm golden, soft cream",
-    "17": "vivid green, warm sunlight", "19": "golden highlights, cool shadows",
-    "20": "cinematic contrast, balanced colors", "22": "soft daylight, warm neutrals",
-    "23": "bright primary colors, warm highlights", "24": "warm gold, deep violet",
-    "25": "neutral gray, cool blue", "26": "clean cream, soft blue",
-    "27": "clear daylight, neutral tones", "28": "cool cyan, warm amber",
-    "29": "muted green, warm daylight",
-}
-RENDER_STYLE = {
-    "1": "cinematic film still", "2": "automotive photography",
-    "10": "studio photography", "15": "natural animal photography",
-    "17": "sports editorial photography", "19": "travel photography",
-    "20": "cinematic game concept art", "22": "candid photography",
-    "23": "theatrical photography", "24": "backstage photography",
-    "25": "documentary photography", "26": "product photography",
-    "27": "clear editorial photography", "28": "technical macro photography",
-    "29": "documentary photography",
-}
-SCENE_FRAMING = (
-    "wide establishing shot, layered foreground, deep perspective",
-    "dynamic extreme close-up, dramatic low angle, shallow depth of field",
-)
-
-
-def shared_atmosphere(category, context):
-    palettes = (
-        (r"\b(underwater|ocean|submerged|diving|abyss)\b", "abyssal turquoise, warm amber"),
-        (r"\b(sunset|golden hour|sunrise)\b", "warm gold, cool blue"),
-        (r"\b(neon|cyberpunk)\b", "electric cyan, magenta"),
-        (r"\b(snow|ice|winter)\b", "icy blue, warm highlights"),
-        (r"\b(night|nocturnal)\b", "deep blue, warm amber"),
-    )
-    for pattern, anchor in palettes:
-        if re.search(pattern, context, re.I):
-            return anchor
-    return ATMOSPHERE.get(str(category), "balanced natural colors")
-
-
 # Visual nouns used only for a source-grounded fallback when the model emits noise.
 VISUAL_HEADS = set("""
 person people woman man child player athlete referee runner cyclist dancer singer musician
@@ -370,47 +226,6 @@ def source_scene_subjects(contexts, brief, title):
     return subjects
 
 
-def object_render_cues(subject):
-    """Use physical rendering cues for recognizable solid objects."""
-    patterns = (
-        (r"\b(car|vehicle|truck|motorcycle|aircraft|train|boat)\b",
-         "curved bodywork, clear panel seams, environment reflections"),
-        (r"\b(machine|machinery|engine|robot|chip|circuit|device|phone|computer|bell|submersible|structure)\b",
-         "machined edges, visible bevels, material-specific reflections"),
-        (r"\b(tool|object|product|bottle|glass|metal|sculpture|artifact|furniture|camera)\b",
-         "solid geometry, material-specific reflections, fine surface texture"),
-    )
-    for pattern, cues in patterns:
-        if re.search(pattern, str(subject), re.I):
-            return ("physically based 3D rendering, " + cues +
-                    ", realistic light falloff, contact shadows where surfaces meet")
-    return ""
-
-
-def material_cues(subject, category):
-    """Select surface and lighting cues appropriate to the scene."""
-    cues = (
-        (r"\b(underwater|ocean|diving|submerged|submersible|bell)\b",
-         "wet riveted metal, glass reflections, drifting bubbles"),
-        (r"\b(car|vehicle|truck|engine|motorcycle)\b",
-         "glossy paint, brushed metal, reflected street light"),
-        (r"\b(dog|cat|horse|pet|animal|bird)\b",
-         "fine fur and feather detail, soft rim lighting"),
-        (r"\b(food|meal|bread|cake|coffee|dish)\b",
-         "tactile food textures, warm directional highlights"),
-        (r"\b(phone|chip|computer|circuit|robot)\b",
-         "machined surfaces, reflective glass, cool specular highlights"),
-    )
-    for pattern, detail in cues:
-        if re.search(pattern, subject, re.I):
-            return detail
-    return {
-        "20": "detailed surfaces, atmospheric depth, cinematic rim light",
-        "28": "precise surface detail, directional highlights, reflective materials",
-        "26": "tactile materials, soft directional highlights, crisp texture",
-    }.get(str(category), "natural surface detail, dimensional lighting, subtle reflections")
-
-
 def compress_tokens(text):
     # Keep spatial relationships and actions intact.
     cleaned = re.sub(r"\b(a|an|the)\b", " ", str(text), flags=re.I)
@@ -435,10 +250,7 @@ def assemble_scene_prompt(subject, position, anchor, category=None):
                 kept.append(clause.strip())
         subject = ", ".join(kept) if kept else " ".join(words[:35])
     framing = "wide shot" if position == "before" else "close-up"
-    cartoon = bool(re.search(r"\b(cartoon|illustration|animated|2D)\b", subject, re.I))
-    style = "flat 2D cartoon, bold outlines, original palette" if cartoon else RENDER_STYLE.get(str(category), "realistic photography")
-    palette = "" if cartoon else f", {anchor}"
-    return f"{subject}, {framing}, {style}{palette}, sharp focus, no text, no watermark"
+    return ", ".join(part for part in (subject, framing, anchor, "sharp focus") if part)
 
 def plan_scene_images(source, title):
     from .plan import NARRATION, SCENE_GEN_PROMPT, generate, usable_narration, fallback_narration, read_object
@@ -505,9 +317,7 @@ def plan_scene_images(source, title):
                 log("WARN | scene plan incomplete | using source-based visual prompts")
         except Exception as exc:
             log(f"WARN | scene prompts | {type(exc).__name__}")
-    anchor = shared_atmosphere(source.get("category_id"), f"{title} {brief}")
-    prompts = [assemble_scene_prompt(subject, "before" if i % 2 == 0 else "after", anchor,
-                                     source.get("category_id"))
+    prompts = [assemble_scene_prompt(subject, "before" if i % 2 == 0 else "after", "")
                for i, subject in enumerate(subjects)]
     scenes = [{"number": i+1, "reference_capture": i//2+1,
                "position": "before" if i % 2 == 0 else "after",
@@ -949,40 +759,16 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     dtype = torch.float16 if device == "cuda" else torch.float32
     model = os.environ.get("SD_MODEL", SD_MODEL)
     creative = os.environ.get("SHORTS_CREATIVE_STORY") == "1"
-    if thumbnail_label and creative:
-        subject = re.sub(r'["“][^"”]*["”]', "", str(title)).strip(" ,.")
-        prompt = get_prompt("THUMBNAIL_IMAGE", subject=subject)
-    elif thumbnail_label:
-        subject = " ".join(str(title).split()[:34]).strip(" ,.")
-        style = RENDER_STYLE.get(str(category), "cinematic photography")
-        palette = anchor or ATMOSPHERE.get(str(category), "natural colors")
-        texture = material_cues(subject, category)
-        geometry = object_render_cues(subject)
-        source_palette = thumbnail_palette(original)
-        palette = ", ".join(part for part in (source_palette, palette) if part)
-        # Preserve the source composition through img2img and reinforce its depth in the prompt.
-        if thumbnail_label and is_logo_card(original):
-            prompt = ("original graphic logo, faithful original lettering and silhouette, "
-                      "raised embossed letters, beveled edges, subtle metallic depth, "
-                      "soft light entering from the top edge, continuous smooth light gradient, "
-                      "subtle dimensional shadow on lettering only, clean background")
-        else:
-            subject = re.sub(r'["“][^"”]*["”]', "", subject)
-            subject = re.sub(r"\b(?:text|graphic|lettering|words)\s+(?:reading|saying|with the words).*?(?:[.!?]|$)", "", subject, flags=re.I)
-            prompt = (f"{subject}, preserve source silhouette and composition, "
-                  "photographic scene, preserve faces and actions, "
-                  "dimensional surfaces, coherent perspective, realistic depth, "
-                  "directional light and contact shadows, "
-                  f"{palette}, {style}, no text")
-        prompt = re.sub(r",\s*,", ",", prompt)
-    else:
-        prompt = str(title)
-    if thumbnail_label and feedback:
-        prompt = refine_thumbnail_prompt(prompt, feedback)
+    prompt = str(title)
+    if thumbnail_label and not universal_shot:
+        from .style_reference import source_visual
+        visual = source_visual(original, {})
+        universal_shot = {"visual": visual, "framing": "wide shot", "focus": "environment"}
+        universal_profile = {"art_medium": visual.get("art_medium", "")}
     options = {"torch_dtype": dtype, "use_safetensors": True}
     seed = 42 + int(scene) if seed is None else int(seed)
     generator = torch.Generator(device=device).manual_seed(seed)
-    # The thumbnail now uses the source image as structural conditioning.
+    # Only explicit image-to-image calls supply a reference.
     use_image_reference = original is not None
     from .progress import timed
     key = (model, device, use_image_reference)
@@ -1340,13 +1126,14 @@ def render_stage():
         label = f"{name} EXPANSION".strip().upper()
     label = short_thumbnail_hook(plan.get("thumbnail_lettering"), label)
     category = source.get("category_id")
-    visual = plan["visual_prompt"]
-    anchor = shared_atmosphere(category, plan.get("source_brief", visual))
+    from .style_reference import source_visual
+    visual = source_visual(original, source)
+    shot = {"visual": visual, "framing": "wide shot", "focus": "environment"}
     seed = 42
     log("THUMBNAIL | generating one image")
-    background = generate_background(visual, None if creative else original, thumbnail_label=label,
-                                     category=category, anchor=anchor, seed=seed,
-                                     feedback=plan.get("visual_feedback"))
+    background = generate_background("", None if creative else original, thumbnail_label=label,
+                                     category=category, seed=seed, universal_shot=shot,
+                                     universal_profile={"art_medium": visual.get("art_medium", "")})
     audit("thumbnail_generated", seed=seed, candidates=1)
     if logo_card:
         background = restore_logo_relief(background, original)

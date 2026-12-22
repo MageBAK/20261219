@@ -3,6 +3,7 @@ import bisect
 import ctypes as C
 import ctypes.util
 import json
+import os
 from pathlib import Path
 import re
 import wave
@@ -250,6 +251,75 @@ def synthesize(text, output, category=None):
     return word_times(text, events, duration), duration
 
 
+def alignment_times(words, boundaries, path, duration):
+    """Map the first 20 ms audio step for each text token back to the original script."""
+    first = {}
+    for token, step in path:
+        first.setdefault(int(token), min(duration, max(0., int(step) * .02)))
+    # Keep Piper's estimate for a missing or degenerate alignment. Never replace script text.
+    anchors = [first.get(idx) for idx in boundaries]
+    if not words or len(anchors) != len(words) + 1:
+        return words, "tts"
+    valid = {0: 0., len(words): duration}
+    for i in range(1, len(words)):
+        point = anchors[i]
+        if point is not None and abs(point - words[i]["start"]) < 1.0:
+            prev = max(k for k in valid if k < i)
+            if valid[prev] + .04 * (i-prev) <= point <= duration - .04 * (len(words)-i):
+                valid[i] = point
+    if len(valid) <= 2:
+        return words, "tts"
+    cuts = [0.] * (len(words)+1)
+    indices = sorted(valid)
+    for a, b in zip(indices, indices[1:]):
+        old_start, old_end = words[a]["start"], words[b-1]["end"]
+        for i in range(a, b):
+            weight = ((words[i]["start"] - old_start) / (old_end - old_start)
+                      if old_end > old_start else (i-a)/(b-a))
+            cuts[i] = valid[a] + (valid[b] - valid[a]) * weight
+    cuts[-1] = duration
+    result = [dict(w, start=cuts[i], end=cuts[i+1]) for i, w in enumerate(words)]
+    return result, "whisper_forced" if len(valid) == len(cuts) else "whisper_partial"
+
+
+def force_align(wav, words, duration):
+    """Align the known Piper script with English Whisper, without re-transcription."""
+    import numpy as np
+    import ctranslate2
+    from faster_whisper import WhisperModel
+    from faster_whisper.audio import decode_audio
+    from faster_whisper.tokenizer import Tokenizer
+
+    model = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2)
+    tokenizer = Tokenizer(model.hf_tokenizer, multilingual=False)
+    audio = decode_audio(str(wav), sampling_rate=16000)
+    # One short fits a 30-second window. For longer tracks, split at speech boundaries.
+    aligned, sources = [], []
+    start = 0
+    while start < len(words):
+        stop = start + 1
+        t0 = words[start]["start"]
+        while stop < len(words) and words[stop]["end"] - t0 < 29:
+            stop += 1
+        t1 = min(words[stop-1]["end"], duration)
+        group = [dict(w, start=w["start"]-t0, end=w["end"]-t0) for w in words[start:stop]]
+        samples = audio[round(t0*16000):round(t1*16000)]
+        mel = model.feature_extractor(samples)[:, :3000]
+        if mel.shape[1] < 3000:
+            mel = np.pad(mel, ((0, 0), (0, 3000-mel.shape[1])), constant_values=mel.min())
+        features = ctranslate2.StorageView.from_array(np.ascontiguousarray(mel[None], dtype=np.float32))
+        tokens, boundaries = [], [0]
+        for word in group:
+            tokens.extend(tokenizer.encode(" " + word["text"]))
+            boundaries.append(len(tokens))
+        result = model.model.align(features, tokenizer.sot_sequence, [tokens], min(3000, len(samples)//160))[0]
+        timed, source = alignment_times(group, boundaries, result.alignments, t1-t0)
+        aligned.extend(dict(w, start=w["start"]+t0, end=w["end"]+t0) for w in timed)
+        sources.append(source)
+        start = stop
+    return aligned, sources[0] if len(set(sources)) == 1 else "whisper_partial"
+
+
 def prepare_speech(narration, output, category=None):
     """Persist speech and word timestamps before image/video rendering."""
     output = Path(output)
@@ -284,7 +354,14 @@ def prepare_speech(narration, output, category=None):
                 audio.setframerate(22050)
                 audio.writeframes(b"\x00\x00" * (22050 * int(duration)))
             words = word_times(narration, [], duration)
-    timing.write_text(json.dumps({"voice_version": "piper-v2-fast", "engine": engine, "narration": narration, "category": category,
+    timing_source = "tts"
+    if engine == "piper" and os.environ.get("SHORTS_ALIGN_WORDS") == "1":
+        try:
+            words, timing_source = force_align(wav, words, duration)
+        except Exception as exc:
+            log(f"WARN | Whisper alignment unavailable ({type(exc).__name__}), using TTS timing")
+        log("ALIGNMENT | " + timing_source)
+    timing.write_text(json.dumps({"timing_source": timing_source, "voice_version": "piper-v2-fast", "engine": engine, "narration": narration, "category": category,
                                   "duration": duration, "words": words},
                                  ensure_ascii=False, indent=2), encoding="utf-8")
     log(f"AUDIO | ready | {duration:.2f}s | {len(words)} words")

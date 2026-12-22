@@ -13,16 +13,7 @@ STYLE_OBSERVATION_PROMPT = "Is this a real photo, a 3D rendered scene, a flat 2D
 
 PROFILE_SCHEMA = {"type": "object", "properties": {k: {"type": "string"} for k in FIELDS},
                   "required": list(FIELDS), "additionalProperties": False}
-# Only these two fields are shared across all seven renders. Do not let a
-# salient object from one frame become the style of every unrelated shot.
-PROFILE_SCHEMA["properties"]["art_medium"]["enum"] = [
-    "blocky low poly 3d animation", "smooth stylized 3d animation", "realistic 3d render",
-    "live action photography", "stop motion", "2d cel shading", "ink illustration",
-    "painted illustration", "flat graphic design", "pixel art", "natural surface detail"]
-PROFILE_SCHEMA["properties"]["lighting_mood"]["enum"] = [
-    "soft daylight", "bright direct sunlight", "warm low light", "cool low light",
-    "dim ambient light", "soft studio light", "dramatic side light", "diffuse natural light",
-    "high contrast lighting", "soft even lighting"]
+# Kept for loading historic six-shot reports. No preset look is selected here.
 SHOT_SCHEMA = {"type": "object", "properties": {
     "subject": {"type": "string"}, "sentence": {"type": "string"},
     "background": {"type": "string"},

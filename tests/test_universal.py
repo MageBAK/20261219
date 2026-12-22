@@ -126,8 +126,7 @@ class UniversalTests(unittest.TestCase):
         from shorts.universal import STORY_SCHEMA
         fields = STORY_SCHEMA["properties"]["visual_profile"]["properties"]
         for key in ("art_medium", "lighting_mood"):
-            self.assertNotIn("digital clock with glowing red elements", fields[key]["enum"])
-            self.assertTrue(fields[key]["enum"])
+            self.assertEqual(fields[key], {"type": "string"})
         self.assertNotIn("enum", fields["character_appearance"])
         self.assertNotIn("enum", fields["environment"])
 
