@@ -208,7 +208,7 @@ def valid_short_title(candidate, source):
     """Require a short single sentence that still identifies the source topic."""
     value = " ".join(str(candidate or "").split()).strip('"“”')
     value = re.sub(r"\s+([.!?])", r"\1", value)
-    if not value or len(value) > 70 or len(value.split()) > 12:
+    if (not value or len(value) + (0 if value.endswith((".", "!", "?")) else 1) > 70\n            or len(value.split()) > 12):
         return False
     # A sentence-ending mark is allowed only at the end; titles may omit it.
     if re.search(r"[.!?](?=\s+\S)", value):
