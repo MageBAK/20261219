@@ -8,9 +8,9 @@ from unittest.mock import patch
 from PIL import Image
 
 from shorts import creative_story, creative_video, interest_only, scene_thumbnail
-from shorts.four_shots import (ROLES, _visual_lines, _viewer_lines, content_view, direction,
-                                image_prompt, observation, profiles, story_schema, visual_direction,
-                                visual_identifiers)
+from shorts.four_shots import (ROLES, _system_fallback, _title_echo, _visual_lines, _viewer_lines,
+                                content_view, direction, focus_brief, image_prompt, observation,
+                                profiles, story_schema, visual_direction, visual_identifiers)
 from shorts.images import shot_prompt
 from shorts.timing import directed_segments, scene_frame_counts
 
@@ -31,6 +31,24 @@ class FourShotsTests(unittest.TestCase):
                         "visual_ref": "capture_1", "framing": "wide shot", "focus": "subject"}
                     for r in reversed(ROLES)}
         self.raw.update(top_hook_line1="UNDERGROUND JOURNEY", top_hook_line2="CAVERNS REVEALED")
+
+    def test_title_echo_is_removed_from_spoken_fact_pool(self):
+        brief = {"key_hook": "Godzilla Save The Earth gets a remaster.",
+                 "facts": ["Godzilla Save The Earth - Official Accolade Trailer.",
+                           "The remaster brings updated lighting and smoother combat."],
+                 "viewer_pulse": ["I hope Godzilla Save The Earth gets remastered."]}
+        focus_brief(brief, "Godzilla Save The Earth - Official Accolade Trailer")
+        self.assertFalse(any(_title_echo(fact, brief["source_title"]) for fact in brief["facts"]))
+        self.assertTrue(brief["viewer_pulse"])
+
+    def test_audience_claim_can_repair_takeaway_without_system_copy(self):
+        lines = list(_viewer_lines({"audience_claims": [
+            "I hope Godzilla Save The Earth gets remastered."
+        ]}))
+        self.assertTrue(lines)
+        self.assertEqual(len(lines[0].split()), 11)
+        self.assertFalse(_system_fallback(lines[0]))
+        self.assertTrue(_system_fallback("That is all this source tells us for now."))
 
     def test_ocr_code_filter_preserves_plain_acronyms(self):
         self.assertIsNone(creative_story.CODE_TOKEN.search("NASA"))
