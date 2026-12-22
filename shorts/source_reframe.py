@@ -34,7 +34,7 @@ def _best_portrait_crop(image, prefer_right=False):
     scores = [item[0] for item in candidates]
     median = sorted(scores)[len(scores) // 2]
     best, left = candidates[0]
-    if median and best < median * 1.12:
+    if best <= 0 or (median and best < median * 1.12):
         return None
     return image.crop((left, 0, left + target_width, height))
 
