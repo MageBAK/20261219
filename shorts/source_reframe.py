@@ -159,16 +159,23 @@ def analyze_frame(image):
             "ui_like": ui_like, "foreground_mask": mask}
 
 
-def _crop_around_object(image, obj, text_objects):
-    """Choose the 9:16 crop around an object with the least OCR-box intersection."""
+def _crop_around_object(image, obj, text_objects, zoom=1.0):
+    """Choose a varied 9:16 crop around an object with minimal OCR overlap."""
     x1, y1, x2, y2 = obj["bbox"]
     width, height = image.size
-    target_h = min(height, max(y2-y1, int((x2-x1) * 16/9)))
-    target_w = min(width, max(x2-x1, int((y2-y1) * 9/16)))
     ratio = 9/16
-    if target_w / max(1, target_h) > ratio:
-        target_h = min(height, int(target_w / ratio))
-    else:
+    min_h = max(y2-y1, int((x2-x1) / ratio))
+    target_h = min(height, max(min_h, int((x2-x1) * 16/9)))
+    target_w = min(width, int(target_h * ratio))
+    zoom = max(1.0, min(1.36, float(zoom or 1.0)))
+    if zoom > 1.0:
+        target_h = max(min_h, round(target_h / zoom))
+        target_w = round(target_h * ratio)
+    if target_w < x2-x1:
+        target_w = x2-x1
+        target_h = round(target_w / ratio)
+    if target_h > height or target_w > width:
+        target_h = min(height, max(y2-y1, int(width / ratio)))
         target_w = min(width, int(target_h * ratio))
     cx, cy = (x1+x2)/2, (y1+y2)/2
     candidates = []
@@ -233,7 +240,7 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
     image = ImageEnhance.Color(image).enhance(1.04)
     image = ImageEnhance.Contrast(image).enhance(1.03)
     if subject_box:
-        crop_box, overlap = _crop_around_object(image, {"bbox": subject_box}, text_objects or [])
+        crop_box, overlap = _crop_around_object(image, {"bbox": subject_box}, text_objects or [], zoom=zoom)
         crop = image.crop(crop_box)
         crop, cleaned = _clean_text_regions(crop, crop_box, text_objects or [])
         audit = {"crop_box": list(crop_box), "ocr_overlap": overlap, "text_regions_inpainted": cleaned}
@@ -262,7 +269,9 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
                 box = (left, 0, left+target_w, height)
                 overlap = sum(_iou(box, item["bbox"]) for item in (text_objects or []))
                 detail = ImageStat.Stat(image.crop(box).convert("L").filter(ImageFilter.FIND_EDGES)).mean[0]
-                candidates.append((overlap*100-detail, box))
+                preferred = 1.0 if prefer_right else 0.0
+                position = left / max(1, width-target_w)
+                candidates.append((overlap*100-detail+abs(position-preferred)*2, box))
             _, box = min(candidates, key=lambda row: row[0])
             crop = image.crop(box)
             crop, cleaned = _clean_text_regions(crop, box, text_objects or [])
