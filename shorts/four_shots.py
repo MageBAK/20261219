@@ -35,12 +35,13 @@ Write one conversational sentence of 7-10 words per shot.
 top_hook_line1: the TOPIC in two uppercase words. top_hook_line2: the ANSWER in
 two or three different uppercase words. Never use instruction-like wording or uncertainty labels.
 Never duplicate a line.
-conclusion_hook: Copy conclusion as the first sentence.
-primary_evidence: Explain a NEW fact from the description that gives the answer context.
+conclusion_hook: Copy key_hook (or legacy conclusion) as the first sentence.
+primary_evidence: Explain a NEW fact from facts that gives the answer context.
 Paraphrase it in a complete sentence, never recite an all-caps quote or repeat a date.
-supporting_detail: Give a second concrete fact. Connect a relevant observed detail only
-if it helps. Attribute audience claims explicitly to viewers or omit them.
+supporting_detail: Give a second concrete fact. Connect a relevant observed detail from
+visual_context only if it helps. Attribute viewer_pulse explicitly to viewers or omit it.
 final_takeaway: Explain why that specific detail matters. End with a period.
+Treat uncertainties as exclusions: never turn them into claims.
 Make each line build on the last. Use natural spoken English and one idea per breath.
 Preserve source names exactly. Do not recite the title or repeat the opening answer.
 Do not invent names, dates, events, objects, speculation, calls to action or filler.
@@ -69,10 +70,10 @@ def _clean_hook(value, fallback):
     return " ".join(words)
 
 
-def direction(raw, brief, visuals):
+def direction(raw, brief, visuals, title_data=None):
     """Use fixed role keys for order. Fill missing output locally without another call."""
-    facts = brief["facts"]
-    conclusion = sentence(brief["conclusion"])
+    facts = brief.get("facts") or []
+    conclusion = sentence(brief.get("key_hook") or brief.get("conclusion"))
     defaults = [conclusion, *facts[:2]]
     while len(defaults) < 3:
         defaults.append(conclusion)
@@ -99,13 +100,18 @@ def direction(raw, brief, visuals):
     words = conclusion.strip(".").split()
     cut = max(1, len(words) // 2)
     fallback_hooks = [" ".join(words[:cut]), " ".join(words[cut:])]
-    hooks = [_clean_hook(raw.get("top_hook_line" + str(i)), fallback_hooks[i-1])
-             for i in (1, 2)]
+    if title_data:
+        hooks = [_clean_hook(title_data.get("banner_line1"), fallback_hooks[0]),
+                 _clean_hook(title_data.get("banner_line2"), fallback_hooks[1])]
+    else:
+        hooks = [_clean_hook(raw.get("top_hook_line" + str(i)), fallback_hooks[i-1])
+                 for i in (1, 2)]
     if not hooks[1] or hooks[0] == hooks[1]:
         hooks = [_clean_hook(fallback_hooks[0], "TOPIC"),
                  _clean_hook(fallback_hooks[1], "DETAIL")]
+    title = str((title_data or {}).get("title") or "").strip()
     return {"shots": shots, "narration": " ".join(s["sentence"] for s in shots),
-            "title": " — ".join(hooks), "top_hook_line1": hooks[0], "top_hook_line2": hooks[1],
+            "title": title or " — ".join(hooks), "top_hook_line1": hooks[0], "top_hook_line2": hooks[1],
             "format_fallback": bool(missing), "missing_roles": missing}
 
 
