@@ -995,7 +995,10 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
                     model, requires_safety_checker=False, **options).to(device)
             PIPELINES[key].set_progress_bar_config(disable=True)
     pipeline = PIPELINES[key]
-    if universal_profile and universal_shot:
+    if universal_shot and "visual" in universal_shot:
+        from .four_shots import image_prompt
+        prompt = image_prompt(universal_shot, pipeline.tokenizer)
+    elif universal_profile and universal_shot:
         from .universal import build_universal_sd_prompt
         prompt = build_universal_sd_prompt(universal_profile, universal_shot.get("action", ""),
                                             "centered cinematic close view", universal_shot.get("focus", "subject"),

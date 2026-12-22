@@ -39,6 +39,7 @@ def write(name, data):
 
 
 def describe(images):
+    from .four_shots import QUESTIONS, content_view, observation
     observations = {}
     if not images:
         return observations
@@ -50,39 +51,30 @@ def describe(images):
         model = AutoModelForVision2Seq.from_pretrained(
             VISION_MODEL, torch_dtype=torch.float32, use_safetensors=True).eval()
     except Exception as exc:
-        return {name: {"error": type(exc).__name__} for name, _ in images}
+        audit("vision_model_error", error=type(exc).__name__)
+        return {name: observation(content_view(image), {}) for name, image in images}
     try:
         for name, image in images:
-            try:
-                image = image.copy().convert("RGB")
-                image.thumbnail((768, 768))
-                from .universal import VISION_PROMPT, STYLE_OBSERVATION_PROMPT, FIELDS
-                from .plan import read_object
-                def observe(view, question, max_tokens):
+            view = content_view(image)
+            answers = {}
+            for field, question in QUESTIONS.items():
+                try:
                     messages = [{"role": "user", "content": [
                         {"type": "image"}, {"type": "text", "text": question}]}]
                     prompt = processor.apply_chat_template(messages, add_generation_prompt=True)
-                    batch = processor(text=prompt, images=[view], return_tensors="pt")
+                    prefix = {"style": '{"art_medium": "', "physical": '{"subject_count": ',
+                              "text": '{"text_status": "'}[field]
+                    batch = processor(text=prompt + prefix, images=[view], return_tensors="pt")
                     with torch.inference_mode():
-                        tokens = model.generate(**batch, max_new_tokens=max_tokens, do_sample=False,
-                                                no_repeat_ngram_size=4)
+                        tokens = model.generate(**batch, max_new_tokens=128, do_sample=False)
                     answer = processor.batch_decode(tokens[:, batch["input_ids"].shape[1]:],
                                                     skip_special_tokens=True)[0].strip()
+                    answers[field] = answer if answer.startswith("{") else prefix + answer
                     audit("visual_observation", image=name, model=VISION_MODEL, view_size=view.size,
-                          prompt=question, response=answer)
-                    return answer
-                answer = observe(subject_view(image), VISION_PROMPT, 60)
-                parsed = read_object(answer)
-                physical = {k: parsed[k] for k in FIELDS if isinstance(parsed.get(k), str)}
-                observations[name] = {"description": answer, "physical": physical, "midtone": midtone(image),
-                                      "style_observation": ""}
-                try:
-                    observations[name]["style_observation"] = observe(image, STYLE_OBSERVATION_PROMPT, 45)
+                          field=field, prompt=question, prefix=prefix, response=answer)
                 except Exception as exc:
-                    # Keep the first observation even when the optional style answer fails.
-                    audit("style_observation_error", image=name, error=type(exc).__name__)
-            except Exception as exc:
-                observations[name] = {"error": type(exc).__name__}
+                    audit("visual_observation_error", image=name, field=field, error=type(exc).__name__)
+            observations[name] = observation(view, answers)
     finally:
         del model, processor
         gc.collect()
@@ -107,37 +99,31 @@ def main():
     visual = {"original_url": url, "captures": [{"index": c["index"], "url": c["url"]} for c in captures],
               "observations": observations, "note": "Thumbnail candidates have unknown timestamps."}
     write("creative_visuals.json", visual)
-    from .universal import (identifiers, frame_evidence, interest_text, neutral_context,
-                            STORY_PROMPT as JOINT_PROMPT, STORY_SCHEMA as JOINT_SCHEMA, normalize_joint, timing_answer, ambiguous_feature_answer)
-    from .category_settings import profile
-    category = profile(snippet.get("categoryId"))
-    raw_interest = json.loads((OUT / "interest_analysis.json").read_text(encoding="utf-8")).get("point")
-    names = identifiers(snippet)
-    evidence = frame_evidence(observations, names)
-    answer_constraint = timing_answer(raw_interest) or ambiguous_feature_answer(raw_interest)
-    payload = {"core_viewer_interest": interest_text(raw_interest, names),
-               "answer_constraint": answer_constraint.get("sentence", ""),
-               "visual_observations": evidence,
-               "video_context": neutral_context(snippet, category["category_name"]),
-               "narrative_mode": category["narrative_mode"]}
+    from .universal import identifiers
+    from .four_shots import profiles, STORY, SAMPLING, story_schema, direction
+    interest = json.loads((OUT / "interest_analysis.json").read_text(encoding="utf-8"))
+    visuals, cues = profiles(observations, identifiers(snippet))
+    payload = {key: interest[key] for key in ("core_question", "conclusion", "facts", "audience_claims")}
+    payload["visual_cues"] = cues
     audit("universal_story_input", **payload)
-    log("STORY | one joint visual-profile, narration and shot plan")
-    # One Qwen generation. No story validation/retry gate: format recovery is local.
+    log("STORY | conclusion first, evidence, supporting detail, takeaway")
     try:
-        raw = generate(JOINT_PROMPT, payload, 1750, response_schema=JOINT_SCHEMA, temperature=0.25)
+        raw = generate(STORY, payload, 700, response_schema=story_schema(visuals), sampling=SAMPLING)
     except (OSError, RuntimeError, ValueError) as exc:
         audit("universal_story_model_error", error=type(exc).__name__)
-        log("WARN | joint model response unavailable; using local format completion")
         raw = ""
-    result = normalize_joint(read_object(raw), evidence, names, answer_constraint)
-    report = {"mode": category["narrative_mode"], "video_id": source["id"],
-              "input": {"category_name": category["category_name"], "core_seed": payload["core_viewer_interest"],
-                        "subject_context": payload["video_context"]}, **result}
-    write("vision_profile.json", result["visual_profile"])
+    result = direction(read_object(raw), payload, visuals)
+    first = result["shots"][0]["visual"]
+    profile = {"art_medium": first.get("art_medium", ""), "character_appearance": first.get("subject", ""),
+               "environment": first.get("environment", ""), "frames": visuals}
+    report = {"mode": "four_shots", "video_id": source["id"], "input": payload, "visual_profile": profile, **result}
+    write("vision_profile.json", profile)
+    audit("universal_story_format", fallback=result["format_fallback"], missing_roles=result["missing_roles"],
+          sentence_count=len(result["shots"]), words_per_sentence=[len(s["sentence"].split()) for s in result["shots"]])
     write("creative_story.json", report)
     (OUT / "creative_story.md").write_text("# " + report["title"] + "\n\n" +
         report["narration"] + "\n", encoding="utf-8")
-    audit("universal_story", vision_profile=result["visual_profile"],
+    audit("universal_story", vision_profile=profile,
           hook=[result["top_hook_line1"], result["top_hook_line2"]], shots=result["shots"])
     log("STORY | " + report["title"])
 

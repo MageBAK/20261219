@@ -98,6 +98,10 @@ def generate(system, data, max_tokens, structured=False, partial=False, response
         label = "Video shots"
     elif "selected_id" in properties:
         label = "Video selection"
+    elif "core_question" in properties:
+        label = "Source facts and audience claims"
+    elif "conclusion_hook" in properties:
+        label = "Four-shot narration and camera"
     elif "point" in properties:
         label = "Audience interest"
     elif "scene_visual" in properties:

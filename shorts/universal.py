@@ -1,7 +1,7 @@
 """One-pass observation-driven story and visual prompt contract.
 
 The source title is never a style lookup. Raw source metadata stays in source_api.json.
-The active renderer consumes only the four physical fields and the six planned actions.
+Legacy six-shot plans remain renderable. New plans use four_shots.
 """
 import re
 from .progress import audit, log
@@ -386,7 +386,7 @@ def build_universal_sd_prompt(vision, scene_action, framing="", focus="subject",
         action = _isolated_action(action)
         # Use the subject before style; a named physical silhouette is more
         # important than a global style token when the scene is a close shot.
-        frame = "single continuous scene, centered medium shot, fully visible solid form with surface detail" if focus == "subject" else "single continuous scene, centered close-up, fully visible solid form with surface detail"
+        frame = "single continuous scene, centered medium shot, complete silhouette with surface detail" if focus == "subject" else "single continuous scene, centered close-up, complete silhouette with surface detail"
         parts = [subject, medium, action, environment, mood, frame, "crisp edges, sharp focus"]
     else:
         parts = [medium, subject, action, environment, mood, frame, "clear silhouette, natural depth, crisp edges, sharp focus"]

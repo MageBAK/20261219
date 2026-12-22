@@ -224,3 +224,29 @@ def frame_sequence(directory, cards, count):
     for n, path in enumerate(paths):
         os.link(path, directory / f"{n:06d}.png")
     return directory / "%06d.png"
+
+
+def outro_sequence(directory, lead_frames, count):
+    """Time the badge and dimming in the final clip's frame clock."""
+    from .styles import HEIGHT
+    directory.mkdir(exist_ok=True)
+    tile = Image.new("RGBA", (800, 286))
+    draw = ImageDraw.Draw(tile)
+    draw.rounded_rectangle((14, 21, 786, 279), 52, fill=(0, 0, 0, 115))
+    draw.rounded_rectangle((14, 8, 786, 266), 52, fill="#CE1428", outline="white", width=6)
+    draw.text((400, 101), "SUBSCRIBE", font=face(100), anchor="mm", fill="white")
+    draw.text((400, 199), "FOR MORE", font=face(56), anchor="mm", fill="white")
+    blank = directory / "blank.png"
+    Image.new("RGBA", (WIDTH, HEIGHT)).save(blank, compress_level=1)
+    for n in range(lead_frames):
+        os.link(blank, directory / f"{n:06d}.png")
+    for n in range(count):
+        enter = min(1., (n + 1) / (.25 * FPS))
+        alpha = min(enter, (count - 1 - n) / (.2 * FPS))
+        scale = 1 - .05 * (1 - enter) ** 2
+        badge = tile.resize(tuple(round(d * scale) for d in tile.size), Image.Resampling.LANCZOS)
+        badge.putalpha(badge.getchannel("A").point(lambda a: round(a * alpha)))
+        layer = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, round(80 * alpha)))
+        layer.alpha_composite(badge, ((WIDTH - badge.width)//2, round(HEIGHT * .45) - badge.height//2))
+        layer.save(directory / f"{lead_frames+n:06d}.png", compress_level=1)
+    return directory / "%06d.png"

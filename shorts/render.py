@@ -283,14 +283,18 @@ def render(narration, plan, images, output, category=24):
         wav, words, speech_duration = prepare_speech(narration, output, category)
         if creative:
             words, timing_source = overlays.aligned_words(words, speech_duration)
-        total_frames = max((3 if plan.get("fit_speech") else 30) * FPS, math.ceil(speech_duration * FPS))
+        body_frames = max((3 if creative else 30) * FPS, math.ceil(speech_duration * FPS))
+        body_duration = body_frames / FPS
+        outro_frames = round(plan.get("outro_seconds", 0) * FPS) if creative else 0
+        total_frames = body_frames + outro_frames
         duration = total_frames / FPS
         log(f"AUDIO | {speech_duration:.2f}s speech | {len(words)} words | video={duration:.2f}s")
         fitted = tmp / "fitted.wav"
         run("ffmpeg", "-y", "-loglevel", "error", "-i", wav,
             "-af", f"apad,atrim=duration={duration:.6f}", fitted)
-        frame_counts = scene_frame_counts(narration, words, speech_duration, FPS, total_seconds=duration)
-        segments = scene_segments(narration)
+        segments = plan.get("directed_segments") or scene_segments(narration, count=len(plan.get("scenes") or []) or 6)
+        frame_counts = scene_frame_counts(narration, words, speech_duration, FPS,
+                                          total_seconds=body_duration, segments=segments)
         clock_story = creative and plan.get("clock_reversal", False)
         watch_pov = creative and plan.get("watch_pov")
         if watch_pov:
@@ -298,10 +302,13 @@ def render(narration, plan, images, output, category=24):
             phase = 0
             watch_rate = 0.65
         clips = []
-        for i, frame_count in enumerate(frame_counts):
-            log(f"VIDEO | scene {i+1}/6 | {frame_count/FPS:.2f}s | pan and zoom")
+        for i, speech_frames in enumerate(frame_counts):
+            tail = outro_frames if i == len(frame_counts) - 1 else 0
+            frame_count = speech_frames + tail
+            log(f"VIDEO | scene {i+1}/{len(frame_counts)} | {frame_count/FPS:.2f}s | pan and zoom")
             clip = tmp / f"clip{i}.mp4"
-            z, x, y = camera(i, frame_count)
+            # Continue the same gentle camera movement through the end card.
+            z, x, y = camera(-1 if tail else i, frame_count)
             hook_enable = "1" if fixed_hook or spec["hook"] == "persistent" else ("lt(t,2)" if spec["hook"] == "first_2s" and i == 0 else "0")
             hook_filter = "null"
             if not creative and not fixed_hook and spec["hook"] == "first_2s" and i == 0:
@@ -357,12 +364,17 @@ def render(narration, plan, images, output, category=24):
                             f"setpts=N/({FPS}*TB),rotate=angle='{phase}+{speed}*t':c=none[watch];"
                             f"{base_label}[watch]overlay=x=64:y=540:shortest=1[timed];")
                 base_label = "[timed]"
-            filters += f"{base_label}[1:v]overlay=eof_action=repeat[plate];"
+            visible = f":enable='lt(n,{speech_frames})'" if tail else ""
+            filters += f"{base_label}[1:v]overlay=eof_action=repeat{visible}[plate];"
             if creative:
-                # Compose the panel after each dissolve, above a blurred window onto the scene.
                 filters += ("[plate]split[bg][roi];[roi]crop=920:260:80:180,gblur=sigma=15[blur];"
-                            "[bg][blur]overlay=80:180[soft];"
-                            "[soft][2:v]overlay=60:160:eof_action=repeat,format=yuv420p[out]")
+                            f"[bg][blur]overlay=80:180{visible}[soft];"
+                            f"[soft][2:v]overlay=60:160:eof_action=repeat{visible}")
+                if tail:
+                    badge = overlays.outro_sequence(tmp / "outro", speech_frames, tail)
+                    incoming = ["-framerate", str(FPS), "-i", badge]
+                    filters += "[content];[content][3:v]overlay=shortest=1"
+                filters += ",format=yuv420p[out]"
             else:
                 filters += (f"[2:v]{hook_filter}[hook_layer];"
                             f"[plate][hook_layer]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
@@ -378,8 +390,8 @@ def render(narration, plan, images, output, category=24):
         if creative:
             stream = overlays.caption_cards(words, segments, plan.get("highlights", []))
             # The encoded video rounds up to a full frame. Hold the last card through that frame.
-            if stream and 0 <= duration - stream[-1]["end"] < 1 / FPS:
-                stream[-1]["end"] = duration
+            if stream and 0 <= body_duration - stream[-1]["end"] < 1 / FPS:
+                stream[-1]["end"] = body_duration
             inputs = overlays.frame_sequence(tmp / "cards", stream, total_frames)
             # Fractional MP4 durations can put a concatenated frame just before
             # its caption timestamp. Both streams use the same integer frames.
@@ -409,17 +421,21 @@ def render(narration, plan, images, output, category=24):
         if creative:
             manifest.update(subtitle_mode="phrase", subtitle_preset="kinetic_highlight",
                             font=font_name, speaker=None, timing_source=timing_source,
-                            hook_timing={"start": 0, "end": duration, "persist": True,
+                            hook_timing={"start": 0, "end": body_duration, "persist": True,
                                          "design": "glass", "box": [80, 180, 920, 260]},
                             word_stream={"y_ratio": (overlays.STRIP_Y + 210)/HEIGHT, "tokens": stream,
                                          "highlight_color": overlays.YELLOW, "transition": "bounce",
                                          "pop_duration_sec": overlays.BOUNCE, "pop_scale": 1.12})
+        if outro_frames:
+            manifest["outro"] = {"start_frame": body_frames, "end_frame": total_frames,
+                                 "start": body_duration, "end": duration, "label": "SUBSCRIBE FOR MORE",
+                                 "speech": False, "source_scene": len(frame_counts)}
         cursor = 0
         manifest["scene_timeline"] = []
         for i, (segment, frames) in enumerate(zip(segments, frame_counts)):
             manifest["scene_timeline"].append({
                 "start": round(cursor/FPS, 3), "end": round((cursor+frames)/FPS, 3),
-                "narration": segment["text"], "motion": MOVES[i][0]})
+                "narration": segment["text"], "motion": MOVES[-1 if outro_frames and i == len(frame_counts)-1 else i][0]})
             cursor += frames
         (output / "word_stream.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         log(f"CAPTIONS | {len(stream)} timed blocks | {manifest['subtitle_mode']}")
@@ -439,7 +455,7 @@ def render(narration, plan, images, output, category=24):
         master = mix_tracks(fitted, music, effects, tmp, duration)
         # Burn captions during final encoding so the hook stays independent.
         run("ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
-            "-i", master, *caption_args, "-map", "1:a:0",
+            "-i", master, *caption_args, "-map", "1:a:0", "-r", str(FPS), "-fps_mode", "cfr",
             "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-threads", "2",
             "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000", "-t", f"{duration:.6f}", "-movflags", "+faststart",
             output / "short.mp4")

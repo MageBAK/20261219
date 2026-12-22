@@ -15,15 +15,19 @@ def plan():
     story = json.loads((OUT / "creative_story.json").read_text(encoding="utf-8"))
     profile = story["visual_profile"]
     shot = story["shots"][0]
-    prompt = build_universal_sd_prompt(profile, shot["action"], "centered cinematic close view", shot["focus"],
-                                       shot_subject=shot.get("subject", ""), shot_background=shot.get("background", ""))
-    result = {"scene_visual": shot["action"], "rendering_style": profile["art_medium"],
+    if "visual" in shot:
+        from .four_shots import image_prompt
+        prompt = image_prompt(shot)
+    else:
+        prompt = build_universal_sd_prompt(profile, shot["action"], "centered cinematic close view", shot["focus"],
+                                           shot_subject=shot.get("subject", ""), shot_background=shot.get("background", ""))
+    result = {"scene_visual": shot.get("action") or prompt, "rendering_style": profile["art_medium"],
               "visual_profile": profile, "shot": shot,
               "lettering_top": story["top_hook_line1"], "lettering_badge": story["top_hook_line2"],
               "image_prompt": prompt, "style_source": "observed_physical_profile", "story_title": story["title"]}
     write("scene_visual.json", result)
     audit("thumbnail_scene_plan", **result)
-    log("SCENE | " + shot["action"])
+    log("SCENE | " + result["scene_visual"])
 
 
 def compose_portrait(square):

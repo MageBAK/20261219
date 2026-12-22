@@ -103,6 +103,16 @@ def boundary_cost(words, i):
     return 6
 
 
+def directed_segments(sentences):
+    """Use the supplied shot boundaries even when a name contains punctuation."""
+    segments, cursor = [], 0
+    for line in sentences:
+        end = cursor + len(line.split())
+        segments.append({"text": line, "word_start": cursor, "word_end": end})
+        cursor = end
+    return segments
+
+
 def scene_segments(text, count=6):
     """Choose all cuts together, favoring whole sentences and then clauses."""
     from functools import lru_cache
@@ -164,10 +174,11 @@ def caption_groups(words, segments, spans=()):
     return groups
 
 
-def scene_frame_counts(text, words, duration, fps, total_seconds=30, count=6):
+def scene_frame_counts(text, words, duration, fps, total_seconds=30, count=6, segments=None):
     """Convert the same word boundaries to frames on the fitted audio timeline."""
     total = round(total_seconds * fps)
-    segments = scene_segments(text, count)
+    segments = segments or scene_segments(text, count)
+    count = len(segments)
     cuts = [0]
     for i, segment in enumerate(segments[1:], 1):
         index = segment["word_start"]

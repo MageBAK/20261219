@@ -1,4 +1,4 @@
-"""Generate the six vertical scene images."""
+"""Generate one vertical image per narrated scene."""
 import os
 from pathlib import Path
 
@@ -93,6 +93,9 @@ def fallback_images(directory, plan):
 
 def shot_prompt(plan, scene, tokenizer=None):
     """Use a common observed physical profile; legacy plans remain renderable."""
+    if "visual" in scene:
+        from .four_shots import image_prompt
+        return image_prompt(scene, tokenizer)
     if plan.get("visual_profile"):
         from .universal import build_universal_sd_prompt
         return build_universal_sd_prompt(plan["visual_profile"], scene["prompt"], scene.get("framing", ""),
@@ -143,7 +146,7 @@ def generate_images(plan, directory, category=None, strict=False):
         }.get(str(category), "natural lighting")
         guidance = float(os.environ.get("SD_GUIDANCE_SCALE", "0"))
         for i, scene in enumerate(plan["scenes"], 1):
-            if plan.get("subject"):
+            if "visual" in scene or plan.get("subject"):
                 prompt = shot_prompt(plan, scene, pipeline.tokenizer)
                 seed = 42 + i - 1
             else:

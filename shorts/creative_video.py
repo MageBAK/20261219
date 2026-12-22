@@ -17,6 +17,11 @@ def direct_shots(story, thumbnail, segments):
     scenes = []
     for i, segment in enumerate(segments):
         shot = shots[i] if i < len(shots) else {}
+        if "visual" in shot:
+            scenes.append({k: shot[k] for k in ("role", "visual_ref", "visual", "framing", "focus")})
+            scenes[-1].update(narration=segment["text"], word_start=segment["word_start"],
+                              word_end=segment["word_end"])
+            continue
         scenes.append({"prompt": physical_text(shot.get("action")) or physical_text(segment["text"]),
                        "framing": physical_text(shot.get("framing")) or "centered medium shot",
                        "focus": shot.get("focus", "subject"), "emphasis": shot.get("emphasis", ""),
@@ -32,18 +37,23 @@ def plan():
     from .timing import scene_segments
     story = json.loads((OUT / "creative_story.json").read_text(encoding="utf-8"))
     thumbnail = json.loads((OUT / "scene_visual.json").read_text(encoding="utf-8"))
-    segments = scene_segments(story["narration"], count=6)
+    from .timing import directed_segments
+    directed = story.get("mode") == "four_shots"
+    segments = (directed_segments([s["sentence"] for s in story["shots"]]) if directed
+                else scene_segments(story["narration"], count=len(story["shots"])))
     plan = direct_shots(story, thumbnail, segments)
     source = json.loads((OUT / "source_api.json").read_text(encoding="utf-8"))
     rows = [thumbnail["lettering_top"], thumbnail["lettering_badge"]]
     from .universal import local_highlight_spans
     plan["highlights"] = local_highlight_spans(segments, story["shots"])
     plan.update(top_hook=" ".join(rows), hook_lines=rows, fit_speech=True)
+    if directed:
+        plan.update(outro_seconds=1.5, directed_segments=segments)
     result = {"narration": story["narration"], "title": story["title"],
               "category_id": (source.get("snippet") or {}).get("categoryId", "24"), "plan": plan}
     (OUT / "video_plan.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     audit("video_scene_plan", **result)
-    log("VIDEO PLAN | six narration-aligned scenes")
+    log(f"VIDEO PLAN | {len(segments)} narration-aligned scenes")
 
 
 def render_video():
