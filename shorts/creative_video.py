@@ -5,9 +5,9 @@ from pathlib import Path
 import sys
 import subprocess
 
-from .progress import audit, log
+from .progress import audit, log, artifact_read, artifact_write
 
-OUT = Path("output")
+OUT = Path(".")
 
 
 def direct_shots(story, thumbnail, segments):
@@ -41,14 +41,14 @@ def direct_shots(story, thumbnail, segments):
 
 def plan():
     from .timing import scene_segments
-    story = json.loads((OUT / "creative_story.json").read_text(encoding="utf-8"))
-    thumbnail = json.loads((OUT / "scene_visual.json").read_text(encoding="utf-8"))
+    story = artifact_read("creative_story.json", {})
+    thumbnail = artifact_read("scene_visual.json", {})
     from .timing import directed_segments
     directed = story.get("mode") == "four_shots"
     segments = (directed_segments([s["sentence"] for s in story["shots"]]) if directed
                 else scene_segments(story["narration"], count=len(story["shots"])))
     plan = direct_shots(story, thumbnail, segments)
-    source = json.loads((OUT / "source_api.json").read_text(encoding="utf-8"))
+    source = artifact_read("source_api.json", {})
     rows = [line for line in (thumbnail["lettering_top"], thumbnail["lettering_badge"]) if line]
     from .universal import local_highlight_spans
     plan["highlights"] = local_highlight_spans(segments, story["shots"])
@@ -57,7 +57,7 @@ def plan():
         plan.update(outro_seconds=1.5, directed_segments=segments)
     result = {"narration": story["narration"], "title": story["title"],
               "category_id": (source.get("snippet") or {}).get("categoryId", "24"), "plan": plan}
-    (OUT / "video_plan.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    artifact_write("video_plan.json", result)
     audit("video_scene_plan", **result)
     log(f"VIDEO PLAN | {len(segments)} narration-aligned scenes")
 
@@ -66,13 +66,13 @@ def render_video():
     from .timing import prepare_speech
     from .scene_thumbnail import render as render_thumbnail
     from .render import render
-    data = json.loads((OUT / "video_plan.json").read_text(encoding="utf-8"))
+    data = artifact_read("video_plan.json", {})
     category = data["category_id"]
     # End the diffusion process before loading voice/alignment models.
     subprocess.run([sys.executable, "-u", "-m", "shorts.redraw"], check=True)
     render_thumbnail()
     prepare_speech(data["narration"], OUT, category)
-    timing = json.loads((OUT / "speech_timing.json").read_text(encoding="utf-8"))
+    timing = artifact_read("speech_timing.json", {})
     if timing.get("engine") == "silent":
         raise RuntimeError("Speech synthesis failed")
     os.environ["SHORTS_SYNTH_MUSIC"] = "1"
