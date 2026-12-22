@@ -198,7 +198,7 @@ def active_captions(path, words, segments, frame_count):
     from .overlays import face
 
     spec = ACTIVE_WORD
-    font = face(100)
+    font = face(96)
     family = font.getname()[0]
     cx, cy = spec["center"]
     color = ass_color(spec["color"])
@@ -214,12 +214,13 @@ PlayResX: {WIDTH}
 PlayResY: {HEIGHT}
 ScaledBorderAndShadow: yes
 WrapStyle: 2
-[V4+ Styles]
+[V+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Word,{family},100,{color},{color},&H00000000,&H80000000,-1,0,0,0,100,{scale_y},{spacing},0,1,{outline},{spec['shadow']},5,100,100,0,1
+Style: Word,{family},96,{color},&H0090857C,&H00000000,&H80000000,-1,0,0,0,100,{scale_y},{spacing},0,1,{outline},{spec['shadow']},5,100,100,0,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
+
     # A shared, floored centisecond boundary makes frame N the first new frame.
     def clock(frame):
         return ass_time((frame * 100 // FPS) / 100)
@@ -261,7 +262,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         advance = max(font.getlength(text), sum(font.getlength(ch) for ch in text))
         size = min(spec["max_font_size"], max(1, math.floor(
             sum(font.getmetrics()) * width / (pop * max(1, advance)))))
-        tags = rf"\an5\pos({cx},{cy})\fs{size}\xshad0{transition}"
+        gradient = r"\1vc(&HFFFFFF&,&HFFFFFF&,&H90857C&,&H90857C&)"
+        tags = rf"\an5\pos({cx},{cy})\fs{size}\xshad0{transition}" + gradient
         events.append(f"Dialogue: 0,{clock(start)},{clock(end)},Word,,0,0,0,,"
                       + "{" + tags + "}" + text + "\n")
         token.update(start_frame=start, end_frame=end, center=[cx, cy], font_size=size)
