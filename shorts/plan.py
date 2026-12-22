@@ -8,47 +8,57 @@ from .progress import log, activity, audit
 from .timing import scene_segments
 
 
-TITLE = """Rewrite the source title as ONE concise, natural English Shorts title (5–9 words, strictly 55 characters or fewer).
+TITLE = """Rewrite the source title as ONE natural, source-grounded English Shorts title.
+Use 5-9 words and no more than 55 characters including spaces.
+Place the main named subject in the first three words and preserve exact spelling,
+actor-to-target relationship, numbers, dates and negation. Use only the supplied title
+and description; do not add an event, motive, cause, outcome or outside fact.
+Make the specific supported curiosity clear without revealing an unsupported payoff.
+Avoid generic labels and hype words such as Trailer, Video, Reveal, Official,
+INSANE, SHOCKING and UNBELIEVABLE. Output one plain line only, without a period,
+quotes, hashtags, markdown, label or explanation. Silently check all limits before returning."""
 
-RULES:
-1. Identify the main proper noun, brand, or core subject from the source title and place it within your FIRST THREE WORDS.
-2. Preserve the exact actor-to-target relationship; never reverse who did what to whom or invent cause-and-effect not stated in the source.
-3. Use description only to clarify the subject or add one verified fact; never speculate or add outside claims.
-4. Avoid Trailer, Video, Reveal, Official, INSANE, SHOCKING, and UNBELIEVABLE.
-5. Output ONLY one plain line with NO trailing period, NO quotes, NO hashtags, and NO markdown."""
+NARRATION = """Write an energetic, natural English Shorts voiceover from the supplied source facts.
+The target is a 30-second spoken video: write exactly SIX complete spoken sentences,
+one sentence per shot, and 84-102 whitespace-separated words total. Aim for 90-96 words
+and 15-16 words per sentence. Use this exact progression:
+1: Open with the core subject and the strongest supported curiosity.
+2: State the clearest primary fact with a concrete detail.
+3: Add a different, non-repeated supporting fact.
+4: Explain another distinct supported detail or its direct practical effect.
+5: Attribute one genuine viewer reaction when available; otherwise use another source fact.
+6: Resolve the opening question with the strongest remaining supported takeaway.
+Preserve names, actor-target relationships, numbers and negation exactly. Never invent
+dialogue, motives, causes, dates, outcomes or audience consensus. Do not copy the source
+title as narration. Use simple, pronounceable words and natural contractions for clear
+speech at approximately 180-195 words per minute. Avoid URLs, handles, abbreviations,
+symbol-heavy text, fragments, filler and repeated claims. Count each sentence and the
+total silently; revise until every sentence is 14-17 words and the total is 84-102.
+Output only the six spoken sentences as one paragraph, with no labels or markdown."""
 
-NARRATION = """Write an energetic English Shorts voiceover in 11 complete sentences, targeting 150–170 words.
-Aim for 13–17 words per sentence. Follow these slots using only supplied facts.
-1: Hook the viewer with the core subject.
-2: Explain the context and why it matters.
-3: Introduce the first concrete detail.
-4: Explain its practical or sensory impact.
-5: Introduce a second detail.
-6: Explain how it changes the situation.
-7: Introduce a third detail or setting.
-8: Describe what happens next if supported.
-9: Connect the details with a supported takeaway.
-10: Build toward the payoff.
-11: Close with a memorable line.
-Use conversational English and natural contractions. Avoid invented claims and repetition.
-Output one plain paragraph without labels, markdown or line breaks."""
+SCENE_GEN_PROMPT = """Return one valid JSON object with a scenes array of exactly six objects,
+each containing one non-empty prompt string. Match the six scene_lines in their original order.
+Each prompt must contain 18-22 concise visual words and depict one visible action from its line.
+Describe the main subject first, then physical action, relevant surface or material, foreground
+and background. Keep the same subject identity, appearance, clothing, props and location consistent
+across all six scenes. Scenes 1, 3 and 5 establish environment and scale; scenes 2, 4 and 6
+show a distinct close detail or action. Make the subject fully visible and unobstructed.
+Do not include captions, lettering, logos, watermarks, abstract emotions or unsupported claims.
+Check that all six prompts are distinct, ordered, complete and within the word range before returning."""
 
-SCENE_GEN_PROMPT = """Return JSON with a scenes array of six objects, each containing a prompt string.
-Write 18–22 words per prompt in compact visual phrases. Describe the subject and action, surface,
-visible motion, foreground and background lighting in that order. Match scene_lines in order.
-Scenes 1, 3 and 5 emphasize wide views. Scenes 2, 4 and 6 emphasize close details.
-Use materials and motion appropriate to the subject and category. Avoid text, logos and invented claims."""
-
-PLAN = """Create a visual plan from the supplied title and six ordered scene_lines.
-Return one valid JSON object with top_hook, visual_bible, speaker_label, highlight_words and scenes.
-top_hook: 3–5 English words. visual_bible: one sentence describing consistent setting and style.
-speaker_label: one uppercase role. highlight_words: up to five words from the narration.
-scenes: six objects with a prompt field, in scene_lines order.
-Each prompt should be 16–22 words describing the visible subject, physical action, relevant
-surface, setting and lighting. Scenes 1, 3 and 5 show environment and scale.
-Scenes 2, 4 and 6 show a distinct physical detail or action. Avoid lettering, logos,
-invented factual claims and repeated descriptions. The renderer adds framing and style."""
-
+PLAN = """Create a complete visual plan from the supplied title and six ordered scene_lines.
+Return one valid JSON object with exactly these keys: top_hook, visual_bible, speaker_label,
+highlight_words and scenes. Do not omit any key or return null or empty strings.
+top_hook: 3-5 English words grounded in the title and source facts.
+visual_bible: one concise sentence describing the consistent subject, setting and visual style.
+speaker_label: one uppercase role label. highlight_words: up to five exact words from the narration.
+scenes: exactly six objects, each with one non-empty prompt, in scene_lines order.
+Each prompt must describe the visible subject, one physical action, relevant surface and setting.
+Scenes 1, 3 and 5 show environment and scale; scenes 2, 4 and 6 show a distinct physical detail.
+Keep subject identity, clothing, props, setting and lighting continuity across all scenes.
+Avoid lettering, logos, invented facts, abstract descriptions and repeated prompts.
+Before returning, verify all keys, six ordered scenes, non-empty prompts and source consistency.
+The renderer adds framing and style. Return JSON only, with no markdown or explanation."""
 
 
 
