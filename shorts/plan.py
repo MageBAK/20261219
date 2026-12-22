@@ -371,7 +371,7 @@ def make_plan(metadata):
     if not offline:
         try:
             raw = generate(os.environ.get("SHORTS_NARRATION_PROMPT") or NARRATION,
-                           {"title": title, "description": str(metadata.get("description") or "")[:1500]},
+                           {"title": title, "description": clean_source_description(metadata.get("description"))[:1500]},
                            800, partial=True)
             narration = usable_narration(raw)
         except Exception as exc:
