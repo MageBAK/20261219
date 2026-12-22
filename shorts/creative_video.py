@@ -76,7 +76,7 @@ def render_video():
     if timing.get("engine") == "silent":
         raise RuntimeError("Speech synthesis failed")
     os.environ["SHORTS_SYNTH_MUSIC"] = "1"
-    render(data["narration"], data["plan"], OUT / "video_images", OUT, category)
+    render(data["narration"], data["plan"], OUT, OUT, category)
     log("OUTPUT | short.mp4 | speech.wav | background.wav | Img2Img video_images")
 
 
