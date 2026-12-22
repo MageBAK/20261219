@@ -169,10 +169,8 @@ def analyze():
     from .plan import generate, read_object
     collection = artifact_read("comments_api.json", {"comments": []})
     key = fingerprint()
-    cache = Path(".interest-cache") / key
-    if (cache / "interest_analysis.json").is_file():
-        import shutil
-        save("interest_analysis.json", json.loads((cache / "interest_analysis.json").read_text(encoding="utf-8")))
+    cache = artifact_read("interest_cache.json", {})
+    if cache.get("fingerprint") == key and artifact_read("interest_analysis.json"):
         audit("interest_cache_hit", key=key)
         log("INTEREST | reused matching analysis " + key[:12])
         return
@@ -204,9 +202,7 @@ def analyze():
     artifact_write("interest_analysis.json", report, stage_name="02_interest", inputs={"source": {"title": title, "description": description}, "selected_comments": selected})
 
     if not report["format_fallback"]:
-        cache.mkdir(parents=True, exist_ok=True)
-        import shutil
-        (cache / "interest_analysis.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        artifact_write("interest_cache.json", {"fingerprint": key}, stage_name="02_interest")
     audit("interest_only_result", report=report, comments_analyzed=len(selected), comments_collected=len(comments))
     log("INTEREST | " + (point or "null"))
 
