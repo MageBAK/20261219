@@ -131,7 +131,6 @@ def main():
     payload = {key: clean_editorial_text(value) for key, value in payload.items()}
     payload["facts"] = [fact for fact in payload.get("facts", []) if fact]
     payload["audience_claims"] = [claim for claim in payload.get("audience_claims", []) if claim]
-    payload["visual_cues"] = cues = None
     visuals, cues = profiles(observations, visual_identifiers(snippet))
     payload["visual_cues"] = cues
     payload["editorial_direction"] = editorial_direction(snippet.get("categoryId"))
