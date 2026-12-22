@@ -48,7 +48,7 @@ SIX SHOT SLOTS — build a clear progression without inventing a plot:
 6. final_takeaway: Resolve the opening question using facts[4] or the strongest remaining distinct source fact.
 If a designated item is unavailable, use a different unused fact from the supplied brief. Never invent material
 to reach the word target; if evidence cannot support a sentence, state the strongest accurate detail from
-one available source and keep the sentence natural. Do not repeat facts across shots.
+one available source and keep the sentence natural. Do not repeat the same detail; reuse a source excerpt only when each sentence states a different explicit detail.
 For viewer reactions, attribute them explicitly and preserve the comment's meaning; never present them as fact.
 Repeat banner_line1 as top_hook_line1 and banner_line2 as top_hook_line2 exactly.
 Choose a visual_ref that best matches each sentence's subject or action; visual choices never become narration.
