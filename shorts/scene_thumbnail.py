@@ -48,22 +48,29 @@ def compose_portrait(square):
 
 
 def render():
-    from .thumbnail_review import generate_background
+    from .source_reframe import reframe, source_images
+    from .overlays import BANNER_Y, hook_image, prepare_type
+    from PIL import Image
+
     data = json.loads((OUT / "scene_visual.json").read_text(encoding="utf-8"))
-    # One fresh text-to-image inference. The source image is never passed to the generator.
-    background = generate_background(data["image_prompt"], None, fresh=True, seed=42,
-                                     universal_profile=data.get("visual_profile"), universal_shot=data.get("shot"))
+    sources = source_images(OUT)
+    if not sources:
+        raise FileNotFoundError("Original thumbnail and source captures are missing")
+    # The thumbnail uses the original source image, favoring the right-side subject
+    # when a portrait crop is possible (common for thumbnails with left-side text).
+    source_name, source = sources[0]
+    background = reframe(source, prefer_right=True)
     background.save(OUT / "thumbnail_background.png")
     final = background.convert("RGBA")
-    from .overlays import BANNER_Y, hook_image, prepare_type
     top, badge = data["lettering_top"], data["lettering_badge"]
     font_name = prepare_type()
     panel = hook_image([top, badge])
     final.alpha_composite(panel, ((final.width-panel.width)//2, BANNER_Y))
     final.convert("RGB").save(OUT / "new_thumbnail.png")
-    audit("thumbnail_final", candidates=1, seed=42, lettering_top=top, lettering_badge=badge,
-          font=font_name, design="glass", y=BANNER_Y)
-    log("OUTPUT | new_thumbnail.png")
+    audit("thumbnail_final", source=source_name, reference_used=True,
+          generation="disabled", lettering_top=top, lettering_badge=badge,
+          font=font_name, design="glass", y=BANNER_Y, output_size=list(final.size))
+    log("OUTPUT | new_thumbnail.png | source image reframed | no diffusion inference")
 
 
 if __name__ == "__main__":
