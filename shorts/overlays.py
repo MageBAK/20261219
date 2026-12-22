@@ -11,7 +11,7 @@ from .progress import log
 from .styles import FPS, WIDTH
 from .timing import caption_groups, normalized
 
-FONT = "Montserrat Black"
+FONT = "Anton"
 YELLOW = "#FFE600"
 BANNER_SIZE = (960, 300)
 BANNER_Y = 190
@@ -146,7 +146,8 @@ def hook_image(rows):
         return canvas
 
     # Determine a content-aware width while leaving rough, painted ends.
-    sizes = [92, 76]
+    # Scale both banner lines down about 13% to keep the text inside the paint.
+    sizes = [80, 66]
     fonts = []
     widths = []
     for i, text in enumerate(rows):
@@ -165,18 +166,18 @@ def hook_image(rows):
     brush = Image.new("RGBA", BANNER_SIZE, (0, 0, 0, 0))
     bd = ImageDraw.Draw(brush)
     bd.polygon([
-        (left-22, 72), (left+12, 45), (left+content_width*.20, 54),
-        (left+content_width*.42, 30), (left+content_width*.63, 48),
-        (right-18, 34), (right+25, 64), (right-4, 92),
-        (right+18, 124), (right-12, 155), (right+8, 190),
-        (right-26, 226), (left+content_width*.72, 245),
-        (left+content_width*.48, 224), (left+content_width*.24, 248),
-        (left-8, 220), (left-30, 184), (left-8, 150),
-        (left-24, 112)
+        (left-22, 58), (left+12, 28), (left+content_width*.20, 36),
+        (left+content_width*.42, 18), (left+content_width*.63, 32),
+        (right-18, 24), (right+25, 54), (right-4, 84),
+        (right+18, 116), (right-12, 150), (right+8, 184),
+        (right-26, 222), (left+content_width*.72, 264),
+        (left+content_width*.48, 242), (left+content_width*.24, 282),
+        (left-8, 250), (left-30, 208), (left-8, 164),
+        (left-24, 104)
     ], fill=(255, 222, 0, 245))
     # Fine tapered streaks make the edges read as painted rather than a clean panel.
     for k in range(8):
-        y = 48 + k*25
+        y = 34 + k*31
         bd.line((left-34+(k%3)*9, y, right+24-(k%4)*7, y+(-8 if k%2 else 7)),
                 fill=(255, 230, 18, 210), width=3 if k%2 else 5)
     brush = brush.filter(ImageFilter.GaussianBlur(0.35))
@@ -186,7 +187,7 @@ def hook_image(rows):
     for i, (text, font, text_width) in enumerate(zip(rows, fonts, widths)):
         gap = -2 if i == 0 else 0
         x = (BANNER_SIZE[0] - text_width + gap) / 2
-        y = (104, 205)[i] if len(rows) > 1 else 150
+        y = (92, 192)[i] if len(rows) > 1 else 145
         for c in text:
             advance = font.getlength(c) + gap
             draw.text((x+3, y+6), c, font=font, anchor="lm", fill=(0, 0, 0, 235),
