@@ -194,17 +194,19 @@ ACCENT = "#FFDE58"
 
 
 def active_captions(path, words, segments, frame_count):
-    """One ASS track. Each word has its own anchor so the pop cannot move its neighbors."""
+    """Show a single spoken word at a fixed point, independent of scene boundaries."""
     from .overlays import face
-    from .timing import caption_groups
 
     spec = ACTIVE_WORD
     font = face(100)
     family = font.getname()[0]
     cx, cy = spec["center"]
+    color = ass_color(spec["color"])
     scale_y, outline, spacing = spec["scale_y"], spec["outline"], spec["spacing"]
-    yellow = ass_color(spec["highlight"])
     pop = spec["pop_scale"]
+    # ASS scale tags are absolute. Keep the vertical stretch throughout the pop.
+    transition = (rf"\fscx{100*pop:g}\fscy{scale_y*pop:g}"
+                  rf"\t(0,{spec['pop_ms']},\fscx100\fscy{scale_y})")
     width = WIDTH - 2 * (spec["margin"] + outline + 10)
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -214,62 +216,57 @@ ScaledBorderAndShadow: yes
 WrapStyle: 2
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Word,{family},100,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,{scale_y},{spacing},0,1,{outline},3,5,100,100,0,1
+Style: Word,{family},100,{color},{color},&H00000000,&H80000000,-1,0,0,0,100,{scale_y},{spacing},0,1,{outline},{spec['shadow']},5,100,100,0,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    events, stream = [], []
-    # libass reads centiseconds. Floor each boundary so frame N sees its own event.
+    # A shared, floored centisecond boundary makes frame N the first new frame.
     def clock(frame):
         return ass_time((frame * 100 // FPS) / 100)
 
-    def event(start, end, tags, text, active=False):
-        if end <= start:
-            return
-        if active:
-            ms = min(spec["pop_ms"], round((end-start) * 1000 / FPS))
-            tags += (rf"\1c{yellow}\t(0,{ms//2},\fscx{round(100*pop)}\fscy{round(scale_y*pop)})"
-                     rf"\t({ms//2},{ms},\fscx100\fscy{scale_y})")
-        events.append(f"Dialogue: {int(active)},{clock(start)},{clock(end)},Word,,0,0,0,,"
-                      + "{" + tags + "}" + text + "\n")
+    tokens = []
+    for word in words:
+        if word["start"] >= frame_count / FPS or word["end"] <= 0:
+            continue
+        clean = re.sub(r"\{\\[^}]*\}|[\\{}]", "", word["text"])
+        parts = [part.strip('.,!?;:"“”()[]…') for part in clean.split()]
+        parts = [part for part in parts if any(c.isalnum() for c in part)]
+        for i, part in enumerate(parts):
+            token = dict(word, display_text=part.upper())
+            if len(parts) > 1:
+                step = (word["end"] - word["start"]) / len(parts)
+                token.update(text=part, start=word["start"] + step*i, end=word["start"] + step*(i+1))
+            tokens.append(token)
 
+    # Reserve one frame per spoken word, even when two onsets round to the same frame.
+    tokens = tokens[:frame_count]
     starts = []
-    for index, word in enumerate(words):
-        lower = starts[-1]+1 if starts else 0
-        starts.append(max(lower, min(round(word["start"]*FPS), frame_count-len(words)+index)))
-    starts.append(frame_count)
-    for group, card in enumerate(caption_groups(words, segments)):
-        a, b = card["word_start"], card["word_end"]
-        parts = [re.sub(r"[\\{}]", "", w["text"]).upper() for w in words[a:b]]
-        lengths = [font.getlength(part) for part in parts]
-        def measure(i, j):
-            return sum(lengths[i:j]) + 34 * max(0, j-i-1)
-        edges = [0, len(parts)]
-        if len(parts) > 1 and measure(*edges) * pop > width:
-            split = min(range(1, len(parts)), key=lambda i: max(measure(0, i), measure(i, len(parts))))
-            edges.insert(1, split)
-        rows = list(zip(edges, edges[1:]))
-        scale = min(1., width / (pop * max(1., *(measure(i, j) for i, j in rows))))
-        # ASS font size measures ascent plus descent. Match the PIL layout metric.
-        size = max(1, round(sum(font.getmetrics()) * scale))
-        for line, (lo, hi) in enumerate(rows):
-            x = cx - scale * measure(lo, hi) / 2
-            y = round(cy + (line-(len(rows)-1)/2) * 120 * scale)
-            for k in range(lo, hi):
-                i = a+k
-                center = round(x + scale * lengths[k]/2)
-                tags = rf"\an5\pos({center},{y})\fs{size}"
-                t = starts[i]
-                end = min(starts[i+1], max(t+1, round(words[i]["end"]*FPS)))
-                event(starts[a], t, tags, parts[k])
-                event(t, end, tags, parts[k], active=True)
-                event(end, starts[b], tags, parts[k])
-                stream.append({**words[i], "group": group, "start_frame": t, "end_frame": end,
-                               "group_start_frame": starts[a], "group_end_frame": starts[b],
-                               "center": [center, y], "font_size": size})
-                x += scale * (lengths[k] + 34)
+    for i, token in enumerate(tokens):
+        earliest = starts[-1] + 1 if starts else 0
+        latest = frame_count - len(tokens) + i
+        starts.append(max(earliest, min(round(token["start"] * FPS), latest)))
+
+    events = []
+    for i, token in enumerate(tokens):
+        start = starts[i]
+        end = min(frame_count, max(start + 1, math.ceil(token["end"] * FPS)))
+        if i + 1 < len(tokens):
+            # Bridge only short pauses. Never let simultaneous timestamps stack words.
+            if tokens[i+1]["start"] <= token["end"] + spec["max_gap_ms"] / 1000:
+                end = starts[i+1]
+            else:
+                end = min(end, starts[i+1])
+        text = token["display_text"]
+        # Budget for the largest frame of the pop, including outline and shadow.
+        advance = max(font.getlength(text), sum(font.getlength(ch) for ch in text))
+        size = min(spec["max_font_size"], max(1, math.floor(
+            sum(font.getmetrics()) * width / (pop * max(1, advance)))))
+        tags = rf"\an5\pos({cx},{cy})\fs{size}\xshad0{transition}"
+        events.append(f"Dialogue: 0,{clock(start)},{clock(end)},Word,,0,0,0,,"
+                      + "{" + tags + "}" + text + "\n")
+        token.update(start_frame=start, end_frame=end, center=[cx, cy], font_size=size)
     path.write_text(header + "".join(events), encoding="utf-8")
-    return stream
+    return tokens
 
 
 def phrase_captions(path, words, segments):
@@ -494,12 +491,15 @@ def render(narration, plan, images, output, category=24):
                     "pop_scale": 1.12 if rapid else 1.0, "pop_duration_sec": 0.09 if rapid else 0.0,
                     "tokens": stream}}
         if creative:
-            manifest.update(subtitle_mode="active_word", subtitle_preset="ass_karaoke",
+            manifest.update(subtitle_mode="single_word", subtitle_preset="ass_rapid_pop",
                             font=font_name, speaker=None, timing_source=timing_source,
                             hook_timing={"start": 0, "end": body_duration, "persist": True,
                                          "design": "glass", "box": [80, glass_y, 920, 260]},
                             word_stream={"y_ratio": ACTIVE_WORD["center"][1]/HEIGHT, "tokens": stream,
-                                         "highlight_color": ACTIVE_WORD["highlight"], "transition": "pop",
+                                         "case": "upper", "merge_short_function_words": False,
+                                         "default_color": ACTIVE_WORD["color"], "highlight_color": None,
+                                         "outline_px": ACTIVE_WORD["outline"], "scale_y": ACTIVE_WORD["scale_y"],
+                                         "max_gap_ms": ACTIVE_WORD["max_gap_ms"], "transition": "pop",
                                          "pop_duration_sec": ACTIVE_WORD["pop_ms"]/1000,
                                          "pop_scale": ACTIVE_WORD["pop_scale"]})
         if outro_frames:
