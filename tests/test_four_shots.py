@@ -154,16 +154,26 @@ class FourShotsTests(unittest.TestCase):
                     "title": "Underground caverns", "description": "A network of tunnels"}})
                 interest_only.save("comments_api.json", {"comments": [{"text": "summer 2026", "likes": 5}]})
                 self.brief["facts"].append("summer 2026")
-                with patch("shorts.plan.generate", side_effect=[json.dumps(self.brief), json.dumps(self.raw)]) as model, \
-                     patch("shorts.thumbnail_review.download_source", return_value=(None, "", "")), \
-                     patch("shorts.thumbnail_review.download_captures", return_value=[]), \
+                with patch("shorts.plan.generate", side_effect=[
+                         json.dumps(self.brief),
+                         json.dumps({"title": "Underground Caverns Reveal Hidden Tunnels",
+                                     "banner_line1": "UNDERGROUND CAVERNS",
+                                     "banner_line2": "HIDDEN TUNNELS"}),
+                         json.dumps(self.raw)]) as model, \\
+                     patch("shorts.thumbnail_review.download_source", return_value=(None, "", "")), \\
+                     patch("shorts.thumbnail_review.download_captures", return_value=[]), \\
                      patch("shorts.creative_story.describe", return_value={"capture_1": self.entry}):
                     interest_only.analyze()
                     creative_story.main()
                     scene_thumbnail.plan()
                     creative_video.plan()
-                self.assertEqual(model.call_count, 2)
-                self.assertNotIn("summer 2026", model.call_args.args[1]["facts"])
+                self.assertEqual(model.call_count, 3)
+                story_payload = model.call_args.args[1]
+                self.assertNotIn("summer 2026", story_payload["facts"])
+                self.assertEqual(story_payload["title"], "Underground Caverns Reveal Hidden Tunnels")
+                brief = json.loads(Path("output/creative_brief.json").read_text())
+                self.assertEqual(set(brief), {"core_topic", "key_hook", "facts", "visual_context",
+                                               "viewer_pulse", "uncertainties"})
                 plan = json.loads(Path("output/video_plan.json").read_text())["plan"]
                 self.assertEqual(len(plan["scenes"]), 4)
                 self.assertEqual(plan["outro_seconds"], 1.5)
