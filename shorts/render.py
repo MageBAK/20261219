@@ -361,6 +361,8 @@ def render(narration, plan, images, output, category=24):
         if spec["mode"] == "speaker_word_rapid":
             hook_text = hook_text.upper()
         creative = plan.get("fit_speech", False)
+        if creative and len(plan.get("scenes") or []) != 6:
+            raise RuntimeError("Creative render requires exactly six scene images")
         if creative:
             # The yellow brush title belongs to thumbnail.png only; keep the video
             # body unobstructed so the subject remains visible in every scene.
@@ -518,7 +520,11 @@ def render(narration, plan, images, output, category=24):
             stream = captions(narration, subs, category, plan, words, duration)
             caption_args = ["-vf", f"settb=1/{FPS},setpts=N,ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0"]
         rapid = spec["mode"] == "speaker_word_rapid"
-        manifest = {"category_id": category, "language": "en", "subtitle_mode": spec["mode"],
+        manifest = {"category_id": category, "language": "en",
+                    "narration_duration_sec": speech_duration,
+                    "narration_target_seconds": plan.get("narration_target_seconds"),
+                    "subscribe_outro_seconds": plan.get("outro_seconds", 0),
+                    "scene_count": len(frame_counts), "subtitle_mode": spec["mode"],
                     "subtitle_preset": "word_highlight", "font": spec["font"],
                     "top_hook": hook_text, "hook_timing": {"start": 0.0,
                     "end": duration if fixed_hook or spec["hook"] == "persistent" else 2.0 if spec["hook"] == "first_2s" else 0.0,
