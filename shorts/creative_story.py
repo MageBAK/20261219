@@ -214,7 +214,7 @@ def prepare_visuals():
 
 def create_story():
     from .plan import generate, read_object
-    source = json.loads((OUT / "source_api.json").read_text(encoding="utf-8"))
+    source = artifact_read("source_api.json", {})
     snippet = source.get("snippet") or {}
     visual = artifact_read("creative_visuals.json", {})
     observations = visual.get("observations") or {}
