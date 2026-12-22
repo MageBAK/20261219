@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import subprocess
 
 from .progress import audit, log
 
@@ -48,7 +49,7 @@ def plan():
                 else scene_segments(story["narration"], count=len(story["shots"])))
     plan = direct_shots(story, thumbnail, segments)
     source = json.loads((OUT / "source_api.json").read_text(encoding="utf-8"))
-    rows = [thumbnail["lettering_top"], thumbnail["lettering_badge"]]
+    rows = [line for line in (thumbnail["lettering_top"], thumbnail["lettering_badge"]) if line]
     from .universal import local_highlight_spans
     plan["highlights"] = local_highlight_spans(segments, story["shots"])
     plan.update(top_hook=" ".join(rows), hook_lines=rows, fit_speech=True)
@@ -63,23 +64,20 @@ def plan():
 
 def render_video():
     from .timing import prepare_speech
-    from .source_reframe import create_scene_frames
+    from .scene_thumbnail import render as render_thumbnail
     from .render import render
     data = json.loads((OUT / "video_plan.json").read_text(encoding="utf-8"))
     category = data["category_id"]
+    # End the diffusion process before loading voice/alignment models.
+    subprocess.run([sys.executable, "-u", "-m", "shorts.redraw"], check=True)
+    render_thumbnail()
     prepare_speech(data["narration"], OUT, category)
     timing = json.loads((OUT / "speech_timing.json").read_text(encoding="utf-8"))
     if timing.get("engine") == "silent":
         raise RuntimeError("Speech synthesis failed")
-    scene_specs = data["plan"]["scenes"]
-    frames = create_scene_frames(OUT, OUT / "video_images", count=len(scene_specs),
-                                 scene_specs=scene_specs)
-    audit("source_scene_frames", reference_used=True, generation="disabled",
-          selection_method="story_visual_ref_then_observed_subject", frames=frames)
-    log(f"IMAGES | {len(frames)} selected source-derived 9:16 scenes | no diffusion inference")
     os.environ["SHORTS_SYNTH_MUSIC"] = "1"
     render(data["narration"], data["plan"], OUT / "video_images", OUT, category)
-    log("OUTPUT | short.mp4 | speech.wav | background.wav | source-derived video_images")
+    log("OUTPUT | short.mp4 | speech.wav | background.wav | Img2Img video_images")
 
 
 if __name__ == "__main__":

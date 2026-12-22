@@ -224,6 +224,63 @@ def short_source_title(source):
     return " ".join(kept).rstrip(" ,;:-.!?") or "Everyday Discovery"
 
 
+_BANNER_LABEL = re.compile(
+    r"\b(?:main answer|key detail|core topic|topic line|answer line|line (?:one|two|1|2)|"
+    r"top hook|placeholder|insert here|unknown|uncertain(?:ty)?|possibly|maybe|perhaps)\b", re.I)
+
+
+def source_banner(first, second, conclusion, *, source_title="", headline="", facts=()):
+    """Collapse invalid headline slots into actual source phrases, never schema labels."""
+    def words(value):
+        if _BANNER_LABEL.search(str(value)):
+            return []
+        return re.findall(r"[A-Z0-9]+(?:[-'’][A-Z0-9]+)*", str(value or "").upper())
+    lead = words(source_title)
+    answer = words(conclusion)
+    facts = [words(x) for x in facts]
+    evidence = set(lead + answer + [w for row in facts for w in row])
+    a, b = words(first), words(second)
+
+    def supported(row):
+        extra = set(row) - evidence - {"A", "AN", "THE", "ON", "THIS", "IN", "IS", "TO"}
+        if not extra:
+            return True
+        # A validated headline can contribute a descriptive word, never a new date.
+        return (len(extra) == 1 and bool(set(row) & evidence) and extra <= set(words(headline))
+                and not re.search(r"\d|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC|"
+                                  r"TODAY|TONIGHT|TOMORROW|EARLY|LATE|CONFIRM|CANCEL", next(iter(extra))))
+
+    def trim(row):
+        while row and row[0] in {"THE", "A", "AN", "IN", "ON", "AT", "AND", "OR", "TO", "FOR"}:
+            row = row[1:]
+        return row
+
+    topic = trim(lead) or trim(answer) or next((trim(x) for x in facts if trim(x)), [])
+    if len(a) != 2 or a == b or not supported(a):
+        a = topic[:2]
+    if not a:
+        a = trim(answer)[:2]
+    tail = trim(answer)
+    if a and tail[:len(a)] == a:
+        tail = trim(tail[len(a):])
+    tail = [word for word in tail if word not in {"EVENT", "ON", "THE", "A", "AN", "IS"}]
+    # Preserve negation. Never slice 'NOT CONFIRMED' into a positive claim.
+    choices = [b, tail, *[trim(row) for row in facts], trim(lead[len(a):])]
+    for row in choices:
+        if not 2 <= len(row) <= 3 or not supported(row) or not set(row)-set(a):
+            continue
+        if row[-1] in {"THE", "A", "OF", "IS", "OR", "AND", "ON", "TO", "NOT"}:
+            continue
+        if ("NOT" in answer or "NO" in answer) and "CONFIRMED" in row and "NOT" not in row:
+            continue
+        return " ".join(a), " ".join(row)
+    # With sparse material a single grounded line is preferable to a filler badge.
+    if len(tail) > 3 and not set(tail) & {"NOT", "NEVER", "NO", "WITHOUT"}:
+        if set(tail[-2:])-set(a):
+            return " ".join(a), " ".join(tail[-2:])
+    return " ".join(a), ""
+
+
 def valid_short_title(candidate, source):
     """Require concise output and preserve the source's leading subject and word order."""
     value = " ".join(str(candidate or "").split()).strip('"“”')
@@ -241,6 +298,8 @@ def valid_short_title(candidate, source):
         return False
 
     candidate_terms = [word.lower() for word in re.findall(r"[A-Za-z0-9]+", value)]
+    if ({"today", "tomorrow", "tonight", "yesterday"} & set(candidate_terms)) - set(str(source).casefold().split()):
+        return False
     if lead_terms[0] not in candidate_terms[:4]:
         return False
 

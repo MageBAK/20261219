@@ -160,15 +160,15 @@ jobs:
           SHORTS_CREATIVE_VIDEO: '1'
         run: python -u -m shorts.ops interest-only
 
-      - name: Reframe original thumbnail into 9:16
-        run: python -u -m shorts.scene_thumbnail render
+      - name: Install SD-Turbo Img2Img dependencies
+        run: python -m pip install --quiet '.[image]'
 
       - name: Prepare narration voice
         run: |
           python -m pip install --quiet 'piper-tts==1.9.2' 'faster-whisper==1.2.1'
           python -u -m shorts.piper_voice download
 
-      - name: Render narrated vertical video
+      - name: Redraw four shots, reuse the opening frame for the cover and render
         env:
           SHORTS_ALIGN_WORDS: '1'
         run: python -u -m shorts.creative_video render
@@ -196,6 +196,8 @@ jobs:
             output/video_plan.json
             output/video_images/*.png
             output/video_images/native/*.png
+            output/video_images/guides/*.png
+            output/creative_brief.json
             output/speech.wav
             output/speech_timing.json
             output/background.wav

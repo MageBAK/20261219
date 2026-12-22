@@ -4,7 +4,9 @@ from pathlib import Path
 import json
 import re
 
-from PIL import Image, ImageEnhance, ImageFilter, ImageOps, ImageStat
+from PIL import Image, ImageFilter, ImageOps, ImageStat
+
+from .progress import audit
 
 SIZE = (1080, 1920)
 _OCR = None
@@ -12,15 +14,6 @@ _DETECTOR = None
 _SEGMENTER = None
 _UI_TERMS = ("sign in", "unable to sign", "login", "log in", "error",
              "connection failed", "try again", "epic games", "playstation network")
-
-
-def _iou(a, b):
-    left, top = max(a[0], b[0]), max(a[1], b[1])
-    right, bottom = min(a[2], b[2]), min(a[3], b[3])
-    intersection = max(0, right-left) * max(0, bottom-top)
-    area_a = max(1, a[2]-a[0]) * max(1, a[3]-a[1])
-    area_b = max(1, b[2]-b[0]) * max(1, b[3]-b[1])
-    return intersection / max(1, area_a + area_b - intersection)
 
 
 def _rapid_ocr(image):
@@ -69,7 +62,7 @@ def _tesseract_ocr(image):
                 x, y, w, h = map(int, fields[6:10])
             except ValueError:
                 continue
-            if confidence >= .35 and w > 0 and h > 0:
+            if confidence >= .60 and w > 0 and h > 0 and len(re.findall(r"\w", fields[11])) >= 3:
                 objects.append({"text": fields[11].strip()[:160], "confidence": round(confidence, 3),
                     "bbox": [round(x*sx), round(y*sy), round((x+w)*sx), round((y+h)*sy)]})
         return objects
@@ -136,7 +129,7 @@ def _foreground_mask(image):
         if _SEGMENTER is None:
             _SEGMENTER = new_session("u2netp")
         raw = remove(image.convert("RGB"), session=_SEGMENTER, only_mask=True)
-        mask = Image.open(BytesIO(raw)).convert("L")
+        mask = (raw if isinstance(raw, Image.Image) else Image.open(BytesIO(raw))).convert("L")
         return mask.resize(image.size, Image.Resampling.BILINEAR)
     except Exception:
         return None
@@ -160,60 +153,29 @@ def analyze_frame(image):
 
 
 def _crop_around_object(image, obj, text_objects, zoom=1.0):
-    """Choose a varied 9:16 crop around an object with minimal OCR overlap."""
+    """Choose a portrait crop, favoring subject coverage, clear edges and then centering."""
+    w, h = image.size
     x1, y1, x2, y2 = obj["bbox"]
-    width, height = image.size
-    ratio = 9/16
-    min_h = max(y2-y1, int((x2-x1) / ratio))
-    # Leave contextual space around the detected object; zoom variants can then differ.
-    contextual_h = max(int((y2-y1)*1.5), int((x2-x1)*16/9))
-    target_h = min(height, max(min_h, contextual_h))
-    target_w = min(width, int(target_h * ratio))
-    zoom = max(1.0, min(1.36, float(zoom or 1.0)))
-    if zoom > 1.0:
-        target_h = max(min_h, round(target_h / zoom))
-        target_w = round(target_h * ratio)
-    if target_w < x2-x1:
-        target_w = x2-x1
-        target_h = round(target_w / ratio)
-    if target_h > height or target_w > width:
-        target_h = min(height, max(y2-y1, int(width / ratio)))
-        target_w = min(width, int(target_h * ratio))
     cx, cy = (x1+x2)/2, (y1+y2)/2
-    candidates = []
-    for dx in (-.18, -.09, 0, .09, .18):
-        for dy in (-.10, 0, .10):
-            left = max(0, min(width-target_w, round(cx-target_w/2+dx*target_w)))
-            top = max(0, min(height-target_h, round(cy-target_h/2+dy*target_h)))
-            box = (left, top, left+target_w, top+target_h)
-            overlaps = sum(_iou(box, item["bbox"]) for item in text_objects)
-            # Keep target object fully visible; prefer crops with less OCR overlap.
-            contained = box[0] <= x1 and box[1] <= y1 and box[2] >= x2 and box[3] >= y2
-            candidates.append((overlaps + (0 if contained else 5), box))
-    candidates.sort(key=lambda row: row[0])
-    return candidates[0][1], round(candidates[0][0], 4)
-
-
-def _clean_text_regions(crop, crop_box, text_objects):
-    """Inpaint only small OCR regions; otherwise caller should select another crop."""
-    relevant = [o for o in text_objects if _iou(crop_box, o["bbox"]) > .01]
-    if not relevant:
-        return crop, 0
-    try:
-        import cv2
-        import numpy as np
-        frame = np.asarray(crop.convert("RGB")).copy()
-        mask = np.zeros(frame.shape[:2], dtype=np.uint8)
-        for item in relevant:
-            x1, y1, x2, y2 = item["bbox"]
-            x1, x2 = max(x1, crop_box[0])-crop_box[0], min(x2, crop_box[2])-crop_box[0]
-            y1, y2 = max(y1, crop_box[1])-crop_box[1], min(y2, crop_box[3])-crop_box[1]
-            if x2 > x1 and y2 > y1:
-                cv2.rectangle(mask, (x1, y1), (x2, y2), 255, -1)
-        cleaned = cv2.inpaint(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR), mask, 5, cv2.INPAINT_TELEA)
-        return Image.fromarray(cv2.cvtColor(cleaned, cv2.COLOR_BGR2RGB)), len(relevant)
-    except Exception:
-        return crop, len(relevant)
+    height = min(h, round(w*16/9))
+    minimum = max(y2-y1, (x2-x1)*16/9)
+    # Keep some background even when the detector has only found a face.
+    zoom = max(1., min(1.36, float(zoom)))
+    height = min(height, max(1, round(max(minimum, max(minimum*1.55, height*.80)/zoom))))
+    width = max(1, min(w, round(height*9/16)))
+    def intersection(a, b):
+        return max(0, min(a[2], b[2])-max(a[0], b[0])) * max(0, min(a[3], b[3])-max(a[1], b[1]))
+    choices = []
+    for dx in (0, -.08, .08, -.18, .18, -.32, .32):
+        for dy in (0, -.10, .10, -.22, .22, -.35, .35):
+            left = max(0, min(w-width, round(cx-width/2+dx*width)))
+            top = max(0, min(h-height, round(cy-height/2+dy*height)))
+            box = (left, top, left+width, top+height)
+            overlap = sum(intersection(box, t["bbox"]) for t in text_objects)/(width*height)
+            distance = abs(left + width/2 - cx)/width + abs(top + height/2 - cy)/height
+            choices.append(((-intersection(box, obj["bbox"]), overlap, distance), box))
+    score, box = min(choices)
+    return box, round(score[1], 5)
 
 
 def _metrics(image):
@@ -236,59 +198,98 @@ def frame_quality(image, analysis=None):
             "ui_like": analysis["ui_like"], "usable": not analysis["ui_like"] and not low_detail}
 
 
-def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objects=None, foreground_mask=None, return_layout=False):
-    """Render source pixels as 9:16; never hallucinate or redraw an object."""
+def _content_bounds(image):
+    """Remove black bars while retaining coordinates of the full-size OCR/detector input."""
+    w, h = image.size
+    gray = image.convert("L")
+    def black(y):
+        stat = ImageStat.Stat(gray.crop((0, y, w, y+1)))
+        return stat.mean[0] < 6 and stat.stddev[0] < 4
+    margin = 0
+    while margin < h//4 and black(margin) and black(h-1-margin):
+        margin += 1
+    if not 3 <= margin < h//4:
+        margin = 0
+    return (0, margin, w, h-margin)
+
+
+def _letter_band(image):
+    """Locate a row of bright, similarly sized glyphs missed by OCR, without transcribing it."""
+    try:
+        import numpy as np
+        from scipy.ndimage import find_objects, label
+    except ImportError:
+        return None
+    sample = ImageOps.contain(image, (480, 360))
+    w, h = sample.size
+    bright = np.asarray(sample).min(axis=2) > 150
+    components = find_objects(label(bright)[0])
+    boxes = [(x.start, y.start, x.stop, y.stop) for y, x in components
+             if .05*h <= y.stop-y.start <= .18*h and .2 <= (x.stop-x.start)/(y.stop-y.start) <= 1.35
+             and (y.start > h*.58 or y.stop < h*.30)]
+    for x, y, right, bottom in boxes:
+        height = bottom-y
+        row = [b for b in boxes if abs(b[1]-y) < height*.55
+               and .68*height <= b[3]-b[1] <= 1.45*height]
+        if len(row) < 6:
+            continue
+        left, upper = min(b[0] for b in row), min(b[1] for b in row)
+        right, lower = max(b[2] for b in row), max(b[3] for b in row)
+        if right-left >= w*.23 and sum(b[2]-b[0] for b in row) > (right-left)*.48:
+            return [round((left-3)*image.width/w), round((upper-4)*image.height/h),
+                    round((right+3)*image.width/w), round((lower+4)*image.height/h)]
+    return None
+
+
+def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objects=None,
+            foreground_mask=None, return_layout=False, size=SIZE):
+    """Crop untouched source pixels. A segmentation mask can locate but never replace pixels."""
     image = ImageOps.exif_transpose(image).convert("RGB")
-    image = ImageEnhance.Color(image).enhance(1.04)
-    image = ImageEnhance.Contrast(image).enhance(1.03)
-    if subject_box:
-        crop_box, overlap = _crop_around_object(image, {"bbox": subject_box}, text_objects or [], zoom=zoom)
-        crop = image.crop(crop_box)
-        crop, cleaned = _clean_text_regions(crop, crop_box, text_objects or [])
-        audit = {"crop_box": list(crop_box), "ocr_overlap": overlap, "text_regions_inpainted": cleaned}
-        if foreground_mask is not None:
-            mask = foreground_mask.crop(crop_box).filter(ImageFilter.GaussianBlur(1.5))
-            subject = crop.convert("RGBA")
-            subject.putalpha(mask)
-            bg = ImageOps.fit(image, SIZE, method=Image.Resampling.LANCZOS)
-            bg = ImageEnhance.Brightness(bg.filter(ImageFilter.GaussianBlur(28))).enhance(.52)
-            subject.thumbnail((920, 1500), Image.Resampling.LANCZOS)
-            x, y = (SIZE[0]-subject.width)//2, (SIZE[1]-subject.height)//2 + 60
-            bg = bg.convert("RGBA")
-            bg.alpha_composite(subject, (x, y))
-            canvas = bg.convert("RGB")
-            audit["background_segmentation"] = "u2netp"
-        else:
-            canvas = ImageOps.fit(crop, SIZE, method=Image.Resampling.LANCZOS)
-            audit["background_segmentation"] = "unavailable_fallback_crop"
-    else:
-        width, height = image.size
-        target_w = round(height*9/16)
-        if width > target_w:
-            starts = [round((width-target_w)*p) for p in (.0,.15,.3,.45,.6,.75,1.0)]
-            candidates = []
-            for left in starts:
-                box = (left, 0, left+target_w, height)
-                overlap = sum(_iou(box, item["bbox"]) for item in (text_objects or []))
-                detail = ImageStat.Stat(image.crop(box).convert("L").filter(ImageFilter.FIND_EDGES)).mean[0]
-                preferred = 1.0 if prefer_right else 0.0
-                position = left / max(1, width-target_w)
-                candidates.append((overlap*100-detail+abs(position-preferred)*20, box))
-            _, box = min(candidates, key=lambda row: row[0])
-            crop = image.crop(box)
-            crop, cleaned = _clean_text_regions(crop, box, text_objects or [])
-            canvas = ImageOps.fit(crop, SIZE, method=Image.Resampling.LANCZOS)
-            audit = {"crop_box": list(box), "text_regions_inpainted": cleaned}
-        else:
-            bg = ImageOps.fit(image, SIZE, method=Image.Resampling.LANCZOS)
-            bg = ImageEnhance.Brightness(bg.filter(ImageFilter.GaussianBlur(25))).enhance(.48)
-            fg = ImageOps.contain(image, (SIZE[0], 650), method=Image.Resampling.LANCZOS)
-            canvas = bg
-            canvas.paste(fg, ((SIZE[0]-fg.width)//2, 790-fg.height//2))
-            audit = {"mode": "source_plus_blurred_background"}
-    canvas = ImageEnhance.Sharpness(canvas).enhance(1.1)
-    canvas = canvas.filter(ImageFilter.UnsharpMask(radius=1.3, percent=65, threshold=4))
-    return (canvas, audit) if return_layout else canvas
+    bounds = _content_bounds(image)
+    top = bounds[1]
+    content = image.crop(bounds)
+    width, height = content.size
+    def local(box):
+        return [box[0], box[1]-top, box[2], box[3]-top]
+    text = [{"bbox": local(item["bbox"])} for item in text_objects or []]
+    band = _letter_band(content)
+    if band:
+        text.append({"bbox": band})
+    box = local(subject_box) if subject_box else None
+    if not box and foreground_mask is not None:
+        mask = foreground_mask.crop(bounds).point(lambda p: 255 if p > 128 else 0)
+        box = mask.getbbox()
+    if not box:
+        # No detector result. Score candidate columns by detail outside text and edge UI.
+        thumb = content.convert("L").resize((160, 90))
+        edges = thumb.filter(ImageFilter.FIND_EDGES)
+        span = min(160, max(1, round(160*height*9/(16*width))))
+        scores = []
+        for left in range(0, 161-span, 2):
+            center = (left+span/2)/160
+            detail = ImageStat.Stat(edges.crop((left, 12, left+span, 78))).mean[0]
+            scores.append((detail - 12*abs(center-(.62 if prefer_right else .5)), center))
+        x = max(scores)[1] * width
+        # The point identifies a preferred location without pinning a text-heavy border.
+        box = [x-1, height/2-1, x+1, height/2+1]
+        if width <= height*9/16+1:
+            box = [0, 0, width, height]
+    crop, overlap = _crop_around_object(content, {"bbox": box}, text, zoom=zoom)
+    if overlap and text:
+        # If shifting was insufficient, tighten only as far as object coverage allows.
+        for scale in (1.16, 1.30, 1.36):
+            if scale <= zoom:
+                continue
+            smaller, score = _crop_around_object(content, {"bbox": box}, text, zoom=scale)
+            if score < overlap:
+                crop, overlap = smaller, score
+            if not overlap:
+                break
+    crop = [crop[0], crop[1]+top, crop[2], crop[3]+top]
+    frame = ImageOps.fit(image.crop(crop), size, method=Image.Resampling.LANCZOS)
+    layout = {"mode": "clean_crop", "crop_box": crop, "ocr_overlap": overlap,
+              "source_size": list(image.size), "guide_size": list(size)}
+    return (frame, layout) if return_layout else frame
 
 
 def source_images(output_dir):
@@ -301,7 +302,7 @@ def source_images(output_dir):
     mask_dir = output_dir/"source_masks"
     try:
         cached = json.loads(cache_path.read_text(encoding="utf-8"))
-        cached_frames = cached.get("frames", {})
+        cached_frames = cached.get("frames", {}) if cached.get("schema") == "clean_crop.v2" else {}
     except (OSError, ValueError):
         cached_frames = {}
     for path in paths:
@@ -316,7 +317,10 @@ def source_images(output_dir):
                 analysis = {k:v for k,v in cached.items()
                             if k in ("size","text_objects","visual_objects","text_area_ratio","ui_like")}
                 mask_path = mask_dir/(path.stem+".png")
-                analysis["foreground_mask"] = Image.open(mask_path).convert("L").copy() if mask_path.is_file() else None
+                analysis["foreground_mask"] = None
+                if cached.get("has_mask") and mask_path.is_file():
+                    with Image.open(mask_path) as saved:
+                        analysis["foreground_mask"] = saved.convert("L")
             else:
                 analysis = analyze_frame(frame)
             quality = frame_quality(frame, analysis)
@@ -324,6 +328,7 @@ def source_images(output_dir):
             record.update(file_size=stat.st_size, mtime_ns=stat.st_mtime_ns, quality=quality)
             object_map[path.name] = record
             mask = analysis.get("foreground_mask")
+            record["has_mask"] = mask is not None
             if mask is not None:
                 mask_dir.mkdir(exist_ok=True)
                 mask.save(mask_dir/(path.stem+".png"))
@@ -334,7 +339,7 @@ def source_images(output_dir):
         except (OSError, ValueError):
             continue
     cache_path.write_text(json.dumps(
-        {"schema":"text_objects+visual_objects.v1","frames":object_map,
+        {"schema":"clean_crop.v2","frames":object_map,
          "rejected_frames":rejected},ensure_ascii=False,indent=2),encoding="utf-8")
     candidates.sort(key=lambda item:item[3],reverse=True)
     source_images.last_rejected = rejected
@@ -360,7 +365,7 @@ def _scene_object(objects, subject):
         "dog": ("dog", "wolf", "canine"),
         "horse": ("horse",),
         "elephant": ("elephant",),
-        "bear": ("bear", "monster", "creature", "kaiju"),
+        "bear": ("bear",),
         "boat": ("boat", "ship", "vessel"),
         "motorcycle": ("motorcycle", "motorbike"),
         "bicycle": ("bicycle", "bike"),
@@ -374,12 +379,14 @@ def _scene_object(objects, subject):
         for canonical, words in aliases.items():
             if label == canonical and any(word in text for word in words):
                 matched = True
+        if text and not matched and re.search(r"\b(?:monster|dragon|reptilian|kaiju)\b", text):
+            continue
         score = (1000 if matched else 0) + float(item.get("confidence", 0)) * 100 + area / 10000
         ranked.append((score, item))
     return max(ranked, key=lambda row: row[0])[1] if ranked else None
 
 
-def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None):
+def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None, *, size=SIZE):
     """Bind each scene to its selected VLM frame and best observed subject box."""
     output_dir,image_dir=Path(output_dir),Path(image_dir)
     image_dir.mkdir(parents=True,exist_ok=True)
@@ -389,6 +396,11 @@ def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None):
     by_name = {name: (source, analysis) for name, source, analysis in sources}
     specs = list(scene_specs or [])
     created=[]
+    uses = {}
+    # Only the standalone preview has no editorial plan. Production always pins visual_ref.
+    if scene_specs is None:
+        sources.sort(key=lambda row: row[0] != "original_thumbnail.png")
+        specs = [{"visual_ref": Path(sources[i % len(sources)][0]).stem} for i in range(count)]
     for index in range(count):
         spec = specs[index] if index < len(specs) else {}
         ref = str(spec.get("visual_ref") or "")
@@ -408,10 +420,14 @@ def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None):
         source, analysis = selected
         visual = spec.get("visual") or {}
         subject = str(spec.get("source_subject") or visual.get("subject") or "")
-        obj = _scene_object(analysis.get("visual_objects") or [], subject)
+        objects = analysis.get("visual_objects") or []
+        seen = uses.get(name, 0)
+        uses[name] = seen + 1
+        obj = (objects[seen % len(objects)] if scene_specs is None and objects
+               else _scene_object(objects, subject))
         box = obj.get("bbox") if obj else None
         frame,layout=reframe(source,prefer_right=index%2==1,
-                             zoom=1.0,text_objects=analysis.get("text_objects", []),
+                             zoom=min(1.30, 1 + .10*seen), size=size, text_objects=analysis.get("text_objects", []),
                              subject_box=box,foreground_mask=analysis.get("foreground_mask"),
                              return_layout=True)
         path=image_dir/f"{index+1:02d}.png"
@@ -423,5 +439,5 @@ def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None):
         created.append({"scene":index+1,"source":name,"path":str(path),
             "size":list(frame.size),"visual_ref":ref,"source_subject":subject,
             "visual_object":obj,"selection_fallback":selection_fallback,
-            "text_objects_avoided":True,"layout":layout})
+            "text_objects_avoided":layout["ocr_overlap"] == 0,"layout":layout})
     return created

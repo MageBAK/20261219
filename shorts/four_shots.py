@@ -35,7 +35,8 @@ Write one conversational sentence of 7-10 words per shot.
 Use the supplied title as the recognizable source-grounded headline.
 Repeat banner_line1 as top_hook_line1 and banner_line2 as top_hook_line2 exactly.
 Never invent a new headline or add instruction-like wording or uncertainty labels.
-Never duplicate a line.
+Use a different fact in every shot. Never repeat the same announcement in different words.
+If the first excerpt repeats the opening, skip it and choose the next independent detail.
 conclusion_hook: Copy key_hook (or legacy conclusion) as the first sentence.
 primary_evidence: Explain a NEW fact from facts that gives the answer context.
 Paraphrase it in a complete sentence, never recite an all-caps quote or repeat a date.
@@ -60,33 +61,102 @@ def sentence(value):
     return " ".join(str(value or "").split()).rstrip(".!? ") + "."
 
 
-def _clean_hook(value, fallback):
-    value = str(value or fallback).upper().strip(" .!?")
-    value = re.sub(r"\b(?:POSSIBLY|UNCERTAINTY|UNCERTAIN|INCLUDING|WITH|MAYBE|PERHAPS)\b", "", value)
-    value = re.sub(r"[^A-Z0-9 '&-]", " ", value)
-    value = " ".join(value.split())
-    words = value.split()
-    if not 1 <= len(words) <= 4:
-        words = str(fallback).upper().split()[:3]
-    return " ".join(words)
+def _terms(line):
+    aliases = {"drops": "release", "drop": "release", "arrive": "release", "arrives": "release",
+               "released": "release", "launches": "release", "launch": "release", "releases": "release",
+               "comes": "release", "debuts": "release", "opens": "release", "starts": "release",
+               "battles": "fight", "battle": "fight", "fights": "fight", "faces": "fight"}
+    skip = set("a an the there in on to it for at by of from with will can is you your and this "
+               "that be are out its has have getting get we they event explicitly stated "
+               "game official description mentions also source according confirms".split())
+    return {aliases.get(w, w) for w in re.findall("[a-z0-9]+", line.casefold()) if w not in skip}
+
+
+def repeats(line, previous):
+    """Detect direct echoes and reordered announcements without another inference pass."""
+    terms = _terms(line)
+    for old in previous:
+        prior = _terms(old)
+        shared = terms & prior
+        if (line.strip(" .!?").casefold() == old.strip(" .!?").casefold() or
+                (terms and terms <= prior) or
+                (len(shared) >= 3 and len(shared)/len(terms | prior) >= .72) or
+                ("release" in shared and len(shared) >= 3 and len(terms - prior) <= 1)):
+            return True
+    return False
+
+
+def evidence_lines(facts):
+    for fact in facts:
+        for clause in re.split(r"(?<=[.!?])\s+|[;\n]|,\s+(?=[A-Z]{2,}\b)", fact):
+            text = " ".join(clause.split()).strip(" .…")
+            if (not text or re.search(r"(?:https?://|www\.|[@#|]|\b(?:subscribe|play now|follow us)\b)", text, re.I)
+                    or text.endswith("?")):
+                continue
+            if re.match(r"^(?:delve into|discover|explore|experience|watch|download|visit|check out|following|including|featuring|after|before|with|while|during|because)\b", text, re.I):
+                continue
+            if text.isupper() and len(text.split()) >= 7:
+                text = text.capitalize()
+            if 7 <= len(text.split()) <= 11:
+                yield sentence(text[0].upper()+text[1:])
+            elif 2 <= len(text.split()) < 7:
+                yield sentence("The source also mentions " + text)
+
+
+def distinct_lines(raw, brief, visuals):
+    opening = sentence(brief.get("key_hook") or brief.get("conclusion"))
+    facts = list(evidence_lines(brief.get("facts") or []))
+    facts.sort(key=lambda text: (text.startswith("The source also mentions"), abs(len(text.split())-9)))
+    lines, repaired, references = [opening], [], {}
+    for role in ROLES[1:]:
+        item = raw.get(role) or {}
+        candidate = str(item.get("sentence") or "").strip()
+        if (not candidate or repeats(candidate, lines) or
+                re.search(r"\b(?:official (?:game )?description|in the description|explicitly stated)\b", candidate, re.I)):
+            repaired.append(role)
+            # Prefer a new concrete excerpt. If evidence is sparse, use an observed detail.
+            options = [line for line in facts if not line.startswith("The source also mentions")]
+            ref = item.get("visual_ref")
+            observed = {}
+            for name in sorted(visuals, key=lambda key: key != ref):
+                frame = visuals[name]
+                for key, pattern in (("subject", "The frame shows {}"),
+                                     ("environment", "The background shows {}"),
+                                     ("colors", "The main colors here are {}"),
+                                     ("lighting", "The scene is shown in {}")):
+                    if frame.get(key):
+                        phrase = sentence(pattern.format(frame[key]))
+                        if 7 <= len(phrase.split()) <= 11:
+                            observed.setdefault(phrase, name)
+            options.extend(observed)
+            options.extend(facts)
+            options += [sentence((raw.get(k) or {}).get("sentence")) for k in ROLES[1:]
+                        if (raw.get(k) or {}).get("sentence")]
+            candidate = next((x for x in options if not repeats(x, lines)), "")
+            if candidate in observed:
+                references[role] = observed[candidate]
+            if not candidate:
+                # No supporting material remains. Never loop back to the opening sentence.
+                candidate = ("The source offers no further detail on that point."
+                             if role == "primary_evidence" else
+                             "There is little else here to go on." if role == "supporting_detail" else
+                             "That is all this source tells us for now.")
+        lines.append(sentence(candidate))
+    return lines, repaired, references
 
 
 def direction(raw, brief, visuals, title_data=None):
     """Use fixed role keys for order. Fill missing output locally without another call."""
-    facts = brief.get("facts") or []
-    conclusion = sentence(brief.get("key_hook") or brief.get("conclusion"))
-    defaults = [conclusion, *facts[:2]]
-    while len(defaults) < 3:
-        defaults.append(conclusion)
-    defaults.append(conclusion)
+    from .plan import source_banner
+    lines, repaired, references = distinct_lines(raw, brief, visuals)
     refs = list(visuals)
     shots, missing = [], []
     for i, role in enumerate(ROLES):
         item = raw.get(role) or {}
         if not item.get("sentence"):
             missing.append(role)
-        line = conclusion if i == 0 else sentence(item.get("sentence") or defaults[i])
-        ref = item.get("visual_ref")
+        line = lines[i]
+        ref = references.get(role, item.get("visual_ref"))
         if ref not in visuals:
             ref = refs[i % len(refs)]
         visual = visuals[ref]
@@ -98,22 +168,15 @@ def direction(raw, brief, visuals, title_data=None):
             framing = FRAMES[i % len(FRAMES)]
         shots.append({"role": role, "sentence": line, "visual_ref": ref, "visual": visual,
                       "framing": framing, "focus": focus})
-    words = conclusion.strip(".").split()
-    cut = max(1, len(words) // 2)
-    fallback_hooks = [" ".join(words[:cut]), " ".join(words[cut:])]
     if title_data:
-        hooks = [_clean_hook(title_data.get("banner_line1"), fallback_hooks[0]),
-                 _clean_hook(title_data.get("banner_line2"), fallback_hooks[1])]
+        hooks = [title_data["banner_line1"], title_data["banner_line2"]]
     else:
-        hooks = [_clean_hook(raw.get("top_hook_line" + str(i)), fallback_hooks[i-1])
-                 for i in (1, 2)]
-    if not hooks[1] or hooks[0] == hooks[1]:
-        hooks = [_clean_hook(fallback_hooks[0], "TOPIC"),
-                 _clean_hook(fallback_hooks[1], "DETAIL")]
+        hooks = source_banner(raw.get("top_hook_line1"), raw.get("top_hook_line2"),
+                              lines[0], facts=brief.get("facts") or [])
     title = str((title_data or {}).get("title") or "").strip()
     return {"shots": shots, "narration": " ".join(s["sentence"] for s in shots),
             "title": title or " — ".join(hooks), "top_hook_line1": hooks[0], "top_hook_line2": hooks[1],
-            "format_fallback": bool(missing), "missing_roles": missing}
+            "repaired_roles": repaired, "format_fallback": bool(missing), "missing_roles": missing}
 
 
 MEDIA = {"live_action": "live action photography", "3d_render": "3D rendered scene",
@@ -249,6 +312,14 @@ def observation(view, answers):
             "view_size": list(view.size), "parsed": {k: bool(v) for k, v in zip(QUESTIONS, (a, b, c))}}
 
 
+class VisualNames(list):
+    """Distinguish platform context from an independently observed subject."""
+
+    def __init__(self, names, platforms):
+        super().__init__(names)
+        self.platforms = platforms
+
+
 def visual_identifiers(snippet):
     """Negative-only use of metadata. Never append title, description or comment tokens."""
     names = set(identifiers(snippet))
@@ -261,7 +332,9 @@ def visual_identifiers(snippet):
             if len(phrase.split()) > 1 and field == "title" and text.startswith(phrase):
                 names.add(phrase.split()[0])
         names.update(re.findall(r"[@#]([\w-]+)", text))
-    return sorted(names, key=len, reverse=True)
+    platforms = re.findall(r"\b(?i:in|on|playing)\s+([A-Z][a-z][A-Za-z]+)\b",
+                           str(snippet.get("description", "")))
+    return VisualNames(sorted(names, key=len, reverse=True), platforms)
 
 
 def profiles(observations, names=()):
@@ -270,20 +343,21 @@ def profiles(observations, names=()):
     votes = Counter(v["style"]["art_medium"] for v in frames.values() if v["style"]["art_medium"] in MEDIA)
     common = votes.most_common(1)[0][0] if votes and max(votes.values()) * 2 > sum(votes.values()) else None
     visuals, cues = {}, []
-    def clean(value, limit=10):
+    def clean(value, limit=10, *, subject=False):
         if not isinstance(value, str) or re.search(
                 r"\b(unknown|unclear|none|unreadable|unsure|maybe|possibly|likely|resembles|text|logo|"
                 r"caption|letters|word|watermark|brand)\b|[{}<>]|https?://", value, re.I):
             return ""
         if re.search(r"\b(?:inspired by|in the style of|named|called)\b|[@#™®]", value, re.I):
             return ""
-        # Preserve concrete subject nouns and model-observed names; metadata is not
-        # allowed to erase a visual identity that the frame itself supports.
-        return physical_text(value, (), limit=limit).lstrip(" -").removeprefix("style ").strip(" ,")
+        # Keep independently observed subject names. Strip platform context only when
+        # marked as such in metadata, and keep style/environment free of title labels.
+        excluded = getattr(names, "platforms", ()) if subject else names
+        return physical_text(value, excluded, limit=limit).lstrip(" -").removeprefix("style ").strip(" ,")
     for ref, entry in frames.items():
         a, b = entry["style"], entry["physical"]
         count = str(b.get("subject_count", "")).lower()
-        subject = clean(b.get("subject_geometry"), 16)
+        subject = clean(b.get("subject_geometry"), 16, subject=True)
         if count in ("0", "none") or "unclear" in count:
             subject = ""
         elif count in ("1", "2", "3", "4") and subject and not re.match(r"^(one|two|three|four|\d)\b", subject):
