@@ -165,7 +165,9 @@ def _crop_around_object(image, obj, text_objects, zoom=1.0):
     width, height = image.size
     ratio = 9/16
     min_h = max(y2-y1, int((x2-x1) / ratio))
-    target_h = min(height, max(min_h, int((x2-x1) * 16/9)))
+    # Leave contextual space around the detected object; zoom variants can then differ.
+    contextual_h = max(int((y2-y1)*1.5), int((x2-x1)*16/9))
+    target_h = min(height, max(min_h, contextual_h))
     target_w = min(width, int(target_h * ratio))
     zoom = max(1.0, min(1.36, float(zoom or 1.0)))
     if zoom > 1.0:
@@ -271,7 +273,7 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
                 detail = ImageStat.Stat(image.crop(box).convert("L").filter(ImageFilter.FIND_EDGES)).mean[0]
                 preferred = 1.0 if prefer_right else 0.0
                 position = left / max(1, width-target_w)
-                candidates.append((overlap*100-detail+abs(position-preferred)*2, box))
+                candidates.append((overlap*100-detail+abs(position-preferred)*20, box))
             _, box = min(candidates, key=lambda row: row[0])
             crop = image.crop(box)
             crop, cleaned = _clean_text_regions(crop, box, text_objects or [])
