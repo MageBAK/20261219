@@ -120,9 +120,18 @@ def main():
     observations = describe(images)
     from .source_reframe import _rapid_ocr
     ocr_objects = {name: _rapid_ocr(image) for name, image in images}
+    excluded_ocr = re.compile(
+        r"\\b(?:creator\\s*code|use\\s+code|discount\\s*code|promo\\s*code|"
+        r"subscribe|follow\\s+(?:me|us)|like\\s+and\\s+subscribe|"
+        r"sign\\s*in|log\\s*in|unable\\s+to\\s+sign|connection\\s+failed|"
+        r"try\\s+again|error|epic\\s+games|playstation\\s+network|"
+        r"sponsored\\s+by|paid\\s+promotion|link\\s+in\\s+description)\\b", re.I)
     ocr_hints = list(dict.fromkeys(
-        item["text"] for rows in ocr_objects.values() for item in rows
-        if item.get("confidence", 0) >= 0.55 and item.get("text")))
+        " ".join(item["text"].split()) for rows in ocr_objects.values() for item in rows
+        if item.get("confidence", 0) >= 0.65 and item.get("text")
+        and len(item["text"].split()) >= 2
+        and not excluded_ocr.search(item["text"])
+        and not re.search(r"\\b[A-Z0-9]{4,}\\b", item["text"])))
     visual = {"original_url": url, "captures": [
                   {"index": c["index"], "url": c["url"], "timestamp": c.get("timestamp"),
                    "size": list(c["image"].size)} for c in captures],
