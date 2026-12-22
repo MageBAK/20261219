@@ -88,7 +88,8 @@ def describe(images):
     try:
         import torch
         from transformers import AutoProcessor, AutoModelForVision2Seq
-        torch.set_num_threads(2)
+        torch.set_num_threads(4)
+        torch.set_num_interop_threads(1)
         processor = AutoProcessor.from_pretrained(VISION_MODEL)
         model = AutoModelForVision2Seq.from_pretrained(
             VISION_MODEL, torch_dtype=torch.float32, use_safetensors=True, attn_implementation="eager").eval()
