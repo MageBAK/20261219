@@ -24,7 +24,10 @@ def direct_shots(story, thumbnail, segments):
             visual = selected.get("visual") or {}
             scenes.append({"role": shot["role"], **selected,
                            "source_subject": visual.get("subject", ""),
-                           "source_environment": visual.get("environment", "")})
+                           "source_environment": visual.get("environment", ""),
+                           "story_subject": profile.get("character_appearance", ""),
+                           "story_environment": profile.get("environment", ""),
+                           "story_style": profile.get("art_medium", "")})
             scenes[-1].update(narration=segment["text"], word_start=segment["word_start"],
                               word_end=segment["word_end"])
             continue
