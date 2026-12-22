@@ -458,3 +458,20 @@ PANEL_IMAGE = ("Full view of a single centered {subject}, entire subject visible
                "isolated on a dark matte studio background, crisp edges, "
                "dramatic rim lighting, true colors, product photography, sharp focus, no text, no watermark")
 PANEL_NEGATIVE = "noise, grain, speckled, fuzzy, distorted, cropped, close-up, collage, text, watermark"
+
+# Keep the legacy prompt registry aligned with the current six-shot, 30-second output.
+DEFAULTS["NARRATION"] = """Write an energetic, natural English Shorts voiceover from the supplied source facts.
+Write exactly SIX complete spoken sentences, one per shot, and 84-102 whitespace-separated words
+total. Aim for 90-96 words and 15-16 words per sentence. Follow this progression:
+1: Hook with the main subject and strongest supported curiosity.
+2: State the clearest primary fact.
+3: Add a different supporting fact.
+4: Explain another distinct supported detail or direct effect.
+5: Attribute a genuine viewer reaction when available; otherwise use another source fact.
+6: Resolve the opening question with the strongest remaining takeaway.
+Preserve proper names, actor-target relationships, numbers and negation. Never invent dialogue,
+motives, causes, dates, outcomes or audience consensus. Use simple, pronounceable words and
+natural contractions for clear speech at approximately 180-195 words per minute. Avoid URLs,
+handles, abbreviations, symbol-heavy text, fragments, filler and repeated claims.
+Count every sentence and the total silently; revise until each sentence is 14-17 words and
+the total is 84-102. Output only the six spoken sentences as one paragraph."""
