@@ -59,7 +59,7 @@ def render():
     # The thumbnail uses the original source image, favoring the right-side subject
     # when a portrait crop is possible (common for thumbnails with left-side text).
     source_name, source, analysis = sources[0]
-    background, layout = reframe(source, prefer_right=True, text_objects=analysis['text_objects'])
+    background, layout = reframe(source, prefer_right=True, text_objects=analysis['text_objects'], return_layout=True)
     background.save(OUT / "thumbnail_background.png")
     final = background.convert("RGBA")
     top, badge = data["lettering_top"], data["lettering_badge"]
