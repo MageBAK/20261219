@@ -167,7 +167,7 @@ def fingerprint():
 
 def analyze():
     from .plan import generate, read_object
-    collection = json.loads((OUT / "comments_api.json").read_text(encoding="utf-8"))
+    collection = artifact_read("comments_api.json", {"comments": []})
     key = fingerprint()
     cache = Path(".interest-cache") / key
     if (cache / "interest_analysis.json").is_file():
@@ -181,7 +181,7 @@ def analyze():
         comments.append(thread)
         comments.extend(thread.get("replies") or [])
     selected = top_comments(comments)
-    snippet = json.loads((OUT / "source_api.json").read_text(encoding="utf-8"))["snippet"]
+    snippet = (artifact_read("source_api.json", {}).get("snippet") or {})
     title, description = snippet.get("title", ""), snippet.get("description", "")
     payload = {"title": title, "description": description, "comments": selected}
     try:
