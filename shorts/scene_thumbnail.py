@@ -17,12 +17,16 @@ def plan():
     from .redraw import redraw_prompt
     story = artifact_read("creative_story.json", {})
     profile = story["visual_profile"]
-    shot = visual_direction(story["shots"][0], profile)
+    first_shot = dict(story["shots"][0])
+    frames = profile.get("frames") or {}
+    cover_ref = "capture_3" if frames.get("capture_3") else first_shot.get("visual_ref")
+    first_shot["visual_ref"] = cover_ref
+    shot = visual_direction(first_shot, profile)
     prompt = redraw_prompt(shot)
     result = {"scene_visual": prompt, "rendering_style": shot["visual"].get("art_medium", ""),
               "visual_profile": profile, "shot": shot,
               "lettering_top": story["top_hook_line1"], "lettering_badge": story["top_hook_line2"],
-              "image_prompt": prompt, "style_source": "observed_physical_profile", "story_title": story["title"]}
+              "image_prompt": prompt, "style_source": "observed_physical_profile", "cover_visual_ref": cover_ref, "story_title": story["title"]}
     write("scene_visual.json", result)
     audit("thumbnail_scene_plan", **result)
     log("SCENE | " + result["scene_visual"])
