@@ -59,7 +59,7 @@ def plan():
 
 def render_video():
     from .timing import prepare_speech
-    from .images import generate_images
+    from .source_reframe import create_scene_frames
     from .render import render
     data = json.loads((OUT / "video_plan.json").read_text(encoding="utf-8"))
     category = data["category_id"]
@@ -67,10 +67,12 @@ def render_video():
     timing = json.loads((OUT / "speech_timing.json").read_text(encoding="utf-8"))
     if timing.get("engine") == "silent":
         raise RuntimeError("Speech synthesis failed")
-    generate_images(data["plan"], OUT / "video_images", category, strict=True)
+    frames = create_scene_frames(OUT, OUT / "video_images", count=len(data["plan"]["scenes"]))
+    audit("source_scene_frames", reference_used=True, generation="disabled", frames=frames)
+    log(f"IMAGES | {len(frames)} source-derived 9:16 scenes | no diffusion inference")
     os.environ["SHORTS_SYNTH_MUSIC"] = "1"
     render(data["narration"], data["plan"], OUT / "video_images", OUT, category)
-    log("OUTPUT | short.mp4 | speech.wav | background.wav | video_images")
+    log("OUTPUT | short.mp4 | speech.wav | background.wav | source-derived video_images")
 
 
 if __name__ == "__main__":
