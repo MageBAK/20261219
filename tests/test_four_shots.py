@@ -164,9 +164,9 @@ class FourShotsTests(unittest.TestCase):
                          json.dumps({"title": "Underground Caverns Reveal Hidden Tunnels",
                                      "banner_line1": "UNDERGROUND CAVERNS",
                                      "banner_line2": "HIDDEN TUNNELS"}),
-                         json.dumps(self.raw)]) as model, \\
-                     patch("shorts.thumbnail_review.download_source", return_value=(None, "", "")), \\
-                     patch("shorts.thumbnail_review.download_captures", return_value=[]), \\
+                         json.dumps(self.raw)]) as model, \
+                     patch("shorts.thumbnail_review.download_source", return_value=(None, "", "")), \
+                     patch("shorts.thumbnail_review.download_captures", return_value=[]), \
                      patch("shorts.creative_story.describe", return_value={"capture_1": self.entry}):
                     interest_only.analyze()
                     creative_story.main()
