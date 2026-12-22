@@ -7,6 +7,7 @@ FONT_DIR = Path.home() / ".cache" / "shorts-english-fonts-v1"
 RAW = "https://raw.githubusercontent.com/google/fonts/main/ofl/"
 FONTS = {
     "Montserrat Black": ("montserrat/Montserrat%5Bwght%5D.ttf", 900),
+    "Anton": ("anton/Anton-Regular.ttf", None),
     "Inter Medium": ("inter/Inter%5Bopsz,wght%5D.ttf", 500),
     "Inter SemiBold": ("inter/Inter%5Bopsz,wght%5D.ttf", 600),
     "Barlow Condensed ExtraBold": ("barlowcondensed/BarlowCondensed-ExtraBold.ttf", None),
