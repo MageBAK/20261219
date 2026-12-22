@@ -91,11 +91,24 @@ def supported_dates(line, sources):
                for evidence in map(_terms, sources))
 
 
+def _title_echo(line, title):
+    """Identify a copied source headline before it can become spoken narration."""
+    line_terms, title_terms = _terms(line), _terms(title)
+    if not line_terms or not title_terms:
+        return False
+    shared = line_terms & title_terms
+    return (line.strip(" .!?").casefold() == str(title).strip(" .!?").casefold()
+            or (len(shared) >= 3 and len(shared) / len(line_terms | title_terms) >= .68
+                and len(shared) / len(title_terms) >= .65))
+
+
 def focus_brief(brief, title):
     """Keep an unrelated source headline out of an independently supported answer."""
+    brief["source_title"] = title
     answer = brief["key_hook"]
     terms = _terms(answer)
-    facts = brief["facts"]
+    facts = [line for line in brief.get("facts", []) if not _title_echo(line, title)]
+    brief["facts"] = facts
     matching = [line for line in facts if len(_terms(line) & terms) >= 2]
     if facts and not supported_dates(answer, [title, *facts]):
         # Reject an invented alternative before the banner or opening can repeat it.
@@ -108,7 +121,8 @@ def focus_brief(brief, title):
     # A multi-topic description may announce unrelated events in adjacent sentences.
     # Only literal source excerpts about this answer may support the selected story.
     brief["facts"] = matching
-    brief["viewer_pulse"] = [line for line in brief["viewer_pulse"] if _terms(line) & terms]
+    # Audience claims are a separate reaction source; keep sequel/remaster wishes.
+    brief["viewer_pulse"] = brief.get("viewer_pulse") or brief.get("audience_claims") or []
     return re.sub(r"^(?:yes,\s*)?(?:the\s+)?", "", answer, flags=re.I).rstrip(".!?")
 
 
@@ -226,8 +240,9 @@ def _visual_lines(visuals):
 
 
 def _viewer_lines(brief):
-    """Attribute comments to viewers without answering them or inferring consensus."""
-    for quote in brief.get("viewer_pulse", []):
+    """Attribute audience claims to viewers without presenting them as verified facts."""
+    claims = brief.get("audience_claims") or brief.get("viewer_pulse") or []
+    for quote in claims:
         text = str(quote).strip().strip(' "“”')
         if not text or re.search(r"https?://|[@#]", text):
             continue
@@ -250,10 +265,18 @@ def _viewer_lines(brief):
             yield line
 
 
+def _system_fallback(text):
+    return bool(re.search(
+        r"\b(?:that is all this source tells us for now|the source offers no further detail|"
+        r"there is little else here to go on|here is what we know from the announcement)\b",
+        str(text or ""), re.I))
+
+
 def distinct_lines(raw, brief, visuals):
     opening = _opening(brief, raw)
     destination = _destination(brief.get("key_hook") or brief.get("conclusion") or "")
-    facts = [line for line in evidence_lines(brief.get("facts") or []) if _spoken(line)]
+    facts = [line for line in evidence_lines(brief.get("facts") or [])
+             if _spoken(line) and not _title_echo(line, brief.get("source_title", ""))]
     facts.sort(key=lambda text: (text.startswith("The source also mentions"), abs(len(text.split())-9)))
     lines, repaired, references = [], [], {}
     if opening != sentence(brief.get("key_hook") or brief.get("conclusion")):
@@ -269,7 +292,8 @@ def distinct_lines(raw, brief, visuals):
             sources = [*sources, " ".join(visuals[ref].values())]
         if re.search(r"\b(?:viewer|commenter|fan)s?\b", candidate, re.I):
             sources = brief.get("viewer_pulse") or []
-        if not candidate or repeats(candidate, lines) or (index and not _supported(candidate, sources)):
+        if (not candidate or _system_fallback(candidate) or repeats(candidate, lines)
+                or (index and not _supported(candidate, sources))):
             if role not in repaired:
                 repaired.append(role)
             options = [(x, None) for x in facts]
@@ -282,15 +306,16 @@ def distinct_lines(raw, brief, visuals):
             options.extend(sorted(observed, key=lambda pair: (pair[1] != ref)))
             options.extend(reactions)
             candidate, selected = next(((line, frame) for line, frame in options
-                                        if not repeats(line, lines)), ("", None))
+                                        if not _system_fallback(line)
+                                        and not _title_echo(line, brief.get("source_title", ""))
+                                        and not repeats(line, lines)), ("", None))
             if selected:
                 references[role] = selected
             if not candidate:
-                # No new facts or observations remain. Do not speculate or repeat a claim.
-                candidate = ("Here is what we know from the announcement.",
-                             "The source offers no further detail on that point.",
-                             "There is little else here to go on.",
-                             "That is all this source tells us for now.")[index]
+                # Fail closed instead of narrating an internal/system placeholder.
+                raise ValueError(
+                    f"No distinct source-supported sentence or audience claim for {role}"
+                )
         lines.append(sentence(candidate))
     return lines, repaired, references
 
