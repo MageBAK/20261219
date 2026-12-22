@@ -141,12 +141,7 @@ def plan_with_server(mode="plan"):
                     raise RuntimeError("Qwen server did not become ready")
                 audit("timing", name="qwen_load", seconds=round(time.monotonic() - load_started, 3))
                 log("ENGINE | Qwen ready")
-                if mode == "interest-only":
-                    from .select_video import main as select_video
-                    select_video()
-                    subprocess.run([sys.executable, "-u", "-m", "shorts.interest_only", "collect"], check=True)
-                    command = [sys.executable, "-u", "-m", "shorts.interest_only", "analyze"]
-                elif mode == "thumbnail-scene":
+                if mode == "thumbnail-scene":
                     command = [sys.executable, "-u", "-m", "shorts.scene_plan"]
                 elif mode == "interest-plan":
                     command = [sys.executable, "-u", "-m", "shorts.interest_review", "plan"]
@@ -161,8 +156,6 @@ def plan_with_server(mode="plan"):
                     if Path("output/source.json").exists():
                         command.extend(["--source", "output/source.json"])
                 subprocess.run(command, check=True)
-                if mode == "interest-only" and os.environ.get("SHORTS_CREATIVE_VIDEO") == "1":
-                    subprocess.run([sys.executable, "-u", "-m", "shorts.creative_video", "plan"], check=True)
             finally:
                 stop(server)
                 log("ENGINE | Qwen stopped")
