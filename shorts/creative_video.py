@@ -71,10 +71,12 @@ def render_video():
     # End the diffusion process before loading voice/alignment models.
     subprocess.run([sys.executable, "-u", "-m", "shorts.redraw"], check=True)
     render_thumbnail()
-    prepare_speech(data["narration"], OUT, category)
+    prepare_speech(data["narration"], OUT, category, target_seconds=30.0)
     timing = artifact_read("speech_timing.json", {})
     if timing.get("engine") == "silent":
         raise RuntimeError("Speech synthesis failed")
+    if abs(float(timing.get("duration", 0)) - 30.0) > 0.05:
+        raise RuntimeError("Narration audio did not meet the 30-second target")
     os.environ["SHORTS_SYNTH_MUSIC"] = "1"
     render(data["narration"], data["plan"], OUT, OUT, category)
     log("OUTPUT | short.mp4 | thumbnail.png | 01.png-06.png | speech.wav | background.wav | root-level images")
