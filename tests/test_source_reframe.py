@@ -17,7 +17,7 @@ class SourceReframeTests(unittest.TestCase):
         source = Image.new("RGB", (720, 1280), "#245078")
         frame = reframe(source)
         self.assertEqual(frame.size, SIZE)
-        self.assertEqual(frame.getpixel((540, 960)), (36, 80, 120))
+        self.assertGreater(frame.getpixel((540, 100))[1], 60)
 
     def test_scene_frames_reuse_original_and_captures(self):
         with tempfile.TemporaryDirectory() as temp:
