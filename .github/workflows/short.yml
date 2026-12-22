@@ -1,8 +1,5 @@
 name: Audience Story Creation
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
