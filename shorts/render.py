@@ -479,12 +479,44 @@ def render(narration, plan, images, output, category=24):
         listing = tmp / "clips.txt"
         listing.write_text("".join(f"file '{p.name}'\n" for p in clips))
         subs = tmp / "captions.ass"
+        word_inputs = []
         if creative:
+            # Keep the timed token stream, but render each distinct word once as
+            # transparent Pillow PNGs; FFmpeg only switches the cached overlays.
             stream = active_captions(subs, words, segments, body_frames)
+            from .overlays import word_overlay_assets
+            assets = word_overlay_assets(stream, tmp / "word_overlays")
+            path_indexes = {}
+            for asset in assets.values():
+                for key in ("pop", "normal"):
+                    path = asset[key]
+                    if path not in path_indexes:
+                        path_indexes[path] = 2 + len(path_indexes)
+                        word_inputs.extend(["-loop", "1", "-framerate", str(FPS), "-i", path])
+            filters = [f"[0:v]settb=1/{FPS},setpts=N[base]"]
+            current = "base"
+            for i, token in enumerate(stream):
+                text = token["display_text"]
+                size = 136 if len(text) <= 9 else 118
+                asset = assets.get((text, size))
+                if not asset:
+                    continue
+                start, end = float(token["start"]), float(token["end"])
+                pop_end = min(end, start + 0.06)
+                pop_idx = path_indexes[asset["pop"]]
+                normal_idx = path_indexes[asset["normal"]]
+                filters.append(f"[{pop_idx}:v]format=rgba[pop{i}]")
+                filters.append(f"[{current}][pop{i}]overlay=x=0:y=1090:eof_action=repeat:"
+                               f"enable='between(t,{start:.6f},{pop_end:.6f})'[popmix{i}]")
+                filters.append(f"[{normal_idx}:v]format=rgba[steady{i}]")
+                filters.append(f"[popmix{i}][steady{i}]overlay=x=0:y=1100:eof_action=repeat:"
+                               f"enable='between(t,{pop_end:.6f},{end:.6f})'[mix{i}]")
+                current = f"mix{i}"
+            filters.append(f"[{current}]format=yuv420p[vout]")
+            caption_args = ["-filter_complex", ";".join(filters), "-map", "[vout]"]
         else:
             stream = captions(narration, subs, category, plan, words, duration)
-        # Normalize concatenated clip timestamps before painting vector subtitles.
-        caption_args = ["-vf", f"settb=1/{FPS},setpts=N,ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0"]
+            caption_args = ["-vf", f"settb=1/{FPS},setpts=N,ass={subs}:fontsdir={FONT_DIR}", "-map", "0:v:0"]
         rapid = spec["mode"] == "speaker_word_rapid"
         manifest = {"category_id": category, "language": "en", "subtitle_mode": spec["mode"],
                     "subtitle_preset": "word_highlight", "font": spec["font"],
@@ -502,18 +534,18 @@ def render(narration, plan, images, output, category=24):
                     "pop_scale": 1.12 if rapid else 1.0, "pop_duration_sec": 0.09 if rapid else 0.0,
                     "tokens": stream}}
         if creative:
-            manifest.update(subtitle_mode="single_word", subtitle_preset="ass_rapid_pop",
-                            font=font_name, speaker=None, timing_source=timing_source,
-                            hook_timing={"start": 0, "end": body_duration, "persist": True,
-                                         "design": "yellow_brush", "box": [60, panel_y, 960, 300],
-                                         "backdrop_blur_box": [80, glass_y, 920, 260]},
-                            word_stream={"y_ratio": ACTIVE_WORD["center"][1]/HEIGHT, "tokens": stream,
+            manifest.update(subtitle_mode="single_word", subtitle_preset="metallic_png_overlay",
+                            font="Anton", speaker=None,
+                            hook_timing={"start": 0, "end": 0, "persist": False,
+                                         "design": "thumbnail_only"},
+                            word_stream={"y_ratio": 1220/HEIGHT, "tokens": stream,
                                          "case": "upper", "merge_short_function_words": False,
-                                         "default_color": ACTIVE_WORD["color"], "highlight_color": None,
-                                         "outline_px": ACTIVE_WORD["outline"], "scale_y": ACTIVE_WORD["scale_y"],
-                                         "max_gap_ms": ACTIVE_WORD["max_gap_ms"], "transition": "pop",
-                                         "pop_duration_sec": ACTIVE_WORD["pop_ms"]/1000,
-                                         "pop_scale": ACTIVE_WORD["pop_scale"]})
+                                         "default_color": "white_to_steel_silver",
+                                         "gradient_renderer": "pillow_transparent_word_png",
+                                         "gradient_stops": ["#FFFFFF", "#CBD2DC", "#6E7785"],
+                                         "outline_px": 8, "shadow_offset_px": 7,
+                                         "font_size": 136, "long_word_font_size": 118,
+                                         "pop_duration_sec": 0.06, "pop_scale": 1.14})
         if outro_frames:
             manifest["outro"] = {"start_frame": body_frames, "end_frame": total_frames,
                                  "start": body_duration, "end": duration, "label": "SUBSCRIBE FOR MORE",
@@ -545,7 +577,7 @@ def render(narration, plan, images, output, category=24):
         master = mix_tracks(fitted, music, effects, tmp, duration)
         # Burn captions during final encoding so the hook stays independent.
         run("ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
-            "-i", master, *caption_args, "-map", "1:a:0", "-r", str(FPS), "-fps_mode", "cfr",
+            "-i", master, *word_inputs, *caption_args, "-map", "1:a:0", "-r", str(FPS), "-fps_mode", "cfr",
             "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-threads", "4",
             "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000", "-t", f"{duration:.6f}", "-movflags", "+faststart",
             output / "short.mp4")
