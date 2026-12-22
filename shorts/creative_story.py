@@ -98,8 +98,11 @@ def main():
     images = ([("original", original)] if original is not None else []) + [
         ("capture_" + str(c["index"]), c["image"]) for c in captures]
     observations = describe(images)
-    visual = {"original_url": url, "captures": [{"index": c["index"], "url": c["url"]} for c in captures],
-              "observations": observations, "note": "Thumbnail candidates have unknown timestamps."}
+    visual = {"original_url": url, "captures": [
+                  {"index": c["index"], "url": c["url"], "timestamp": c.get("timestamp"),
+                   "size": list(c["image"].size)} for c in captures],
+              "observations": observations,
+              "note": "Native source-video frames include timestamps; storyboard fallbacks do not."}
     write("creative_visuals.json", visual)
     from .category_settings import editorial_direction
     from .four_shots import profiles, STORY, SAMPLING, story_schema, direction, visual_identifiers
