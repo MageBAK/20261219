@@ -370,26 +370,83 @@ def download_source(source):
     return best, best_url, base
 
 
-def download_captures(base):
-    captures = []
+def download_video_captures(video_id):
+    """Extract three native-resolution frames from the public source video when available."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", str(video_id or "")):
+        return []
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    video_path = None
+    try:
+        metadata = subprocess.run(
+            [sys.executable, "-m", "yt_dlp", "--dump-single-json", "--skip-download",
+             "--no-warnings", "--no-playlist", url],
+            check=True, capture_output=True, text=True, timeout=45)
+        info = json.loads(metadata.stdout)
+        duration = float(info.get("duration") or 0)
+        if duration <= 0 or duration > 1800:
+            log(f"CAPTURE | native extraction skipped | duration={duration:.0f}s")
+            return []
+        output = OUT / "source_video.%(ext)s"
+        subprocess.run(
+            [sys.executable, "-m", "yt_dlp", "--no-warnings", "--no-progress", "--quiet",
+             "--no-playlist", "--max-filesize", "500M", "-f",
+             "bestvideo[height>=720]/bestvideo/best", "-o", str(output), url],
+            check=True, capture_output=True, text=True, timeout=240)
+        videos = sorted(OUT.glob("source_video.*"))
+        video_path = next((p for p in videos if p.suffix.lower() in
+                           (".mp4", ".mkv", ".webm", ".mov")), None)
+        if video_path is None:
+            raise FileNotFoundError("downloaded video stream not found")
+        directory = OUT / "captures"
+        directory.mkdir(exist_ok=True)
+        captures = []
+        for index, fraction in enumerate((0.22, 0.48, 0.74), 1):
+            timestamp = duration * fraction
+            path = directory / f"capture_{index}.png"
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{timestamp:.3f}",
+                 "-i", str(video_path), "-frames:v", "1", "-update", "1", str(path)],
+                check=True, capture_output=True, timeout=35)
+            with Image.open(path) as frame:
+                image = frame.convert("RGB")
+            if image.width < 640 or image.height < 360:
+                log(f"WARN | capture {index} | source stream below 640x360")
+            captures.append({"index": index, "url": url, "timestamp": timestamp, "image": image})
+            log(f"CAPTURE | {index} | source video | {image.width}x{image.height} | {timestamp:.1f}s")
+        return captures
+    except (OSError, ValueError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
+        log(f"WARN | native source captures unavailable | {type(exc).__name__}")
+        return []
+    finally:
+        for path in OUT.glob("source_video.*"):
+            path.unlink(missing_ok=True)
+
+
+def download_captures(base, video_id=None):
+    captures = download_video_captures(video_id)
+    if len(captures) == 3:
+        return captures
+    existing = {item["index"] for item in captures}
     if not base:
         return captures
     directory = OUT / "captures"
     directory.mkdir(exist_ok=True)
     for index in (1, 2, 3):
+        if index in existing:
+            continue
         for name in (f"hq{index}", str(index)):
             url = f"{base}/{name}.jpg"
             try:
                 image = fetch_thumbnail(url)
                 image.save(directory / f"capture_{index}.png")
                 captures.append({"index": index, "url": url, "image": image})
-                log(f"CAPTURE | {index} | {image.width}x{image.height}")
+                log(f"CAPTURE | {index} | storyboard fallback | {image.width}x{image.height}")
                 break
             except (OSError, ValueError):
                 continue
         else:
             log(f"WARN | capture {index} unavailable")
-    return captures
+    return sorted(captures, key=lambda item: item["index"])
 
 
 def trim_letterbox(image):
