@@ -45,6 +45,8 @@ def plan():
     thumbnail = artifact_read("scene_visual.json", {})
     from .timing import directed_segments
     directed = story.get("mode") == "four_shots"
+    if directed and len(story.get("shots") or []) != 6:
+        raise RuntimeError("Creative story must contain exactly six narration-aligned shots")
     segments = (directed_segments([s["sentence"] for s in story["shots"]]) if directed
                 else scene_segments(story["narration"], count=len(story["shots"])))
     plan = direct_shots(story, thumbnail, segments)
