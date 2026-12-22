@@ -20,7 +20,7 @@ BANNER_Y = 190
 def prepare_type():
     prepare_fonts({FONT})
     face.cache_clear()
-    return FONT if face(100).getname()[0] == "ShortsMontserratBlack" else "DejaVu Sans Bold"
+    return FONT if face(100).getname()[0] == "ShortsAnton" else "DejaVu Sans Bold"
 
 
 @lru_cache(maxsize=128)
