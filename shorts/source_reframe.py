@@ -61,7 +61,7 @@ def _tesseract_ocr(image):
         sx, sy = image.width/sample.width, image.height/sample.height
         objects = []
         for row in result.stdout.decode("utf-8", errors="replace").splitlines()[1:]:
-            fields = row.split("\\t")
+            fields = row.split("\t")
             if len(fields) < 12 or not fields[11].strip():
                 continue
             try:
@@ -277,7 +277,7 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
             audit = {"mode": "source_plus_blurred_background"}
     canvas = ImageEnhance.Sharpness(canvas).enhance(1.1)
     canvas = canvas.filter(ImageFilter.UnsharpMask(radius=1.3, percent=65, threshold=4))
-    return canvas, audit
+    return (canvas, audit) if return_layout else canvas
 
 
 def source_images(output_dir):
@@ -355,7 +355,8 @@ def create_scene_frames(output_dir, image_dir, count=4):
         name,source,analysis,obj=pool[index%len(pool)]
         box=obj["bbox"] if obj else None
         frame,layout=reframe(source,prefer_right=index%2==1,zoom=1.0,
-                             subject_box=box,text_objects=analysis["text_objects"],\n                             foreground_mask=analysis.get("foreground_mask"),return_layout=True)
+                             subject_box=box,text_objects=analysis["text_objects"],
+                             foreground_mask=analysis.get("foreground_mask"),return_layout=True)
         path=image_dir/f"{index+1:02d}.png"
         frame.save(path,optimize=True)
         created.append({"scene":index+1,"source":name,"path":str(path),
