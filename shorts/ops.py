@@ -52,6 +52,64 @@ def stop(process):
         process.wait()
 
 
+
+def run_qwen_commands(commands, label):
+    """Run model-dependent stages under a bounded Qwen lifetime."""
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "llama.log"
+        with path.open("w", encoding="utf-8") as output:
+            threads = int(os.environ.get("QWEN_THREADS", "4"))
+            command = ["./llama-build/bin/llama-server", "-m", "models/qwen.gguf",
+                       "--host", "127.0.0.1", "--port", "8080", "-c", "16384",
+                       "-np", "1", "-t", str(threads), "--alias", "qwen3-4b-instruct-2507"]
+            log(f"ENGINE | loading Qwen | {label} | 1 slot / {threads} threads / 16384 context")
+            load_started = time.monotonic()
+            server = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
+            try:
+                deadline = time.monotonic() + 900
+                while time.monotonic() < deadline and server.poll() is None:
+                    try:
+                        with urlopen("http://127.0.0.1:8080/health", timeout=2) as response:
+                            if response.status == 200:
+                                break
+                    except (URLError, TimeoutError, OSError):
+                        pass
+                    time.sleep(2)
+                else:
+                    print(tail(path), flush=True)
+                    raise RuntimeError("Qwen server did not become ready")
+                audit("timing", name="qwen_load", seconds=round(time.monotonic() - load_started, 3))
+                log("ENGINE | Qwen ready")
+                for command_args in commands:
+                    subprocess.run(command_args, check=True)
+            finally:
+                stop(server)
+                log(f"ENGINE | Qwen stopped | {label}")
+
+
+def run_interest_pipeline():
+    """Collect first, then alternate Qwen and SmolVLM so their weights never overlap."""
+    from .select_video import main as select_video
+    select_video()
+    subprocess.run([sys.executable, "-u", "-m", "shorts.interest_only", "collect"], check=True)
+    run_qwen_commands(
+        [[sys.executable, "-u", "-m", "shorts.interest_only", "analyze"]],
+        "audience analysis",
+    )
+    if os.environ.get("SHORTS_CREATIVE_STORY") != "1":
+        return
+
+    # Vision inference runs with Qwen fully stopped.
+    subprocess.run([sys.executable, "-u", "-m", "shorts.creative_story", "visuals"], check=True)
+
+    # Re-load Qwen only after SmolVLM has been released and its results persisted.
+    commands = [[sys.executable, "-u", "-m", "shorts.creative_story", "story"]]
+    if os.environ.get("SHORTS_SCENE_THUMBNAIL") == "1":
+        commands.append([sys.executable, "-u", "-m", "shorts.scene_thumbnail", "plan"])
+    if os.environ.get("SHORTS_CREATIVE_VIDEO") == "1":
+        commands.append([sys.executable, "-u", "-m", "shorts.creative_video", "plan"])
+    run_qwen_commands(commands, "story and video planning")
+
 def plan_with_server(mode="plan"):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "llama.log"
@@ -112,7 +170,10 @@ def main():
     if sys.argv[1:] in (["plan"], ["thumbnail-title"], ["thumbnail-scene"], ["visual-plan"], ["input-report"], ["interest-plan"], ["interest-only"]):
         mode = sys.argv[1]
         try:
-            plan_with_server(mode)
+            if mode == "interest-only":
+                run_interest_pipeline()
+            else:
+                plan_with_server(mode)
         except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
             if mode == "interest-only":
                 raise
