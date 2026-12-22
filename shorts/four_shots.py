@@ -354,22 +354,26 @@ def direction(raw, brief, visuals, title_data=None):
 MEDIA = {"live_action": "live action photography", "3d_render": "3D rendered scene",
          "2d_illustration": "2D illustration", "pixel_art": "pixel art", "graphic_design": "graphic design"}
 QUESTIONS = {
-    "style": """Look only at rendering style and surfaces. No object names or story.
-Which medium: live_action, 3d_render, 2d_illustration, pixel_art, graphic_design or UNKNOWN?
-Return JSON with art_medium, rendering_style (surface shading), geometry_style (edges and forms),
-materials, lighting and dominant_colors. Use short physical phrases. No titles, proper names or brands.""",
-    "physical": """Inspect the actual visible frame. Identify the main foreground subject with a
-specific, concrete noun phrase (for example, a giant reptilian monster, a winged dragon,
-a person, a car, or a city building), then describe its visible color, shape, pose and
-position. Name an exact character or species only when the image itself makes it clear;
-otherwise use the narrowest reliable physical category. Describe the background separately.
-Do not infer story, unseen details, identity from the title, or motion from a still.
-Do not use abstract substitutes such as 'dark shape' when a concrete visible category
-can be identified. Return two short English phrases: foreground subject first, then
-background. Use UNCLEAR only when the subject genuinely cannot be identified.""",
-    "text": """Transcribe clearly legible writing from this image verbatim. Never guess missing characters.
-Return JSON with text_status (NONE, READABLE, PARTIAL, UNREADABLE or UNKNOWN) and exact_text
-(only the legible characters, null when none can be read)."""
+    "style": """Inspect only the visible rendering medium and surface treatment; do not identify the subject or infer a story.
+Choose exactly one art_medium: live_action, 3d_render, 2d_illustration, pixel_art, graphic_design or UNKNOWN.
+Return one valid JSON object with all six keys: art_medium, rendering_style, geometry_style, materials, lighting and dominant_colors.
+Use short physical phrases grounded in visible pixels. If a property is not discernible, use UNKNOWN for that value.
+Never omit a key, guess a brand, name a character, or add a title or story detail.""",
+    "physical": """Inspect the actual visible frame and identify its main foreground subject before describing anything else.
+Use a concrete noun phrase such as a giant reptilian monster, winged dragon, person, vehicle or building.
+Describe the subject's visible shape, color, pose, scale and position, then describe the background separately.
+Keep the main subject distinct from shadows, effects, scenery and background objects. If a creature or monster
+is visibly present, name that physical category directly; do not replace it with 'dark shape' or a vague silhouette.
+Use an exact character or species only when the pixels clearly establish it; otherwise choose the narrowest reliable
+physical category. Never infer identity from the title, story, OCR, unseen details or motion from a still.
+Return two complete short English phrases in this order: foreground subject; background.
+Use UNCLEAR only if the subject truly cannot be identified.""",
+    "text": """Inspect only writing that is visibly printed or displayed in the image.
+Transcribe every clearly legible character exactly, preserving case, spacing, punctuation and line order.
+Never complete, normalize or guess a clipped, obscured or blurry word.
+Return one valid JSON object with both keys: text_status (NONE, READABLE, PARTIAL, UNREADABLE or UNKNOWN)
+and exact_text. Use null for exact_text when no characters are legible; for PARTIAL, include only the
+characters that can actually be read. Never summarize, interpret or translate the text."""
 }
 
 
