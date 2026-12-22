@@ -54,12 +54,12 @@ def plan():
     plan["highlights"] = local_highlight_spans(segments, story["shots"])
     plan.update(top_hook=" ".join(rows), hook_lines=rows, fit_speech=True)
     if directed:
-        plan.update(outro_seconds=1.5, directed_segments=segments)
+        plan.update(outro_seconds=3.0, directed_segments=segments, narration_target_seconds=30.0)
     result = {"narration": story["narration"], "title": story["title"],
               "category_id": (source.get("snippet") or {}).get("categoryId", "24"), "plan": plan}
     artifact_write("video_plan.json", result)
     audit("video_scene_plan", **result)
-    log(f"VIDEO PLAN | {len(segments)} narration-aligned scenes")
+    log(f"VIDEO PLAN | {len(segments)} narration-aligned scenes | target speech=30.0s | subscribe outro=3.0s")
 
 
 def render_video():
@@ -77,7 +77,7 @@ def render_video():
         raise RuntimeError("Speech synthesis failed")
     os.environ["SHORTS_SYNTH_MUSIC"] = "1"
     render(data["narration"], data["plan"], OUT, OUT, category)
-    log("OUTPUT | short.mp4 | thumbnail.png | 01.png-04.png | speech.wav | background.wav | root-level images")
+    log("OUTPUT | short.mp4 | thumbnail.png | 01.png-06.png | speech.wav | background.wav | root-level images")
 
 
 if __name__ == "__main__":
