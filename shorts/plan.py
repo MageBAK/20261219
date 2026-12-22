@@ -195,17 +195,17 @@ def related(text, source):
 def clean_source_description(description):
     """Remove markup, links, hashtags, and clear promotional sentences before title generation."""
     text = re.sub(r"<[^>]*>", " ", str(description or ""))
-    text = re.sub(r"https?://\\S+|www\\.\\S+", " ", text, flags=re.I)
-    text = re.sub(r"(?<!\\w)#[\\w]+", " ", text, flags=re.UNICODE)
+    text = re.sub(r"https?://\S+|www\.\S+", " ", text, flags=re.I)
+    text = re.sub(r"(?<!\w)#[\w]+", " ", text, flags=re.UNICODE)
     promotional = re.compile(
-        r"\\b(?:subscribe(?:\\s+now)?|follow\\s+us|click\\s+the\\s+link|"
-        r"buy\\s+now|join\\s+our\\s+discord|watch\\s+more)\\b",
+        r"\b(?:subscribe(?:\s+now)?|follow\s+us|click\s+the\s+link|"
+        r"buy\s+now|join\s+our\s+discord|watch\s+more)\b",
         re.I,
     )
-    sentences = re.split(r"(?<=[.!?])\\s+|[\\r\\n]+", text)
+    sentences = re.split(r"(?<=[.!?])\s+|[\r\n]+", text)
     kept = [sentence.strip() for sentence in sentences
             if sentence.strip() and not promotional.search(sentence)]
-    text = re.sub(r"\\s+", " ", " ".join(kept)).strip()
+    text = re.sub(r"\s+", " ", " ".join(kept)).strip()
     return text[:300]
 
 
@@ -225,11 +225,11 @@ def short_source_title(source):
 def valid_short_title(candidate, source):
     """Require concise output and preserve the source's leading subject and word order."""
     value = " ".join(str(candidate or "").split()).strip('"“”')
-    value = re.sub(r"\\s+([.!?])", r"\\1", value).rstrip(" .!?")
+    value = re.sub(r"\s+([.!?])", r"\1", value).rstrip(" .!?")
     words = value.split()
     if not value or len(value) > 55 or not 5 <= len(words) <= 9:
         return False
-    if re.search(r"[.!?](?=\\s+\\S)", value):
+    if re.search(r"[.!?](?=\s+\S)", value):
         return False
 
     stop = set("the a an and or to of in on for with is are was were be by how why what when where who this that these those".split())
