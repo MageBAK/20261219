@@ -100,8 +100,10 @@ def describe(images):
     try:
         import torch
         from transformers import AutoProcessor, AutoModelForVision2Seq
+        # source_reframe configures the process-wide inter-op pool before frame analysis.
+        # PyTorch raises RuntimeError if set_num_interop_threads() is called again after work starts.
+        # Keep the per-op thread limit here, but never reconfigure the already-initialized inter-op pool.
         torch.set_num_threads(4)
-        torch.set_num_interop_threads(4)
         processor = AutoProcessor.from_pretrained(VISION_MODEL)
         model = AutoModelForVision2Seq.from_pretrained(
             VISION_MODEL, torch_dtype=torch.float32, use_safetensors=True, attn_implementation="eager").eval()
