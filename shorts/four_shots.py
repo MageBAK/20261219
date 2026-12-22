@@ -231,13 +231,13 @@ def _viewer_lines(brief):
         text = str(quote).strip().strip(' "“”')
         if not text or re.search(r"https?://|[@#]", text):
             continue
-        question = re.fullmatch(r"([^.!?]+)\\?\\s*[^\\w]*", text)
+        question = re.fullmatch(r"([^.!?]+)\?\s*[^\w]*", text)
         if question:
             text = question[1].strip()
             reported = re.sub(r"^anyone (?:here )?been ", "who's been ", text, flags=re.I)
             if reported != text:
                 line = sentence("One viewer asks " + reported)
-            elif re.match(r"^(?:who|what|where|when|why|how)\\b", text, re.I):
+            elif re.match(r"^(?:who|what|where|when|why|how)\b", text, re.I):
                 line = sentence("One viewer asks " + text[0].lower() + text[1:])
             else:
                 continue
