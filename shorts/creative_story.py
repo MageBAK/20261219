@@ -244,7 +244,9 @@ def create_story():
     if anchor != snippet.get("title"):
         audit("story_topic_selected", anchor=anchor, reason="headline_unrelated_to_answer")
     write("creative_brief.json", integrated)
-    payload = {**integrated,
+    # Keep the original source title available to local validators, not to the
+    # narration model's evidence pool where it could be copied into a spoken shot.
+    payload = {**{k: v for k, v in integrated.items() if k != "source_title"},
                "ocr_text_hints": ocr_hints,
                "editorial_direction": editorial_direction(snippet.get("categoryId"))}
     audit("universal_story_input", **payload)
