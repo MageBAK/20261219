@@ -5,9 +5,9 @@ import json
 import re
 from pathlib import Path
 
-from .progress import audit, log
+from .progress import audit, log, artifact_read, artifact_write
 
-OUT = Path("output")
+OUT = Path(".")
 VISION_MODEL = "HuggingFaceTB/SmolVLM-500M-Instruct"
 
 PROMO = re.compile(
@@ -76,7 +76,7 @@ def subject_view(image):
 
 
 def write(name, data):
-    (OUT / name).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    artifact_write(name, data)
 
 
 def describe(images):
@@ -142,7 +142,7 @@ def tall_portrait(analysis):
 
 def prepare_visuals():
     from .thumbnail_review import download_source, download_captures
-    source = json.loads((OUT / "source_api.json").read_text(encoding="utf-8"))
+    source = artifact_read("source_api.json", {})
     snippet = source.get("snippet") or {}
     metadata = {"video_id": source["id"],
                 "thumbnail_url": next((v.get("url") for v in sorted(
@@ -216,14 +216,14 @@ def create_story():
     from .plan import generate, read_object
     source = json.loads((OUT / "source_api.json").read_text(encoding="utf-8"))
     snippet = source.get("snippet") or {}
-    visual = json.loads((OUT / "creative_visuals.json").read_text(encoding="utf-8"))
+    visual = artifact_read("creative_visuals.json", {})
     observations = visual.get("observations") or {}
     url = visual.get("original_url", "")
     ocr_hints = visual.get("ocr_text_hints") or []
     from .category_settings import editorial_direction
     from .four_shots import (profiles, STORY, SAMPLING, story_schema, direction,
                              visual_identifiers, focus_brief, supported_dates)
-    interest = json.loads((OUT / "interest_analysis.json").read_text(encoding="utf-8"))
+    interest = artifact_read("interest_analysis.json", {})
     visuals, cues = profiles(observations, visual_identifiers(snippet))
     facts = clean_editorial_text(interest.get("facts") or [])
     if not isinstance(facts, list):
@@ -303,8 +303,7 @@ def create_story():
     audit("universal_story_format", fallback=result["format_fallback"], missing_roles=result["missing_roles"],
           sentence_count=len(result["shots"]), words_per_sentence=[len(s["sentence"].split()) for s in result["shots"]])
     write("creative_story.json", report)
-    (OUT / "creative_story.md").write_text("# " + report["title"] + "\n\n" +
-        banner1 + " / " + banner2 + "\n\n" + report["narration"] + "\n", encoding="utf-8")
+
     audit("universal_story", vision_profile=profile,
           hook=[result["top_hook_line1"], result["top_hook_line2"]], shots=result["shots"])
     log("STORY | " + report["title"])
