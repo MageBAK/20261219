@@ -325,10 +325,11 @@ def prepare_speech(narration, output, category=None):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     wav = output / "speech.wav"
-    timing = output / "speech_timing.json"
-    if wav.exists() and timing.exists():
+    from .progress import artifact_read, artifact_write
+    timing = artifact_read("speech_timing.json", {})
+    if wav.exists() and timing:
         try:
-            data = json.loads(timing.read_text(encoding="utf-8"))
+            data = timing
             if (data.get("voice_version") == "piper-v2-fast" and data["narration"] == narration
                     and str(data["category"]) == str(category)):
                 return wav, data["words"], float(data["duration"])
@@ -361,8 +362,6 @@ def prepare_speech(narration, output, category=None):
         except Exception as exc:
             log(f"WARN | Whisper alignment unavailable ({type(exc).__name__}), using TTS timing")
         log("ALIGNMENT | " + timing_source)
-    timing.write_text(json.dumps({"timing_source": timing_source, "voice_version": "piper-v2-fast", "engine": engine, "narration": narration, "category": category,
-                                  "duration": duration, "words": words},
-                                 ensure_ascii=False, indent=2), encoding="utf-8")
+    artifact_write("speech_timing.json", {"timing_source": timing_source, "voice_version": "piper-v2-fast", "engine": engine, "narration": narration, "category": category, "duration": duration, "words": words}, inputs={"narration": narration, "category": category})
     log(f"AUDIO | ready | {duration:.2f}s | {len(words)} words")
     return wav, words, duration
