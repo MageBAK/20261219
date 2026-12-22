@@ -215,11 +215,16 @@ def _metrics(image):
 def frame_quality(image, analysis=None):
     analysis = analysis or analyze_frame(image)
     edges, color, contrast = _metrics(image)
-    score = edges*.42 + color*.24 + contrast*.34 - analysis["text_area_ratio"]*180
+    objects = analysis.get("visual_objects") or []
+    detector_confidence = max((float(item.get("confidence", 0) or 0) for item in objects), default=0.0)
+    score = (edges*.42 + color*.24 + contrast*.34
+             - analysis["text_area_ratio"]*180 + detector_confidence*45
+             + min(len(objects), 4)*2)
     low_detail = edges < 3.2 and color < 22 and contrast < 24
-    return {"score": round(score, 2), "text_area_ratio": analysis["text_area_ratio"],
+    return {"score": round(score, 2), "detector_confidence": round(detector_confidence, 3),
+            "text_area_ratio": analysis["text_area_ratio"],
             "text_count": len(analysis["text_objects"]),
-            "visual_count": len(analysis["visual_objects"]),
+            "visual_count": len(objects),
             "ui_like": analysis["ui_like"], "usable": not analysis["ui_like"] and not low_detail}
 
 
@@ -347,6 +352,25 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
               "zoom": round(float(zoom), 2), "horizontal_flip": bool(horizontal_flip),
               "headroom_ratio": headroom_ratio, "headroom_padding_top": headroom_padding}
     return (frame, layout) if return_layout else frame
+
+
+def blur_letterbox(image, *, size=SIZE, return_layout=False):
+    """Preserve the complete source frame over a blurred, color-matched portrait backdrop."""
+    image = ImageOps.exif_transpose(image).convert("RGB")
+    background = ImageOps.fit(image, size, method=Image.Resampling.LANCZOS)
+    background = background.filter(ImageFilter.GaussianBlur(radius=max(18, round(size[0]*.035))))
+    background = Image.blend(background, Image.new("RGB", size, "#101018"), .16)
+    foreground = ImageOps.contain(image, size, method=Image.Resampling.LANCZOS)
+    x, y = (size[0]-foreground.width)//2, (size[1]-foreground.height)//2
+    # A soft edge keeps the entire original frame visible without a hard inset border.
+    mask = Image.new("L", foreground.size, 255)
+    edge = max(8, round(min(foreground.size)*.025))
+    mask = mask.filter(ImageFilter.GaussianBlur(edge))
+    background.paste(foreground, (x, y), mask)
+    layout = {"mode": "blur_letterbox", "crop_box": [0, 0, image.width, image.height],
+              "source_size": list(image.size), "guide_size": list(size),
+              "visual_object": None, "horizontal_flip": False}
+    return (background, layout) if return_layout else background
 
 
 def source_images(output_dir):
@@ -523,11 +547,17 @@ def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None, *, siz
         else:
             zoom = 1.0
             flip = False
-        frame, layout = reframe(source, prefer_right=index%2 == 1, previous=prior,
-                                zoom=zoom, horizontal_flip=flip, size=size,
-                                text_objects=analysis.get("text_objects", []), subject_box=box,
-                                foreground_mask=mask, return_layout=True)
+        if obj is None:
+            # A detector miss is not permission to crop an arbitrary mask or empty background.
+            # Preserve the full source frame and let the blurred portrait surround fill the canvas.
+            frame, layout = blur_letterbox(source, size=size, return_layout=True)
+        else:
+            frame, layout = reframe(source, prefer_right=index%2 == 1, previous=prior,
+                                    zoom=zoom, horizontal_flip=flip, size=size,
+                                    text_objects=analysis.get("text_objects", []), subject_box=box,
+                                    foreground_mask=mask, return_layout=True)
         layout["alternate_silhouette"] = alternate
+        layout["visual_object"] = obj
         layout["repeat_crop"] = layout["crop_box"] in prior
         prior.append(layout["crop_box"])
         path=image_dir/f"{index+1:02d}.png"
