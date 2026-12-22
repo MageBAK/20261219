@@ -286,24 +286,43 @@ def source_images(output_dir):
     paths = [output_dir/"original_thumbnail.png",
              *(output_dir/"captures"/f"capture_{i}.png" for i in range(1, 13))]
     candidates, rejected, object_map = [], [], {}
+    cache_path = output_dir/"source_objects.json"
+    mask_dir = output_dir/"source_masks"
+    try:
+        cached = json.loads(cache_path.read_text(encoding="utf-8"))
+        cached_frames = cached.get("frames", {})
+    except (OSError, ValueError):
+        cached_frames = {}
     for path in paths:
         if not path.is_file():
             continue
         try:
+            stat = path.stat()
             with Image.open(path) as source:
                 frame = source.convert("RGB").copy()
-            analysis = analyze_frame(frame)
+            cached = cached_frames.get(path.name, {})
+            if cached.get("file_size") == stat.st_size and cached.get("mtime_ns") == stat.st_mtime_ns:
+                analysis = {k:v for k,v in cached.items()
+                            if k in ("size","text_objects","visual_objects","text_area_ratio","ui_like")}
+                mask_path = mask_dir/(path.stem+".png")
+                analysis["foreground_mask"] = Image.open(mask_path).convert("L") if mask_path.is_file() else None
+            else:
+                analysis = analyze_frame(frame)
             quality = frame_quality(frame, analysis)
             record = {k:v for k,v in analysis.items() if k != "foreground_mask"}
-            record["quality"] = quality
+            record.update(file_size=stat.st_size, mtime_ns=stat.st_mtime_ns, quality=quality)
             object_map[path.name] = record
+            mask = analysis.get("foreground_mask")
+            if mask is not None:
+                mask_dir.mkdir(exist_ok=True)
+                mask.save(mask_dir/(path.stem+".png"))
             if quality["usable"]:
                 candidates.append((path.name, frame, analysis, quality["score"]))
             else:
                 rejected.append({"name":path.name, **quality})
         except (OSError, ValueError):
             continue
-    (output_dir/"source_objects.json").write_text(json.dumps(
+    cache_path.write_text(json.dumps(
         {"schema":"text_objects+visual_objects.v1","frames":object_map,
          "rejected_frames":rejected},ensure_ascii=False,indent=2),encoding="utf-8")
     candidates.sort(key=lambda item:item[3],reverse=True)
