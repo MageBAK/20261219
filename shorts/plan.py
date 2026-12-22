@@ -258,7 +258,7 @@ def valid_short_title(candidate, source):
 
 def fallback_narration(metadata):
     title = " ".join(str(metadata.get("title") or "Everyday Discovery").split()[:14])
-    description = re.sub(r"https?://\S+", "", str(metadata.get("description") or ""))
+    description = clean_source_description(metadata.get("description"))
     description = " ".join(description.split())
     sentences = re.split(r"(?<=[.!?])\s+", description)
     lines = [f"Here is a closer look at {title}."]
