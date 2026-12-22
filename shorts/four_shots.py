@@ -32,8 +32,9 @@ Use only the supplied brief. OCR text hints are secondary visual evidence, never
 Use them only when consistent with the source title and description; discard conflicts,
 uncertain fragments, creator codes, interface text and promotional copy.
 Write one conversational sentence of 7-10 words per shot.
-top_hook_line1: the TOPIC in two uppercase words. top_hook_line2: the ANSWER in
-two or three different uppercase words. Never use instruction-like wording or uncertainty labels.
+Use the supplied title as the recognizable source-grounded headline.
+Repeat banner_line1 as top_hook_line1 and banner_line2 as top_hook_line2 exactly.
+Never invent a new headline or add instruction-like wording or uncertainty labels.
 Never duplicate a line.
 conclusion_hook: Copy key_hook (or legacy conclusion) as the first sentence.
 primary_evidence: Explain a NEW fact from facts that gives the answer context.
