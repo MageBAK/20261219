@@ -361,9 +361,9 @@ def render(narration, plan, images, output, category=24):
         wav, words, speech_duration = prepare_speech(narration, output, category)
         if creative:
             words, timing_source = overlays.aligned_words(words, speech_duration)
-            timing_path = output / "speech_timing.json"
-            if timing_source == "tts" and timing_path.exists():
-                timing_source = json.loads(timing_path.read_text()).get("timing_source", "tts")
+            from .progress import artifact_read
+            if timing_source == "tts":
+                timing_source = artifact_read("speech_timing.json", {}).get("timing_source", "tts")
         body_frames = max((3 if creative else 30) * FPS, math.ceil(speech_duration * FPS))
         body_duration = body_frames / FPS
         outro_frames = round(plan.get("outro_seconds", 0) * FPS) if creative else 0
@@ -513,7 +513,8 @@ def render(narration, plan, images, output, category=24):
                 "start": round(cursor/FPS, 3), "end": round((cursor+frames)/FPS, 3),
                 "narration": segment["text"], "motion": MOVES[-1 if outro_frames and i == len(frame_counts)-1 else i][0]})
             cursor += frames
-        (output / "word_stream.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        from .progress import artifact_write
+        artifact_write("word_stream.json", manifest, stage_name="07_render")
         log(f"CAPTIONS | {len(stream)} timed blocks | {manifest['subtitle_mode']}")
         log(f"VIDEO | final encode | {WIDTH}x{HEIGHT} / {FPS} fps / {duration:.2f}s")
         music = output / "background.wav"
