@@ -35,7 +35,7 @@ def render():
     from shutil import copyfile
 
     data = artifact_read("scene_visual.json", {})
-    source = OUT / "scene_01.png"
+    source = OUT / "01.png"
     copyfile(OUT / "scene_native_01.png", OUT / "thumbnail_native.png")
     copyfile(source, OUT / "thumbnail_background.png")
     with Image.open(source) as background:
