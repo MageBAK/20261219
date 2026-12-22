@@ -48,7 +48,7 @@ def redraw_prompt(shot, tokenizer=None):
 def load_pipeline():
     import torch
     torch.set_num_threads(4)
-    torch.set_num_interop_threads(1)
+    torch.set_num_interop_threads(4)
     from diffusers import StableDiffusionImg2ImgPipeline
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
