@@ -227,7 +227,7 @@ def frame_quality(image, analysis=None):
             "ui_like": analysis["ui_like"], "usable": not analysis["ui_like"] and not low_detail}
 
 
-def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objects=None):
+def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objects=None, foreground_mask=None):
     """Render source pixels as 9:16; never hallucinate or redraw an object."""
     image = ImageOps.exif_transpose(image).convert("RGB")
     image = ImageEnhance.Color(image).enhance(1.04)
@@ -237,7 +237,21 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
         crop = image.crop(crop_box)
         crop, cleaned = _clean_text_regions(crop, crop_box, text_objects or [])
         audit = {"crop_box": list(crop_box), "ocr_overlap": overlap, "text_regions_inpainted": cleaned}
-        canvas = ImageOps.fit(crop, SIZE, method=Image.Resampling.LANCZOS)
+        if foreground_mask is not None:
+            mask = foreground_mask.crop(crop_box).filter(ImageFilter.GaussianBlur(1.5))
+            subject = crop.convert("RGBA")
+            subject.putalpha(mask)
+            bg = ImageOps.fit(image, SIZE, method=Image.Resampling.LANCZOS)
+            bg = ImageEnhance.Brightness(bg.filter(ImageFilter.GaussianBlur(28))).enhance(.52)
+            subject.thumbnail((920, 1500), Image.Resampling.LANCZOS)
+            x, y = (SIZE[0]-subject.width)//2, (SIZE[1]-subject.height)//2 + 60
+            bg = bg.convert("RGBA")
+            bg.alpha_composite(subject, (x, y))
+            canvas = bg.convert("RGB")
+            audit["background_segmentation"] = "u2netp"
+        else:
+            canvas = ImageOps.fit(crop, SIZE, method=Image.Resampling.LANCZOS)
+            audit["background_segmentation"] = "unavailable_fallback_crop"
     else:
         width, height = image.size
         target_w = round(height*9/16)
@@ -322,7 +336,7 @@ def create_scene_frames(output_dir, image_dir, count=4):
         name,source,analysis,obj=pool[index%len(pool)]
         box=obj["bbox"] if obj else None
         frame,layout=reframe(source,prefer_right=index%2==1,zoom=1.0,
-                             subject_box=box,text_objects=analysis["text_objects"])
+                             subject_box=box,text_objects=analysis["text_objects"],\n                             foreground_mask=analysis.get("foreground_mask"))
         path=image_dir/f"{index+1:02d}.png"
         frame.save(path,optimize=True)
         created.append({"scene":index+1,"source":name,"path":str(path),
