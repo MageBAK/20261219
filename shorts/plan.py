@@ -198,8 +198,10 @@ def clean_source_description(description):
     text = re.sub(r"https?://\S+|www\.\S+", " ", text, flags=re.I)
     text = re.sub(r"(?<!\w)#[\w]+", " ", text, flags=re.UNICODE)
     promotional = re.compile(
-        r"\b(?:subscribe(?:\s+now)?|follow\s+us|click\s+the\s+link|"
-        r"buy\s+now|join\s+our\s+discord|watch\s+more)\b",
+        r"\b(?:creator\s*code|use\s+code|discount\s*code|promo\s*code|"
+        r"subscribe(?:\s+now)?|follow\s+(?:me|us)|click\s+the\s+link|"
+        r"buy\s+now|join\s+(?:my|our)\s+discord|watch\s+more|"
+        r"sponsored\s+by|paid\s+promotion|link\s+in\s+description)\b",
         re.I,
     )
     sentences = re.split(r"(?<=[.!?])\s+|[\r\n]+", text)
