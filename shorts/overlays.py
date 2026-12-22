@@ -222,3 +222,105 @@ def outro_sequence(directory, lead_frames, count):
         layer.alpha_composite(badge, ((WIDTH - badge.width)//2, round(HEIGHT * .45) - badge.height//2))
         layer.save(directory / f"{lead_frames+n:06d}.png", compress_level=1)
     return directory / "%06d.png"
+
+
+def metallic_word(text, size, path, *, pop=False):
+    """Create one transparent Anton word plate with a continuous steel gradient."""
+    from PIL import ImageChops, ImageFilter
+
+    prepare_type()
+    font = face(size)
+    canvas_size = (WIDTH, 240)
+    scale = 1.14 if pop else 1.0
+    mask = Image.new("L", canvas_size, 0)
+    draw = ImageDraw.Draw(mask)
+    stroke = 8
+    draw.text((WIDTH//2, 120), text, font=font, anchor="mm", fill=255,
+              stroke_width=stroke, stroke_fill=255)
+    if pop:
+        mask = mask.resize((round(WIDTH*scale), round(240*scale)), Image.Resampling.LANCZOS)
+        pop_canvas = Image.new("L", (WIDTH, round(240*scale)), 0)
+        pop_canvas.paste(mask, ((WIDTH-mask.width)//2, 0))
+        mask = pop_canvas
+    bbox = mask.getbbox()
+    if not bbox:
+        Image.new("RGBA", canvas_size).save(path)
+        return path
+    # Build glyph fill separately from the expanded outline.
+    glyph = Image.new("L", canvas_size, 0)
+    gd = ImageDraw.Draw(glyph)
+    gd.text((WIDTH//2, 120), text, font=font, anchor="mm", fill=255)
+    if pop:
+        glyph = glyph.resize((round(WIDTH*scale), round(240*scale)), Image.Resampling.LANCZOS)
+        expanded = Image.new("L", mask.size, 0)
+        expanded.paste(glyph, ((mask.width-glyph.width)//2, (mask.height-glyph.height)//2))
+        glyph = expanded
+    else:
+        expanded = Image.new("L", canvas_size, 0)
+        ImageDraw.Draw(expanded).text((WIDTH//2, 120), text, font=font, anchor="mm",
+                                     fill=255, stroke_width=stroke, stroke_fill=255)
+        mask = expanded
+
+    # Black outline is the difference between the expanded mask and glyph.
+    outline = ImageChops.subtract(mask, glyph)
+    shadow = Image.new("RGBA", mask.size, (0, 0, 0, 0))
+    shadow_alpha = mask.filter(ImageFilter.GaussianBlur(4))
+    shifted = Image.new("L", mask.size, 0)
+    shifted.paste(shadow_alpha, (0, 7))
+    shadow.putalpha(shifted.point(lambda a: round(a * 0.85)))
+    result = shadow
+    outline_layer = Image.new("RGBA", mask.size, (0, 0, 0, 0))
+    outline_layer.putalpha(outline)
+    result = Image.alpha_composite(result, outline_layer)
+
+    # Continuous top-white to bottom-steel gradient clipped to the glyph.
+    height = mask.height
+    stops = ((0.0, (255,255,255)), (0.38, (255,255,255)),
+             (0.68, (203,210,220)), (1.0, (110,119,133)))
+    gradient = Image.new("RGBA", mask.size, (0,0,0,0))
+    pixels = []
+    for y in range(height):
+        p = y / max(1, height-1)
+        left, right = next(((a,b) for (a,_),(b,_) in zip(stops,stops[1:]) if a <= p <= b), (0.68,1.0))
+        c1 = next(c for x,c in stops if x == left)
+        c2 = next(c for x,c in stops if x == right)
+        t = (p-left)/max(1e-9,right-left)
+        pixels.append(tuple(round(c1[k] + (c2[k]-c1[k])*t) for k in range(3)) + (255,))
+    row = Image.new("RGBA", (1,height))
+    row.putdata(pixels)
+    gradient = row.resize(mask.size)
+    gradient.putalpha(ImageChops.multiply(glyph, mask))
+    result = Image.alpha_composite(result, gradient)
+
+    # Narrow top bevel highlight, clipped to the upper glyph edge.
+    highlight = Image.new("L", mask.size, 0)
+    highlight.paste(glyph.filter(ImageFilter.FIND_EDGES), (0,0))
+    highlight = highlight.filter(ImageFilter.GaussianBlur(0.5))
+    top_clip = Image.new("L", mask.size, 0)
+    ImageDraw.Draw(top_clip).rectangle((0,0,WIDTH,round(height*0.18)), fill=255)
+    highlight = ImageChops.multiply(highlight, top_clip)
+    hi = Image.new("RGBA", mask.size, (255,255,255,0))
+    hi.putalpha(highlight)
+    result = Image.alpha_composite(result, hi)
+    result.save(path, compress_level=1)
+    return path
+
+
+def word_overlay_assets(words, directory):
+    """Create only one normal/pop PNG pair per distinct displayed word and font size."""
+    directory.mkdir(parents=True, exist_ok=True)
+    unique = {}
+    for word in words:
+        text = str(word.get("display_text") or word.get("text") or "").upper()
+        if not text:
+            continue
+        size = 136 if len(text) <= 9 else 118
+        key = (text, size)
+        if key not in unique:
+            stem = f"word_{len(unique):03d}"
+            normal = directory / f"{stem}.png"
+            pop = directory / f"{stem}_pop.png"
+            metallic_word(text, size, normal)
+            metallic_word(text, size, pop, pop=True)
+            unique[key] = {"normal": normal, "pop": pop, "size": size}
+    return unique
