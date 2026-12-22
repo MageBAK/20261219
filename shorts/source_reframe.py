@@ -12,6 +12,7 @@ SIZE = (1080, 1920)
 _OCR = None
 _DETECTOR = None
 _SEGMENTER = None
+_TORCH_THREADS_CONFIGURED = False
 _UI_TERMS = ("sign in", "unable to sign", "login", "log in", "error",
              "connection failed", "try again", "epic games", "playstation network")
 
@@ -70,10 +71,26 @@ def _tesseract_ocr(image):
         return []
 
 
+def _configure_torch_threads():
+    """Bound PyTorch CPU inference to the four-core runner budget."""
+    global _TORCH_THREADS_CONFIGURED
+    import torch
+    if not _TORCH_THREADS_CONFIGURED:
+        torch.set_num_threads(4)
+        try:
+            torch.set_num_interop_threads(4)
+        except RuntimeError as exc:
+            audit("torch_interop_thread_config", requested=4, applied=False,
+                  reason=type(exc).__name__)
+        _TORCH_THREADS_CONFIGURED = True
+    return torch
+
+
 def _visual_objects(image):
     """Detect COCO objects with YOLOv8n; each result is independent of OCR regions."""
     global _DETECTOR
     try:
+        _configure_torch_threads()
         from ultralytics import YOLO
         if _DETECTOR is None:
             _DETECTOR = YOLO("yolov8n.pt")
@@ -96,7 +113,7 @@ def _yolos_fallback(image):
     """Use the already-installed Transformers vision stack for person-only detection."""
     global _DETECTOR
     try:
-        import torch
+        torch = _configure_torch_threads()
         from transformers import AutoImageProcessor, AutoModelForObjectDetection
         if not isinstance(_DETECTOR, tuple):
             model_id = "hustvl/yolos-tiny"
