@@ -118,10 +118,16 @@ def main():
     images = ([("original", original)] if original is not None else []) + [
         ("capture_" + str(c["index"]), c["image"]) for c in captures]
     observations = describe(images)
+    from .source_reframe import _rapid_ocr
+    ocr_objects = {name: _rapid_ocr(image) for name, image in images}
+    ocr_hints = list(dict.fromkeys(
+        item["text"] for rows in ocr_objects.values() for item in rows
+        if item.get("confidence", 0) >= 0.55 and item.get("text")))
     visual = {"original_url": url, "captures": [
                   {"index": c["index"], "url": c["url"], "timestamp": c.get("timestamp"),
                    "size": list(c["image"].size)} for c in captures],
-              "observations": observations,
+              "observations": observations, "ocr_text_objects": ocr_objects,
+              "ocr_text_hints": ocr_hints,
               "note": "Native source-video frames include timestamps; storyboard fallbacks do not."}
     write("creative_visuals.json", visual)
     from .category_settings import editorial_direction
@@ -133,6 +139,7 @@ def main():
     payload["audience_claims"] = [claim for claim in payload.get("audience_claims", []) if claim]
     visuals, cues = profiles(observations, visual_identifiers(snippet))
     payload["visual_cues"] = cues
+    payload["ocr_text_hints"] = ocr_hints
     payload["editorial_direction"] = editorial_direction(snippet.get("categoryId"))
     audit("universal_story_input", **payload)
     log("STORY | conclusion first, evidence, supporting detail, takeaway")
