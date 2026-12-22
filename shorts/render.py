@@ -467,7 +467,7 @@ def render(narration, plan, images, output, category=24):
             clips.append(clip)
         listing = tmp / "clips.txt"
         listing.write_text("".join(f"file '{p.name}'\n" for p in clips))
-        subs = output / "captions.ass"
+        subs = tmp / "captions.ass"
         if creative:
             stream = active_captions(subs, words, segments, body_frames)
         else:
@@ -514,7 +514,8 @@ def render(narration, plan, images, output, category=24):
                 "narration": segment["text"], "motion": MOVES[-1 if outro_frames and i == len(frame_counts)-1 else i][0]})
             cursor += frames
         from .progress import artifact_write
-        artifact_write("word_stream.json", manifest, stage_name="07_render")
+        artifact_write("word_stream.json", manifest, stage_name="07_render", inputs={"narration": narration, "plan": plan})
+        artifact_write("captions.ass", subs.read_text(encoding="utf-8"), stage_name="07_render")
         log(f"CAPTIONS | {len(stream)} timed blocks | {manifest['subtitle_mode']}")
         log(f"VIDEO | final encode | {WIDTH}x{HEIGHT} / {FPS} fps / {duration:.2f}s")
         music = output / "background.wav"
