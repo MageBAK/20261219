@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from shorts.source_reframe import SIZE, _crop_around_object, _scene_object, create_scene_frames, reframe
+from shorts.source_reframe import (SIZE, _crop_around_object, _scene_object, blur_letterbox, create_scene_frames, frame_quality, reframe)
 
 
 class SourceReframeTests(unittest.TestCase):
@@ -19,6 +19,22 @@ class SourceReframeTests(unittest.TestCase):
     def test_low_confidence_object_is_ignored(self):
         objects = [{"label": "umbrella", "confidence": .408, "bbox": [900, 20, 1200, 300]}]
         self.assertIsNone(_scene_object(objects, "monster"))
+
+    def test_missing_visual_object_preserves_full_source_with_blur_letterbox(self):
+        source = Image.linear_gradient("L").resize((1280, 720)).convert("RGB")
+        frame, layout = blur_letterbox(source, return_layout=True)
+        self.assertEqual(frame.size, SIZE)
+        self.assertEqual(layout["mode"], "blur_letterbox")
+        self.assertIsNone(layout["visual_object"])
+        self.assertEqual(layout["crop_box"], [0, 0, 1280, 720])
+
+    def test_high_confidence_detector_frames_rank_first(self):
+        source = Image.linear_gradient("L").resize((320, 180)).convert("RGB")
+        base = {"text_objects": [], "ui_like": False, "text_area_ratio": 0.0}
+        low = dict(base, visual_objects=[{"label": "person", "confidence": .52}])
+        high = dict(base, visual_objects=[{"label": "person", "confidence": .96}])
+        self.assertGreater(frame_quality(source, high)["score"],
+                           frame_quality(source, low)["score"])
 
     def test_reframe_outputs_vertical_full_resolution(self):
         source = Image.new("RGB", (1280, 720), "#9A542B")
