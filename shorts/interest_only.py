@@ -106,7 +106,6 @@ def collect(video_id, max_pages):
     log(f"COMMENTS | {len(comments)} threads | pages={pages} | more={bool(token)} | error={error}")
 
 
-EXCERPTS = {"type": "array", "items": STRING, "maxItems": 3}
 NON_EMPTY = {"type": "string", "minLength": 1}
 EXCERPTS = {"type": "array", "items": NON_EMPTY, "maxItems": 3}
 SCHEMA = record(core_question=NON_EMPTY, facts=EXCERPTS, audience_claims=EXCERPTS, conclusion=STRING)
