@@ -5,10 +5,21 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from shorts.source_reframe import SIZE, _crop_around_object, create_scene_frames, reframe
+from shorts.source_reframe import SIZE, _crop_around_object, _scene_object, create_scene_frames, reframe
 
 
 class SourceReframeTests(unittest.TestCase):
+    def test_subject_headroom_is_at_least_28_percent_with_blurred_padding(self):
+        source = Image.new("RGB", (1280, 720), "#9A542B")
+        frame, layout = reframe(source, subject_box=[480, 35, 800, 500], return_layout=True)
+        self.assertEqual(frame.size, SIZE)
+        self.assertGreaterEqual(layout["headroom_ratio"], .28)
+        self.assertGreater(layout["headroom_padding_top"], 0)
+
+    def test_low_confidence_object_is_ignored(self):
+        objects = [{"label": "umbrella", "confidence": .408, "bbox": [900, 20, 1200, 300]}]
+        self.assertIsNone(_scene_object(objects, "monster"))
+
     def test_reframe_outputs_vertical_full_resolution(self):
         source = Image.new("RGB", (1280, 720), "#9A542B")
         frame = reframe(source, prefer_right=True)
