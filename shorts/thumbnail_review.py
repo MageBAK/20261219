@@ -371,7 +371,7 @@ def download_source(source):
 
 
 def download_video_captures(video_id):
-    """Extract three native-resolution frames from the public source video when available."""
+    """Sample nine native-resolution source frames so unusable UI intervals can be skipped."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", str(video_id or "")):
         return []
     url = f"https://www.youtube.com/watch?v={video_id}"
@@ -400,7 +400,8 @@ def download_video_captures(video_id):
         directory = OUT / "captures"
         directory.mkdir(exist_ok=True)
         captures = []
-        for index, fraction in enumerate((0.22, 0.48, 0.74), 1):
+        fractions = (0.08, 0.18, 0.28, 0.38, 0.48, 0.58, 0.68, 0.78, 0.90)
+        for index, fraction in enumerate(fractions, 1):
             timestamp = duration * fraction
             path = directory / f"capture_{index}.png"
             subprocess.run(
@@ -424,7 +425,7 @@ def download_video_captures(video_id):
 
 def download_captures(base, video_id=None):
     captures = download_video_captures(video_id)
-    if len(captures) == 3:
+    if len(captures) >= 9:
         return captures
     existing = {item["index"] for item in captures}
     if not base:
