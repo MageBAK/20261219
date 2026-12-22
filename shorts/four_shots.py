@@ -123,10 +123,15 @@ QUESTIONS = {
 Which medium: live_action, 3d_render, 2d_illustration, pixel_art, graphic_design or UNKNOWN?
 Return JSON with art_medium, rendering_style (surface shading), geometry_style (edges and forms),
 materials, lighting and dominant_colors. Use short physical phrases. No titles, proper names or brands.""",
-    "physical": """What shapes and figures are visible in front, and what surrounds them?
-Answer in two short English phrases: describe foreground colors, shape and pose first.
-Then describe the background structures. No names, story, text, coordinates or guesses.
-Use UNCLEAR for uncertain shapes.""",
+    "physical": """Inspect the actual visible frame. Identify the main foreground subject with a
+specific, concrete noun phrase (for example, a giant reptilian monster, a winged dragon,
+a person, a car, or a city building), then describe its visible color, shape, pose and
+position. Name an exact character or species only when the image itself makes it clear;
+otherwise use the narrowest reliable physical category. Describe the background separately.
+Do not infer story, unseen details, identity from the title, or motion from a still.
+Do not use abstract substitutes such as 'dark shape' when a concrete visible category
+can be identified. Return two short English phrases: foreground subject first, then
+background. Use UNCLEAR only when the subject genuinely cannot be identified.""",
     "text": """Transcribe clearly legible writing from this image verbatim. Never guess missing characters.
 Return JSON with text_status (NONE, READABLE, PARTIAL, UNREADABLE or UNKNOWN) and exact_text
 (only the legible characters, null when none can be read)."""
@@ -272,8 +277,9 @@ def profiles(observations, names=()):
             return ""
         if re.search(r"\b(?:inspired by|in the style of|named|called)\b|[@#™®]", value, re.I):
             return ""
-        value = re.sub(r"\b[A-Za-z]+[A-Z][a-z][A-Za-z]*\b|\b[A-Z]{3,}\b", "", value)
-        return physical_text(value, names, limit=limit).lstrip(" -").removeprefix("style ").strip(" ,")
+        # Preserve concrete subject nouns and model-observed names; metadata is not
+        # allowed to erase a visual identity that the frame itself supports.
+        return physical_text(value, (), limit=limit).lstrip(" -").removeprefix("style ").strip(" ,")
     for ref, entry in frames.items():
         a, b = entry["style"], entry["physical"]
         count = str(b.get("subject_count", "")).lower()
