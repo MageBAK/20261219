@@ -10,6 +10,7 @@ ROLES = ("conclusion_hook", "primary_evidence", "supporting_detail", "escalation
 FRAMES = ("wide shot", "medium shot", "close-up")
 FOCUS = ("environment", "subject", "lighting", "detail")
 STRING = {"type": "string"}
+NON_EMPTY = {"type": "string", "minLength": 1}
 
 
 def record(**properties):
@@ -22,8 +23,8 @@ def choice(options):
 
 
 def story_schema(refs):
-    shot = record(sentence=STRING, visual_ref=choice(refs), framing=choice(FRAMES), focus=choice(FOCUS))
-    return record(top_hook_line1=STRING, top_hook_line2=STRING, **dict.fromkeys(ROLES, shot))
+    shot = record(sentence=NON_EMPTY, visual_ref=choice(refs), framing=choice(FRAMES), focus=choice(FOCUS))
+    return record(top_hook_line1=NON_EMPTY, top_hook_line2=NON_EMPTY, **dict.fromkeys(ROLES, shot))
 
 
 STORY = """Create the complete six-shot spoken narration from the supplied factual brief.
