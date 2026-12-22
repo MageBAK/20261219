@@ -19,7 +19,11 @@ def direct_shots(story, thumbnail, segments):
     for i, segment in enumerate(segments):
         shot = shots[i] if i < len(shots) else {}
         if "visual" in shot or story.get("mode") == "four_shots":
-            scenes.append({"role": shot["role"], **visual_direction(shot, profile)})
+            selected = visual_direction(shot, profile)
+            visual = selected.get("visual") or {}
+            scenes.append({"role": shot["role"], **selected,
+                           "source_subject": visual.get("subject", ""),
+                           "source_environment": visual.get("environment", "")})
             scenes[-1].update(narration=segment["text"], word_start=segment["word_start"],
                               word_end=segment["word_end"])
             continue
@@ -67,9 +71,12 @@ def render_video():
     timing = json.loads((OUT / "speech_timing.json").read_text(encoding="utf-8"))
     if timing.get("engine") == "silent":
         raise RuntimeError("Speech synthesis failed")
-    frames = create_scene_frames(OUT, OUT / "video_images", count=len(data["plan"]["scenes"]))
-    audit("source_scene_frames", reference_used=True, generation="disabled", frames=frames)
-    log(f"IMAGES | {len(frames)} source-derived 9:16 scenes | no diffusion inference")
+    scene_specs = data["plan"]["scenes"]
+    frames = create_scene_frames(OUT, OUT / "video_images", count=len(scene_specs),
+                                 scene_specs=scene_specs)
+    audit("source_scene_frames", reference_used=True, generation="disabled",
+          selection_method="story_visual_ref_then_observed_subject", frames=frames)
+    log(f"IMAGES | {len(frames)} selected source-derived 9:16 scenes | no diffusion inference")
     os.environ["SHORTS_SYNTH_MUSIC"] = "1"
     render(data["narration"], data["plan"], OUT / "video_images", OUT, category)
     log("OUTPUT | short.mp4 | speech.wav | background.wav | source-derived video_images")
