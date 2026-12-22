@@ -231,21 +231,26 @@ def _visual_lines(visuals):
 
 
 def _viewer_lines(brief):
-    """Attribute a short question to its author, without answering it or inferring consensus."""
+    """Attribute comments to viewers without answering them or inferring consensus."""
     for quote in brief.get("viewer_pulse", []):
-        question = re.fullmatch(r"([^.!?]+)\?\s*[^\w]*", str(quote).strip())
-        if not question:
+        text = str(quote).strip().strip(' "“”')
+        if not text or re.search(r"https?://|[@#]", text):
             continue
-        text = question[1].strip()
-        if re.search(r"https?://|[@#]", text):
-            continue
-        reported = re.sub(r"^anyone (?:here )?been ", "who's been ", text, flags=re.I)
-        if reported != text:
-            line = sentence("One viewer asks " + reported)
-        elif re.match(r"^(?:who|what|where|when|why|how)\b", text, re.I):
-            line = sentence("One viewer asks " + text[0].lower() + text[1:])
+        question = re.fullmatch(r"([^.!?]+)\\?\\s*[^\\w]*", text)
+        if question:
+            text = question[1].strip()
+            reported = re.sub(r"^anyone (?:here )?been ", "who's been ", text, flags=re.I)
+            if reported != text:
+                line = sentence("One viewer asks " + reported)
+            elif re.match(r"^(?:who|what|where|when|why|how)\\b", text, re.I):
+                line = sentence("One viewer asks " + text[0].lower() + text[1:])
+            else:
+                continue
         else:
-            continue
+            # A concise comment is preserved as an attributed reaction, not a fact.
+            if re.search(r"^[A-Z]{5,}$", text):
+                continue
+            line = sentence("One viewer says " + text)
         if _spoken(line):
             yield line
 
