@@ -8,12 +8,13 @@ from .progress import log, activity, audit
 from .timing import scene_segments
 
 
-TITLE = """Rewrite the source title as ONE short, natural English sentence.
-Keep the original subject recognizable by preserving its key name and at least two distinctive topic words.
-Add only one specific, supported hook; do not change the subject or reveal unsupported information.
-Use 4–12 words and no more than 70 characters. Do not add a subtitle or a second sentence.
+TITLE = """Rewrite the source title as ONE concise, natural English title sentence.
+Keep the original subject recognizable by preserving its key name and at least two distinctive topic words from the source title.
+Use the description only to clarify the subject or select one specific, supported hook; never change the subject or invent information.
+Use 5–9 words and no more than 55 characters. Do not add a subtitle or a second sentence.
+Do not end with a period or other terminal punctuation.
 Avoid Trailer, Video, Reveal, Official, INSANE, SHOCKING and UNBELIEVABLE.
-Output only one sentence without quotes, hashtags or markdown."""
+Output only one sentence on one line, without quotes, hashtags or markdown."""
 
 NARRATION = """Write an energetic English Shorts voiceover in 11 complete sentences, targeting 150–170 words.
 Aim for 13–17 words per sentence. Follow these slots using only supplied facts.
@@ -190,31 +191,35 @@ def related(text, source):
     return bool(subject_words(text) & subject_words(source))
 
 
+def clean_source_description(description):
+    """Remove markup, links, and excess whitespace before title-generation context is sent."""
+    text = re.sub(r"<[^>]*>", " ", str(description or ""))
+    text = re.sub(r"https?://\S+|www\.\S+", " ", text, flags=re.I)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:300]
+
+
 def short_source_title(source):
-    """Keep a compact, recognizable source-title fallback when generation fails."""
+    """Keep a compact, recognizable source-title fallback within Shorts title limits."""
     text = re.sub(r"\s+", " ", str(source or "Everyday Discovery")).strip()
     text = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)[0].strip(" .!?")
-    words = text.split()
     kept = []
-    for word in words[:12]:
+    for word in text.split()[:9]:
         candidate = " ".join((*kept, word))
-        if len(candidate) > 70:
+        if len(candidate) > 55:
             break
         kept.append(word)
-    return (" ".join(kept) or "Everyday Discovery").rstrip(" ,;:-") + "."
+    return " ".join(kept).rstrip(" ,;:-.!?") or "Everyday Discovery"
 
 
 def valid_short_title(candidate, source):
-    """Require a short single sentence that still identifies the source topic."""
+    """Require a concise, single-sentence title that preserves the source identity."""
     value = " ".join(str(candidate or "").split()).strip('"“”')
-    value = re.sub(r"\s+([.!?])", r"\1", value)
-    if (not value or len(value) + (0 if value.endswith((".", "!", "?")) else 1) > 70
-            or len(value.split()) > 12):
+    value = re.sub(r"\s+([.!?])", r"\1", value).rstrip(" .!?")
+    words = value.split()
+    if not value or len(value) > 55 or not 5 <= len(words) <= 9:
         return False
-    # A sentence-ending mark is allowed only at the end; titles may omit it.
     if re.search(r"[.!?](?=\s+\S)", value):
-        return False
-    if len(value.split()) < 4:
         return False
     source_terms = subject_words(source)
     shared_terms = subject_words(value) & source_terms
@@ -322,10 +327,13 @@ def make_plan(metadata):
     offline = os.environ.get("SHORTS_OFFLINE") == "1"
     if not offline:
         try:
-            raw = generate(os.environ.get("SHORTS_TITLE_PROMPT") or TITLE, {"title": source_title}, 48)
+            raw = generate(os.environ.get("SHORTS_TITLE_PROMPT") or TITLE,
+                           {"title": source_title,
+                            "description": clean_source_description(metadata.get("description"))},
+                           48)
             candidate = clean_prose(next((line.strip().strip('"') for line in raw.splitlines() if line.strip()), ""))
             if valid_short_title(candidate, source_title):
-                title = candidate.rstrip(" .!?") + "."
+                title = candidate.rstrip(" .!?")
             else:
                 log("WARNING | generated title failed length, sentence, or source-identity checks; using compact source title")
         except Exception as exc:
