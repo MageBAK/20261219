@@ -98,8 +98,8 @@ def _title_echo(line, title):
         return False
     shared = line_terms & title_terms
     return (line.strip(" .!?").casefold() == str(title).strip(" .!?").casefold()
-            or (len(shared) >= 3 and len(shared) / len(line_terms | title_terms) >= .68
-                and len(shared) / len(title_terms) >= .65))
+            or (len(shared) >= 3 and len(shared) / len(line_terms | title_terms) >= .58
+                and len(shared) / len(title_terms) >= .58))
 
 
 def focus_brief(brief, title):
