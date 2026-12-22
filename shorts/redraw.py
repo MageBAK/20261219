@@ -1,4 +1,4 @@
-"""Redraw each source-guided shot once, then exit before speech and encoding."""
+"""Generate six narration-guided scene images plus one independent thumbnail."""
 import json
 import re
 import time
@@ -61,7 +61,7 @@ def load_pipeline():
 
 
 def generate(scenes, output):
-    """Generate four independent story shots plus a separately seeded cover frame."""
+    """Generate six independent story shots plus one separately seeded cover frame."""
     directory = Path(output)
     story_scenes = list(scenes)
     cover_data = artifact_read("scene_visual.json", {})
@@ -112,7 +112,7 @@ def generate(scenes, output):
         audit("sd_result", stage=stage, native_size=list(frame.size), seconds=seconds,
               **memory_snapshot())
         log(f"IMAGES | {stage} | {record['source']} | {frame.size} | {seconds}s")
-    # The fifth numbered image was only a source guide; remove the temporary guide artifact.
+    # Remove the temporary seventh guide artifact; the six scene images remain 01.png–06.png.
     (directory / f"{len(all_scenes):02d}.png").unlink(missing_ok=True)
 
 
