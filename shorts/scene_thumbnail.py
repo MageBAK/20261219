@@ -58,8 +58,8 @@ def render():
         raise FileNotFoundError("Original thumbnail and source captures are missing")
     # The thumbnail uses the original source image, favoring the right-side subject
     # when a portrait crop is possible (common for thumbnails with left-side text).
-    source_name, source = sources[0]
-    background = reframe(source, prefer_right=True)
+    source_name, source, analysis = sources[0]
+    background, layout = reframe(source, prefer_right=True, text_objects=analysis['text_objects'])
     background.save(OUT / "thumbnail_background.png")
     final = background.convert("RGBA")
     top, badge = data["lettering_top"], data["lettering_badge"]
@@ -67,7 +67,7 @@ def render():
     panel = hook_image([top, badge])
     final.alpha_composite(panel, ((final.width-panel.width)//2, BANNER_Y))
     final.convert("RGB").save(OUT / "new_thumbnail.png")
-    audit("thumbnail_final", source=source_name, reference_used=True,
+    audit("thumbnail_final", source=source_name, reference_used=True, layout=layout,
           generation="disabled", lettering_top=top, lettering_badge=badge,
           font=font_name, design="glass", y=BANNER_Y, output_size=list(final.size))
     log("OUTPUT | new_thumbnail.png | source image reframed | no diffusion inference")
