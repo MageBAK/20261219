@@ -252,7 +252,7 @@ def create_story():
                "editorial_direction": editorial_direction(snippet.get("categoryId"))}
     audit("universal_story_input", **payload)
 
-    # Generate the recognizable title and banner before asking for the four spoken shots.
+    # Generate the recognizable title and banner before asking for the six spoken shots.
     from .plan import short_source_title, source_banner, valid_short_title
     title_data = {}
     try:
@@ -279,18 +279,65 @@ def create_story():
 
     payload["facts"] = integrated["facts"]
     log("STORY | title and banner first; conclusion, evidence, supporting detail, takeaway")
+    schema = story_schema(visuals)
     try:
-        raw = generate(STORY, payload, 700, response_schema=story_schema(visuals), sampling=SAMPLING)
+        raw = generate(STORY, payload, 900, response_schema=schema, sampling=SAMPLING)
     except (OSError, RuntimeError, ValueError) as exc:
         audit("universal_story_model_error", error=type(exc).__name__)
         raw = ""
-    result = direction(read_object(raw), integrated, visuals, title_data=title_data)
-    word_counts = [len(shot["sentence"].split()) for shot in result["shots"]]
-    total_words = sum(word_counts)
-    if len(result["shots"]) != 6 or any(not 14 <= count <= 17 for count in word_counts):
-        raise RuntimeError("Six-shot narration must contain six complete 14-17-word sentences")
-    if not 84 <= total_words <= 102:
-        raise RuntimeError("Six-shot narration is outside the 84-102-word / 30-second target")
+
+    def validate_narration(candidate):
+        candidate_result = direction(read_object(candidate), integrated, visuals, title_data=title_data)
+        counts = [len(shot["sentence"].split()) for shot in candidate_result["shots"]]
+        total = sum(counts)
+        errors = []
+        if len(candidate_result["shots"]) != 6:
+            errors.append("exactly six role-ordered sentences are required")
+        if len(counts) != 6 or any(not 14 <= count <= 17 for count in counts):
+            errors.append("each of the six sentences must contain 14-17 whitespace-separated words")
+        if not 84 <= total <= 102:
+            errors.append("the total narration must contain 84-102 words")
+        if candidate_result["missing_roles"]:
+            errors.append("all six required role fields must contain a complete sentence")
+        return candidate_result, counts, total, errors
+
+    result, word_counts, total_words, validation_errors = validate_narration(raw)
+    if validation_errors:
+        # Retry only the model-authored narration; never rewrite or pad sentences in Python.
+        retry_payload = {
+            **payload,
+            "previous_attempt": read_object(raw),
+            "validation_errors": validation_errors,
+            "previous_word_counts_by_role": {
+                shot["role"]: count for shot, count in zip(result["shots"], word_counts)
+            },
+        }
+        audit("narration_validation_retry", errors=validation_errors,
+              words_per_scene=word_counts)
+        try:
+            retry_raw = generate(
+                STORY + "\n\nRETRY REQUIREMENTS: The previous draft failed validation. "
+                "Generate a complete replacement JSON object. Correct every listed error. "
+                "Count whitespace-separated words in each sentence before returning. "
+                "Each role must contain exactly one grammatical 14-17-word sentence ending "
+                "with one period. Preserve source facts and do not add or rewrite facts.",
+                retry_payload, 900, response_schema=schema, sampling=SAMPLING)
+            retry_result, retry_counts, retry_total, retry_errors = validate_narration(retry_raw)
+            audit("narration_validation_retry_result", errors=retry_errors,
+                  words_per_scene=retry_counts, total_words=retry_total,
+                  status="passed" if not retry_errors else "failed")
+            if not retry_errors:
+                raw = retry_raw
+                result, word_counts, total_words = retry_result, retry_counts, retry_total
+            else:
+                validation_errors = retry_errors
+        except (OSError, RuntimeError, ValueError) as exc:
+            audit("narration_retry_model_error", error=type(exc).__name__)
+    if validation_errors:
+        raise RuntimeError(
+            "Six-shot narration failed validation after one regeneration: "
+            + "; ".join(validation_errors)
+        )
     audit("narration_target", target_seconds=30, total_words=total_words,
           words_per_scene=word_counts, status="passed")
     first = result["shots"][0]["visual"]
@@ -304,7 +351,7 @@ def create_story():
                "environment": shared_environment, "frames": visuals,
                "protect_head": any(observations.get(s["visual_ref"], {}).get("tall_portrait")
                                    for s in result["shots"])}
-    report = {"mode": "four_shots", "video_id": source["id"], "input": payload,
+    report = {"mode": "six_shots", "video_id": source["id"], "input": payload,
               "title": title, "banner": {"line1": banner1, "line2": banner2},
               "visual_profile": profile, **result}
     write("vision_profile.json", profile)
