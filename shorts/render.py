@@ -460,8 +460,9 @@ def render(narration, plan, images, output, category=24):
                 if tail:
                     badge = overlays.outro_sequence(tmp / "outro", speech_frames, tail)
                     incoming = ["-framerate", str(FPS), "-i", badge]
-                    filters += f"[plate]format=rgba[content];[content][3:v]overlay=shortest=1"
-                filters += ",format=yuv420p[out]"
+                    filters += "[plate]format=rgba[content];[content][3:v]overlay=shortest=1,format=yuv420p[out]"
+                else:
+                    filters += "[plate]format=yuv420p[out]"
             else:
                 filters += (f"[2:v]{hook_filter}[hook_layer];"
                             f"[plate][hook_layer]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
