@@ -461,9 +461,9 @@ def render(narration, plan, images, output, category=24):
                             f"[plate][hook_layer]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
             run("ffmpeg", "-y", "-loglevel", "error", "-i", images / f"{i+1:02d}.png",
                 "-i", plate, "-loop", "1", "-framerate", str(FPS), "-i", hook, *incoming,
-                "-filter_complex_threads", "1", "-filter_complex", filters,
+                "-filter_complex_threads", "4", "-filter_complex", filters,
                 "-map", "[out]", "-frames:v", str(frame_count), "-an", "-c:v", "libx264",
-                "-preset", "veryfast", "-crf", "14", "-threads", "2", clip)
+                "-preset", "veryfast", "-crf", "14", "-threads", "4", clip)
             clips.append(clip)
         listing = tmp / "clips.txt"
         listing.write_text("".join(f"file '{p.name}'\n" for p in clips))
@@ -534,6 +534,6 @@ def render(narration, plan, images, output, category=24):
         # Burn captions during final encoding so the hook stays independent.
         run("ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
             "-i", master, *caption_args, "-map", "1:a:0", "-r", str(FPS), "-fps_mode", "cfr",
-            "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-threads", "2",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-threads", "4",
             "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000", "-t", f"{duration:.6f}", "-movflags", "+faststart",
             output / "short.mp4")
