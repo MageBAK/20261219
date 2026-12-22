@@ -57,7 +57,9 @@ def audit(kind, **details):
                 data = json.loads(RESULT_FILE.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 data = {"schema": "shorts.pipeline.v1", "steps": {}}
-            stage_name = ("03_visual" if kind.startswith(("visual", "vision"))
+            stage_name = ("01_source" if any(word in kind for word in ("source", "youtube", "comment", "selection"))
+                          else "02_interest" if any(word in kind for word in ("interest", "brief"))
+                          else "03_visual" if any(word in kind for word in ("visual", "vision", "detector"))
                           else "04_story" if ("story" in kind or "universal" in kind)
                           else "05_video_plan" if ("scene" in kind or "thumbnail" in kind)
                           else "06_audio" if ("audio" in kind or "timing" in kind)
