@@ -8,8 +8,9 @@ from unittest.mock import patch
 from PIL import Image
 
 from shorts import creative_story, creative_video, interest_only, scene_thumbnail
-from shorts.four_shots import (ROLES, content_view, direction, image_prompt, observation,
-                                profiles, story_schema, visual_direction, visual_identifiers)
+from shorts.four_shots import (ROLES, _visual_lines, _viewer_lines, content_view, direction,
+                                image_prompt, observation, profiles, story_schema, visual_direction,
+                                visual_identifiers)
 from shorts.images import shot_prompt
 from shorts.timing import directed_segments, scene_frame_counts
 
@@ -124,6 +125,16 @@ class FourShotsTests(unittest.TestCase):
         self.assertEqual(a, b)
         self.assertEqual(describe.call_args.args[0], [("original", self.view)])
         self.assertNotIn("subject", a)
+
+    def test_repair_never_reads_palette_or_backdrop_and_uses_viewer_claims(self):
+        visual_lines = list(_visual_lines({"capture_1": {
+            "subject": "a figure", "environment": "a dark corridor",
+            "colors": "blue, cyan and teal", "backdrop": "blue"}}))
+        self.assertEqual(visual_lines, [("The frame shows a figure.", "capture_1"),
+                                       ("The background shows a dark corridor.", "capture_1")])
+        claims = {"viewer_pulse": ["I cannot wait to fight again.", "Where is the new shop?"]}
+        self.assertIn("One viewer says I cannot wait to fight again.", list(_viewer_lines(claims)))
+        self.assertIn("One viewer asks where is the new shop.", list(_viewer_lines(claims)))
 
     def test_role_schema_and_local_recovery(self):
         frames, _ = profiles({})
