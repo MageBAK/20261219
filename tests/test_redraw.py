@@ -56,6 +56,19 @@ class RedrawTests(unittest.TestCase):
         self.assertNotIn("Fake answer", prompt)
         self.assertNotIn("monster", redraw.redraw_prompt({"visual": {"subject": "white boat"}}))
 
+    def test_story_subject_is_preserved_as_a_shared_prompt_anchor(self):
+        prompt = redraw.redraw_prompt({
+            "visual": {"subject": "a dark reptilian creature", "environment": "ruined city"},
+            "story_subject": "the same giant reptilian monster with broad armored scales",
+            "story_environment": "the same ruined coastal city",
+            "story_style": "cinematic 3D render",
+            "narration": "The creature approaches the damaged harbor."
+        })
+        self.assertTrue(prompt.startswith(
+            "same recurring main subject, consistent appearance: the same giant reptilian monster"))
+        self.assertIn("dark reptilian creature", prompt)
+        self.assertIn("same story environment: the same ruined coastal city", prompt)
+
     def test_four_calls_use_selected_guides_and_save_unblended_outputs(self):
         received = []
         class Pipeline:
