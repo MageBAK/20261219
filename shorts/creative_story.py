@@ -199,7 +199,7 @@ def main():
         title_data = read_object(title_raw)
     except (OSError, RuntimeError, ValueError) as exc:
         audit("story_title_model_error", error=type(exc).__name__)
-    title = str(title_data.get("title") or "").strip().strip('"“”')
+    title = " ".join(str(title_data.get("title") or "").split()).strip('"“”')
     title_words = title.split()
     source_words = [w.casefold() for w in re.findall(r"[A-Za-z0-9]+", str(snippet.get("title") or ""))]
     title_terms = [w.casefold() for w in re.findall(r"[A-Za-z0-9]+", title)]
