@@ -1,4 +1,5 @@
 """Create an original story from metadata, comments and available thumbnail images."""
+import argparse
 import gc
 import json
 import re
@@ -123,9 +124,8 @@ def describe(images):
     return observations
 
 
-def main():
+def prepare_visuals():
     from .thumbnail_review import download_source, download_captures
-    from .plan import generate, read_object
     source = json.loads((OUT / "source_api.json").read_text(encoding="utf-8"))
     snippet = source.get("snippet") or {}
     metadata = {"video_id": source["id"],
@@ -159,7 +159,17 @@ def main():
               "ocr_text_hints": ocr_hints,
               "note": "Native source-video frames include timestamps; storyboard fallbacks do not."}
     write("creative_visuals.json", visual)
-    from .category_settings import editorial_direction
+    return visual
+
+
+def create_story():
+    from .plan import generate, read_object
+    source = json.loads((OUT / "source_api.json").read_text(encoding="utf-8"))
+    snippet = source.get("snippet") or {}
+    visual = json.loads((OUT / "creative_visuals.json").read_text(encoding="utf-8"))
+    observations = visual.get("observations") or {}
+    url = visual.get("original_url", "")
+    ocr_hints = visual.get("ocr_text_hints") or []
     from .four_shots import profiles, STORY, SAMPLING, story_schema, direction, visual_identifiers
     interest = json.loads((OUT / "interest_analysis.json").read_text(encoding="utf-8"))
     visuals, cues = profiles(observations, visual_identifiers(snippet))
@@ -249,6 +259,17 @@ def main():
     audit("universal_story", vision_profile=profile,
           hook=[result["top_hook_line1"], result["top_hook_line2"]], shots=result["shots"])
     log("STORY | " + report["title"])
+
+    
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("stage", choices=("visuals", "story", "all"), nargs="?", default="all")
+    stage = parser.parse_args().stage
+    if stage in ("visuals", "all"):
+        prepare_visuals()
+    if stage in ("story", "all"):
+        create_story()
 
 
 if __name__ == "__main__":
