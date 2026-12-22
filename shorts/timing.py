@@ -290,7 +290,7 @@ def force_align(wav, words, duration):
     from faster_whisper.audio import decode_audio
     from faster_whisper.tokenizer import Tokenizer
 
-    model = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2)
+    model = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=4)
     tokenizer = Tokenizer(model.hf_tokenizer, multilingual=False)
     audio = decode_audio(str(wav), sampling_rate=16000)
     # One short fits a 30-second window. For longer tracks, split at speech boundaries.
