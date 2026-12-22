@@ -286,18 +286,9 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
         mask = foreground_mask.crop(bounds).point(lambda p: 255 if p > 128 else 0)
         box = mask.getbbox()
     if not box:
-        # No detector result. Score candidate columns by detail outside text and edge UI.
-        thumb = content.convert("L").resize((160, 90))
-        edges = thumb.filter(ImageFilter.FIND_EDGES)
-        span = min(160, max(1, round(160*height*9/(16*width))))
-        scores = []
-        for left in range(0, 161-span, 2):
-            center = (left+span/2)/160
-            detail = ImageStat.Stat(edges.crop((left, 12, left+span, 78))).mean[0]
-            scores.append((detail - 12*abs(center-(.62 if prefer_right else .5)), center))
-        x = max(scores)[1] * width
-        # The point identifies a preferred location without pinning a text-heavy border.
-        box = [x-1, height/2-1, x+1, height/2+1]
+        # A low-confidence detector result is not a crop anchor. Use the central
+        # 20–80% source region and let the portrait crop retain its center.
+        box = [width*.20, height*.20, width*.80, height*.80]
         if width <= height*9/16+1:
             box = [0, 0, width, height]
     prior = [local(region) for region in previous]
@@ -312,13 +303,42 @@ def reframe(image, *, prefer_right=False, zoom=1.0, subject_box=None, text_objec
                 crop, overlap = smaller, score
             if not overlap:
                 break
+
+    # Keep the detected subject's top edge below 28% of the final portrait.
+    # When the source itself has insufficient headroom, extend its top edge with
+    # a blurred, color-matched strip rather than clipping or generating the subject.
+    crop_height = crop[3] - crop[1]
+    required_top = round(box[1] - crop_height*.28)
+    headroom_padding = max(0, -required_top)
+    adjusted_top = max(0, required_top)
+    headroom_ratio = round((box[1] - required_top) / max(1, crop_height), 4)
+    if crop[1] > required_top:
+        if headroom_padding:
+            edge = content.crop((0, 0, width, 1)).resize(
+                (width, headroom_padding), Image.Resampling.BICUBIC)
+            edge = edge.filter(ImageFilter.GaussianBlur(
+                radius=min(36, max(8, headroom_padding/3))))
+            expanded = Image.new("RGB", (width, height + headroom_padding))
+            expanded.paste(edge, (0, 0))
+            expanded.paste(content, (0, headroom_padding))
+            crop_image = expanded.crop((crop[0], adjusted_top + headroom_padding,
+                                        crop[2], adjusted_top + headroom_padding + crop_height))
+        else:
+            crop_image = content.crop((crop[0], adjusted_top,
+                                       crop[2], adjusted_top + crop_height))
+        crop = [crop[0], required_top, crop[2], required_top + crop_height]
+    else:
+        crop_image = content.crop(crop)
+        headroom_ratio = round((box[1] - crop[1]) / max(1, crop_height), 4)
+        headroom_padding = 0
     crop = [crop[0], crop[1]+top, crop[2], crop[3]+top]
-    frame = ImageOps.fit(image.crop(crop), size, method=Image.Resampling.LANCZOS)
+    frame = ImageOps.fit(crop_image, size, method=Image.Resampling.LANCZOS)
     if horizontal_flip:
         frame = ImageOps.mirror(frame)
     layout = {"mode": "clean_crop", "crop_box": crop, "ocr_overlap": overlap,
               "source_size": list(image.size), "guide_size": list(size),
-              "zoom": round(float(zoom), 2), "horizontal_flip": bool(horizontal_flip)}
+              "zoom": round(float(zoom), 2), "horizontal_flip": bool(horizontal_flip),
+              "headroom_ratio": headroom_ratio, "headroom_padding_top": headroom_padding}
     return (frame, layout) if return_layout else frame
 
 
@@ -400,6 +420,9 @@ def _scene_object(objects, subject):
     }
     ranked = []
     for item in objects or []:
+        confidence = float(item.get("confidence", 0) or 0)
+        if confidence < .5:
+            continue
         label = str(item.get("label") or "").casefold()
         x1, y1, x2, y2 = item.get("bbox") or (0, 0, 0, 0)
         area = max(0, x2-x1) * max(0, y2-y1)
@@ -409,7 +432,7 @@ def _scene_object(objects, subject):
                 matched = True
         if text and not matched and re.search(r"\b(?:monster|dragon|reptilian|kaiju)\b", text):
             continue
-        score = (1000 if matched else 0) + float(item.get("confidence", 0)) * 100 + area / 10000
+        score = (1000 if matched else 0) + confidence * 100 + area / 10000
         ranked.append((score, item))
     return max(ranked, key=lambda row: row[0])[1] if ranked else None
 
@@ -473,7 +496,9 @@ def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None, *, siz
         obj = (objects[seen % len(objects)] if scene_specs is None and objects
                else _scene_object(objects, subject))
         box = obj.get("bbox") if obj else None
-        mask = analysis.get("foreground_mask")
+        low_confidence_only = bool(objects) and not any(
+            float(item.get("confidence", 0) or 0) >= .5 for item in objects)
+        mask = None if low_confidence_only else analysis.get("foreground_mask")
         # Do not swap a specifically described subject for a different silhouette.
         generic = subject.strip().lower() in {"", "person", "figure", "character"}
         alternate = _other_silhouette(mask, prior) if scene_specs is not None and generic else None
