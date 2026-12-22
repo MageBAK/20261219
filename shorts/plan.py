@@ -8,10 +8,12 @@ from .progress import log, activity, audit
 from .timing import scene_segments
 
 
-TITLE = """Write one compelling English Shorts title, 45–58 characters.
-Put the core subject in the first three words and use a specific hook supported by the context.
+TITLE = """Rewrite the source title as ONE short, natural English sentence.
+Keep the original subject recognizable by preserving its key name and at least two distinctive topic words.
+Add only one specific, supported hook; do not change the subject or reveal unsupported information.
+Use 4–12 words and no more than 70 characters. Do not add a subtitle or a second sentence.
 Avoid Trailer, Video, Reveal, Official, INSANE, SHOCKING and UNBELIEVABLE.
-Output only the title without quotes, hashtags or markdown."""
+Output only one sentence without quotes, hashtags or markdown."""
 
 NARRATION = """Write an energetic English Shorts voiceover in 11 complete sentences, targeting 150–170 words.
 Aim for 13–17 words per sentence. Follow these slots using only supplied facts.
@@ -188,6 +190,36 @@ def related(text, source):
     return bool(subject_words(text) & subject_words(source))
 
 
+def short_source_title(source):
+    """Keep a compact, recognizable source-title fallback when generation fails."""
+    text = re.sub(r"\\s+", " ", str(source or "Everyday Discovery")).strip()
+    text = re.split(r"(?<=[.!?])\\s+", text, maxsplit=1)[0].strip(" .!?")
+    words = text.split()
+    kept = []
+    for word in words[:12]:
+        candidate = " ".join((*kept, word))
+        if len(candidate) > 70:
+            break
+        kept.append(word)
+    return (" ".join(kept) or "Everyday Discovery").rstrip(" ,;:-") + "."
+
+
+def valid_short_title(candidate, source):
+    """Require a short single sentence that still identifies the source topic."""
+    value = " ".join(str(candidate or "").split()).strip('"“”')
+    value = re.sub(r"\\s+([.!?])", r"\\1", value)
+    if not value or len(value) > 70 or len(value.split()) > 12:
+        return False
+    # A sentence-ending mark is allowed only at the end; titles may omit it.
+    if re.search(r"[.!?](?=\\s+\\S)", value):
+        return False
+    if len(value.split()) < 4:
+        return False
+    source_terms = subject_words(source)
+    shared_terms = subject_words(value) & source_terms
+    return len(shared_terms) >= min(2, len(source_terms)) and bool(source_terms)
+
+
 def fallback_narration(metadata):
     title = " ".join(str(metadata.get("title") or "Everyday Discovery").split()[:14])
     description = re.sub(r"https?://\S+", "", str(metadata.get("description") or ""))
@@ -284,15 +316,17 @@ def normalize_plan(obj, metadata, narration):
 
 def make_plan(metadata):
     source_title = str(metadata.get("title") or "Everyday Discovery").strip()
-    title = source_title
+    title = short_source_title(source_title)
     narration = ""
     offline = os.environ.get("SHORTS_OFFLINE") == "1"
     if not offline:
         try:
             raw = generate(os.environ.get("SHORTS_TITLE_PROMPT") or TITLE, {"title": source_title}, 48)
             candidate = clean_prose(next((line.strip().strip('"') for line in raw.splitlines() if line.strip()), ""))
-            if candidate and len(candidate.split()) <= 20 and related(candidate, source_title):
-                title = candidate
+            if valid_short_title(candidate, source_title):
+                title = candidate.rstrip(" .!?") + "."
+            else:
+                log("WARNING | generated title failed length, sentence, or source-identity checks; using compact source title")
         except Exception as exc:
             log(f"WARNING | title request failed | {type(exc).__name__}")
     if not offline:
