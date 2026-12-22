@@ -465,7 +465,7 @@ def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None, *, siz
         layout["alternate_silhouette"] = alternate
         layout["repeat_crop"] = layout["crop_box"] in prior
         prior.append(layout["crop_box"])
-        path=image_dir/f"scene_{index+1:02d}.png"
+        path=image_dir/f"{index+1:02d}.png"
         frame.save(path,optimize=True)
         audit("scene_source_selection", scene=index+1, requested_visual_ref=ref,
               selected_source=name, source_subject=subject, detector_object=obj,
