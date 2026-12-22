@@ -44,7 +44,10 @@ def reframe(image, *, prefer_right=False, zoom=1.0):
     image = ImageOps.exif_transpose(image).convert("RGB")
     image = ImageEnhance.Color(image).enhance(1.06)
     image = ImageEnhance.Contrast(image).enhance(1.04)
-    crop = _best_portrait_crop(image, prefer_right=prefer_right)
+    if image.width / image.height <= 9 / 16:
+        crop = image
+    else:
+        crop = _best_portrait_crop(image, prefer_right=prefer_right)
     if crop is not None:
         if zoom > 1:
             w, h = crop.size
