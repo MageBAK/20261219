@@ -346,36 +346,79 @@ source_images.last_rejected = []
 source_images.last_quality = []
 
 
-def create_scene_frames(output_dir, image_dir, count=4):
-    """Build each scene from a detected source object, respecting OCR exclusion regions."""
+def _scene_object(objects, subject):
+    """Prefer a detector box matching the visually observed noun phrase."""
+    text = str(subject or "").casefold()
+    aliases = {
+        "person": ("person", "man", "woman", "human", "character", "figure"),
+        "car": ("car", "vehicle", "automobile"),
+        "truck": ("truck", "lorry"),
+        "bus": ("bus",),
+        "airplane": ("airplane", "plane", "aircraft"),
+        "bird": ("bird",),
+        "cat": ("cat", "feline"),
+        "dog": ("dog", "wolf", "canine"),
+        "horse": ("horse",),
+        "elephant": ("elephant",),
+        "bear": ("bear", "monster", "creature", "kaiju"),
+        "boat": ("boat", "ship", "vessel"),
+        "motorcycle": ("motorcycle", "motorbike"),
+        "bicycle": ("bicycle", "bike"),
+    }
+    ranked = []
+    for item in objects or []:
+        label = str(item.get("label") or "").casefold()
+        x1, y1, x2, y2 = item.get("bbox") or (0, 0, 0, 0)
+        area = max(0, x2-x1) * max(0, y2-y1)
+        matched = label in text
+        for canonical, words in aliases.items():
+            if label == canonical and any(word in text for word in words):
+                matched = True
+        score = (1000 if matched else 0) + float(item.get("confidence", 0)) * 100 + area / 10000
+        ranked.append((score, item))
+    return max(ranked, key=lambda row: row[0])[1] if ranked else None
+
+
+def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None):
+    """Bind each scene to its selected VLM frame and best observed subject box."""
     output_dir,image_dir=Path(output_dir),Path(image_dir)
     image_dir.mkdir(parents=True,exist_ok=True)
     sources=source_images(output_dir)
     if not sources:
         raise FileNotFoundError("No visually usable source frames; UI/error screens were rejected")
-    # Interleave frames so a detector-rich frame cannot occupy every early scene.
-    grouped=[]
-    for name,source,analysis in sources:
-        objects=analysis["visual_objects"]
-        grouped.append([(name,source,analysis,obj) for obj in objects] if objects
-                       else [(name,source,analysis,None)])
-    pool=[]
-    for object_index in range(max((len(group) for group in grouped), default=0)):
-        for group in grouped:
-            if object_index < len(group):
-                pool.append(group[object_index])
+    by_name = {name: (source, analysis) for name, source, analysis in sources}
+    specs = list(scene_specs or [])
     created=[]
     for index in range(count):
-        name,source,analysis,obj=pool[index%len(pool)]
-        box=obj["bbox"] if obj else None
-        repeat_index=index//len(pool)
+        spec = specs[index] if index < len(specs) else {}
+        ref = str(spec.get("visual_ref") or "")
+        requested = ref + ".png" if ref and not ref.endswith(".png") else ref
+        if requested in ("original", "original.png", "original_thumbnail"):
+            requested = "original_thumbnail.png"
+        selected = by_name.get(requested)
+        selection_fallback = ""
+        if selected is None:
+            name, source, analysis = sources[index % len(sources)]
+            selection_fallback = "requested_visual_ref_unavailable" if ref else "no_visual_ref"
+        else:
+            name = requested
+            source, analysis = selected
+        visual = spec.get("visual") or {}
+        subject = str(spec.get("source_subject") or visual.get("subject") or "")
+        obj = _scene_object(analysis.get("visual_objects") or [], subject)
+        box = obj.get("bbox") if obj else None
         frame,layout=reframe(source,prefer_right=index%2==1,
-                             zoom=1.0+min(.12*repeat_index,.36),
-                             subject_box=box,text_objects=analysis["text_objects"],
-                             foreground_mask=analysis.get("foreground_mask"),return_layout=True)
+                             zoom=1.0,text_objects=analysis.get("text_objects", []),
+                             subject_box=box,foreground_mask=analysis.get("foreground_mask"),
+                             return_layout=True)
         path=image_dir/f"{index+1:02d}.png"
         frame.save(path,optimize=True)
+        audit("scene_source_selection", scene=index+1, requested_visual_ref=ref,
+              selected_source=name, source_subject=subject, detector_object=obj,
+              fallback_reason=selection_fallback, candidate_count=len(analysis.get("visual_objects") or []),
+              text_regions=len(analysis.get("text_objects") or []))
         created.append({"scene":index+1,"source":name,"path":str(path),
-            "size":list(frame.size),"visual_object":obj,"text_objects_avoided":True,
-            "layout":layout})
+            "size":list(frame.size),"visual_ref":ref,"source_subject":subject,
+            "visual_object":obj,"selection_fallback":selection_fallback,
+            "text_objects_avoided":True,"layout":layout})
     return created
