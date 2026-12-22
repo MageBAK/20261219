@@ -11,7 +11,7 @@ from .images import finish_portrait, memory_snapshot
 from .progress import audit, log, artifact_read
 from .source_reframe import create_scene_frames
 
-NATIVE = (512, 896)
+NATIVE = (640, 1120)
 STRENGTH = 0.58
 STEPS = 4
 
@@ -61,22 +61,38 @@ def load_pipeline():
 
 
 def generate(scenes, output):
+    """Generate four independent story shots plus a separately seeded cover frame."""
     directory = Path(output)
-    native = Path(output)
-    guides = create_scene_frames(output, directory, count=len(scenes),
-                                 scene_specs=scenes, size=NATIVE)
-    audit("source_scene_frames", reference_used=True, generation="img2img", frames=guides)
+    story_scenes = list(scenes)
+    cover_data = artifact_read("scene_visual.json", {})
+    cover = dict(cover_data.get("shot") or {})
+    if not cover:
+        raise RuntimeError("Independent thumbnail plan is missing scene_visual.json shot")
+    cover["framing"] = (
+        "wide composition, distinct cover camera angle, centered visible subject, "
+        "clean upper title-safe space, crisp cinematic detail"
+    )
+    all_scenes = story_scenes + [cover]
+    guides = create_scene_frames(output, directory, count=len(all_scenes),
+                                 scene_specs=all_scenes, size=NATIVE)
+    audit("source_scene_frames", reference_used=True, generation="img2img",
+          frames=guides, cover_separate=True)
     pipe, generator = load_pipeline()
-    for index, (shot, record) in enumerate(zip(scenes, guides, strict=True), 1):
-        seed = 42 + index
+    for index, (shot, record) in enumerate(zip(all_scenes, guides, strict=True), 1):
+        is_cover = index > len(story_scenes)
+        seed = 7001 if is_cover else 42 + index
         prompt = redraw_prompt(shot, pipe.tokenizer)
-        stage = f"scene_{index}"
+        if is_cover:
+            prompt = ", ".join((prompt,
+                "distinct cover composition, subject sharply focused, expressive face and fine fur or surface detail, "
+                "strong crisp edges, high microcontrast, upper-center negative space for title brushstroke"))
+        stage = "thumbnail" if is_cover else f"scene_{index}"
         with Image.open(record["path"]) as source:
             guide = source.convert("RGB")
         audit("sd_request", stage=stage, model=SD_MODEL, mode="img2img", seed=seed,
               effective_prompt=prompt, reference_used=True, reference_info=record,
-              width=guide.width, height=guide.height, strength=STRENGTH, steps=STEPS,
-              guidance_scale=0.0)
+              width=guide.width, height=guide.height, strength=STRENGTH,
+              steps=STEPS, guidance_scale=0.0, independent_cover=is_cover)
         started = time.monotonic()
         result = pipe(prompt=prompt, image=guide, strength=STRENGTH,
                       num_inference_steps=STEPS, guidance_scale=0.0, generator=generator(seed))
@@ -85,14 +101,19 @@ def generate(scenes, output):
         frame = result.images[0]
         if frame.size != NATIVE:
             raise RuntimeError(f"{stage} expected native {NATIVE}, got {frame.size}")
-        filename = f"{index:02}.png"
-        frame.save(native / f"scene_native_{filename}")
-        # 512:896 is 4:7. Fit to 9:16 without stretching or blending back any source pixels.
-        finish_portrait(frame).save(directory / filename, compress_level=2)
+        if is_cover:
+            frame.save(directory / "thumbnail_native.png")
+            finish_portrait(frame).save(directory / "thumbnail_scene.png", compress_level=2)
+        else:
+            filename = f"{index:02}.png"
+            frame.save(directory / f"scene_native_{filename}")
+            finish_portrait(frame).save(directory / filename, compress_level=2)
         seconds = round(time.monotonic()-started, 2)
         audit("sd_result", stage=stage, native_size=list(frame.size), seconds=seconds,
               **memory_snapshot())
         log(f"IMAGES | {stage} | {record['source']} | {frame.size} | {seconds}s")
+    # The fifth numbered image was only a source guide; remove the temporary guide artifact.
+    (directory / f"{len(all_scenes):02d}.png").unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
