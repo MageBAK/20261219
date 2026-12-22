@@ -43,7 +43,9 @@ def generate_music(path, category, duration=30):
         "29": "warm reflective documentary piano and strings",
     }
     prompt = moods.get(str(category), "soft cinematic ambient instrumental")
-    prompt += ", instrumental only, no vocals, unobtrusive background for spoken narration"
+    prompt += (", instrumental only, no vocals, no lyrics, no spoken words, no lead voice, "
+                "soft unobtrusive background under clear narration, restrained dynamics, "
+                "no sudden drops, no harsh percussion, no abrupt transitions")
     log(f"MUSIC | loading MusicGen Small | device={device}")
     processor = AutoProcessor.from_pretrained(MODEL, local_files_only=True)
     model = MusicgenForConditionalGeneration.from_pretrained(
