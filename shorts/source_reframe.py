@@ -6,7 +6,7 @@ import re
 
 from PIL import Image, ImageFilter, ImageOps, ImageStat
 
-from .progress import audit
+from .progress import audit, artifact_read, artifact_write
 
 SIZE = (1080, 1920)
 _OCR = None
@@ -305,12 +305,12 @@ def source_images(output_dir):
     """Analyze all source frames, persist coordinate maps, and reject obvious UI/error screens."""
     output_dir = Path(output_dir)
     paths = [output_dir/"original_thumbnail.png",
-             *(output_dir/"captures"/f"capture_{i}.png" for i in range(1, 13))]
+             *(output_dir/f"capture_{i}.png" for i in range(1, 13))]
     candidates, rejected, object_map = [], [], {}
-    cache_path = output_dir/"source_objects.json"
-    mask_dir = output_dir/"source_masks"
+    cache_path = None
+    mask_dir = output_dir
     try:
-        cached = json.loads(cache_path.read_text(encoding="utf-8"))
+        cached = artifact_read("source_objects.json", {})
         cached_frames = cached.get("frames", {}) if cached.get("schema") == "clean_crop.v2" else {}
     except (OSError, ValueError):
         cached_frames = {}
@@ -325,7 +325,7 @@ def source_images(output_dir):
             if cached.get("file_size") == stat.st_size and cached.get("mtime_ns") == stat.st_mtime_ns:
                 analysis = {k:v for k,v in cached.items()
                             if k in ("size","text_objects","visual_objects","text_area_ratio","ui_like")}
-                mask_path = mask_dir/(path.stem+".png")
+                mask_path = mask_dir/("mask_"+path.stem+".png")
                 analysis["foreground_mask"] = None
                 if cached.get("has_mask") and mask_path.is_file():
                     with Image.open(mask_path) as saved:
@@ -339,17 +339,15 @@ def source_images(output_dir):
             mask = analysis.get("foreground_mask")
             record["has_mask"] = mask is not None
             if mask is not None:
-                mask_dir.mkdir(exist_ok=True)
-                mask.save(mask_dir/(path.stem+".png"))
+                
+                mask.save(mask_dir/("mask_"+path.stem+".png"))
             if quality["usable"]:
                 candidates.append((path.name, frame, analysis, quality["score"]))
             else:
                 rejected.append({"name":path.name, **quality})
         except (OSError, ValueError):
             continue
-    cache_path.write_text(json.dumps(
-        {"schema":"clean_crop.v2","frames":object_map,
-         "rejected_frames":rejected},ensure_ascii=False,indent=2),encoding="utf-8")
+    artifact_write("source_objects.json", {"schema":"clean_crop.v2","frames":object_map,"rejected_frames":rejected}, stage_name="03_visual")
     candidates.sort(key=lambda item:item[3],reverse=True)
     source_images.last_rejected = rejected
     source_images.last_quality = [{"name":n,"score":s} for n,_,_,s in candidates]
@@ -417,7 +415,7 @@ def _other_silhouette(mask, previous):
 def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None, *, size=SIZE):
     """Bind each scene to its selected VLM frame and best observed subject box."""
     output_dir,image_dir=Path(output_dir),Path(image_dir)
-    image_dir.mkdir(parents=True,exist_ok=True)
+
     sources=source_images(output_dir)
     if not sources:
         raise FileNotFoundError("No visually usable source frames; UI/error screens were rejected")
@@ -467,7 +465,7 @@ def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None, *, siz
         layout["alternate_silhouette"] = alternate
         layout["repeat_crop"] = layout["crop_box"] in prior
         prior.append(layout["crop_box"])
-        path=image_dir/f"{index+1:02d}.png"
+        path=image_dir/f"scene_{index+1:02d}.png"
         frame.save(path,optimize=True)
         audit("scene_source_selection", scene=index+1, requested_visual_ref=ref,
               selected_source=name, source_subject=subject, detector_object=obj,
