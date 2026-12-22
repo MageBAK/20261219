@@ -231,7 +231,7 @@ def create_story():
         facts = [facts] if facts else []
     integrated = {
         "core_topic": clean_editorial_text(interest.get("core_question") or snippet.get("title") or ""),
-        "key_hook": clean_editorial_text(interest.get("conclusion") or "") or next(iter(facts), snippet.get("title", "")),
+        "key_hook": clean_editorial_text(interest.get("conclusion") or ""),
         "facts": [fact for fact in facts if fact],
         "visual_context": cues,
         "viewer_pulse": clean_editorial_text(interest.get("audience_claims") or []),
@@ -240,9 +240,7 @@ def create_story():
     integrated["viewer_pulse"] = [v for v in integrated["viewer_pulse"] if v] if isinstance(integrated["viewer_pulse"], list) else []
     integrated["uncertainties"] = [v for v in integrated["uncertainties"] if v] if isinstance(integrated["uncertainties"], list) else ([integrated["uncertainties"]] if integrated["uncertainties"] else [])
     integrated["facts"] = list(dict.fromkeys(integrated["facts"]))
-    anchor = focus_brief(integrated, snippet.get("title") or "")
-    if anchor != snippet.get("title"):
-        audit("story_topic_selected", anchor=anchor, reason="headline_unrelated_to_answer")
+    anchor = snippet.get("title") or ""
     write("creative_brief.json", integrated)
     # Keep the original source title available to local validators, not to the
     # narration model's evidence pool where it could be copied into a spoken shot.
@@ -268,23 +266,15 @@ def create_story():
     except (OSError, RuntimeError, ValueError) as exc:
         audit("story_title_model_error", error=type(exc).__name__)
     title = " ".join(str(title_data.get("title") or "").split()).strip('"“”')
-    if not valid_short_title(title, anchor) or not supported_dates(
-            title, [anchor, integrated["key_hook"], *integrated["facts"]]) or re.search(
-            r"[.!?]|\b(?:possibly|uncertainty|uncertain|maybe|perhaps|shocking|insane)\b", title, re.I):
-        title = short_source_title(anchor or integrated["core_topic"])
-        audit("story_title_fallback", candidate=title)
     title_data["title"] = title
-    banner1, banner2 = source_banner(
-        title_data.get("banner_line1"), title_data.get("banner_line2"),
-        integrated["key_hook"], source_title=anchor, headline=title, facts=integrated["facts"])
+    banner1 = str(title_data.get("banner_line1") or "")
+    banner2 = str(title_data.get("banner_line2") or "")
     title_data["banner_line1"], title_data["banner_line2"] = banner1, banner2
     payload["title"] = title
     payload["banner_line1"] = banner1
     payload["banner_line2"] = banner2
 
-    from .four_shots import repeats
-    payload["facts"] = [fact for fact in integrated["facts"]
-                        if not repeats(fact, [integrated["key_hook"]])] or integrated["facts"]
+    payload["facts"] = integrated["facts"]
     log("STORY | title and banner first; conclusion, evidence, supporting detail, takeaway")
     try:
         raw = generate(STORY, payload, 700, response_schema=story_schema(visuals), sampling=SAMPLING)
@@ -292,8 +282,6 @@ def create_story():
         audit("universal_story_model_error", error=type(exc).__name__)
         raw = ""
     result = direction(read_object(raw), integrated, visuals, title_data=title_data)
-    if result["repaired_roles"]:
-        audit("story_sentence_repaired", roles=result["repaired_roles"])
     first = result["shots"][0]["visual"]
     profile = {"art_medium": first.get("art_medium", ""), "character_appearance": first.get("subject", ""),
                "environment": first.get("environment", ""), "frames": visuals,
