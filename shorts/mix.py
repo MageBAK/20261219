@@ -19,7 +19,7 @@ def loudness(path):
 def mix_tracks(voice, music, effects, directory, duration):
     """Create a stereo master with a measurable music stem, even on quiet synth presets."""
     def ffmpeg(*args):
-        subprocess.run(["ffmpeg", "-nostdin", "-y", "-loglevel", "error", *map(str, args)],
+        subprocess.run(["ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-filter_threads", "4", *map(str, args)],
                        check=True)
 
     stereo = directory / "stereo.wav"
