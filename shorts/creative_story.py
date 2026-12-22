@@ -161,7 +161,10 @@ def prepare_visuals():
               for name, _, analysis in usable}
     if images and not by_ref:
         raise FileNotFoundError("No usable source frames for Img2Img")
-    images = [(name, image) for name, image in images if name in by_ref]
+    # Keep the detector-confidence/visual-quality ranking from source_images all
+    # the way into VLM observations and story visual_ref selection.
+    image_by_name = dict(images)
+    images = [(name, image_by_name[name]) for name, _, _ in usable if name in image_by_name]
     ocr_objects = {name: item["text_objects"] for name, item in by_ref.items()}
     observations = describe(images)
     # A failed observation can still use a prominent detector category, never an identity.
