@@ -1,12 +1,33 @@
 """Create an original story from metadata, comments and available thumbnail images."""
 import gc
 import json
+import re
 from pathlib import Path
 
 from .progress import audit, log
 
 OUT = Path("output")
 VISION_MODEL = "HuggingFaceTB/SmolVLM-500M-Instruct"
+
+PROMO = re.compile(
+    r"\b(?:creator\s*code|use\s+code|discount\s*code|promo\s*code|"
+    r"subscribe|follow\s+(?:me|us)|join\s+(?:my|our)\s+(?:discord|community)|"
+    r"sponsored\s+by|paid\s+promotion|check\s+the\s+link|link\s+in\s+description)\b",
+    re.I,
+)
+
+
+def clean_editorial_text(value):
+    """Remove sponsor/channel promotion before it can become a story fact."""
+    if isinstance(value, list):
+        return [clean_editorial_text(item) for item in value if clean_editorial_text(item)]
+    if not isinstance(value, str):
+        return value
+    parts = re.split(r"(?<=[.!?])\s+|[\r\n]+", value)
+    kept = [part.strip() for part in parts
+            if part.strip() and not PROMO.search(part)
+            and not re.search(r"\b(?:SINX6|CREATOR\s+CODE)\b", part, re.I)]
+    return " ".join(kept).strip()
 
 
 def midtone(image):
@@ -26,7 +47,6 @@ def subject_view(image):
         return image
     left, top, right, bottom = box
     w, h = right - left, bottom - top
-    # Only crop a compact subject surrounded by dark space on all sides.
     pad = max(w, h) // 3
     if (min(w, h) < 32 or w > image.width * 0.65 or h > image.height * 0.65
             or min(left, top, image.width - right, image.height - bottom) < pad):
@@ -107,8 +127,12 @@ def main():
     from .category_settings import editorial_direction
     from .four_shots import profiles, STORY, SAMPLING, story_schema, direction, visual_identifiers
     interest = json.loads((OUT / "interest_analysis.json").read_text(encoding="utf-8"))
-    visuals, cues = profiles(observations, visual_identifiers(snippet))
     payload = {key: interest[key] for key in ("core_question", "conclusion", "facts", "audience_claims")}
+    payload = {key: clean_editorial_text(value) for key, value in payload.items()}
+    payload["facts"] = [fact for fact in payload.get("facts", []) if fact]
+    payload["audience_claims"] = [claim for claim in payload.get("audience_claims", []) if claim]
+    payload["visual_cues"] = cues = None
+    visuals, cues = profiles(observations, visual_identifiers(snippet))
     payload["visual_cues"] = cues
     payload["editorial_direction"] = editorial_direction(snippet.get("categoryId"))
     audit("universal_story_input", **payload)
