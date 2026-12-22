@@ -27,7 +27,8 @@ def redraw_prompt(shot, tokenizer=None):
             style += ", detailed scales"
     else:
         style = medium or "cinematic composition"
-    fragments = [subject, v.get("environment"), style, v.get("lighting"), v.get("materials"),
+    narration_action = shot.get("narration", "")
+    fragments = [subject, narration_action, v.get("environment"), style, v.get("lighting"), v.get("materials"),
                  v.get("geometry_style"), v.get("rendering_style"), v.get("colors"),
                  v.get("effects"), shot.get("framing")]
     tail = "fine surface textures, sharp focus, no text, no watermark"
@@ -64,6 +65,8 @@ def generate(scenes, output):
     """Generate six independent story shots plus one separately seeded cover frame."""
     directory = Path(output)
     story_scenes = list(scenes)
+    if len(story_scenes) != 6:
+        raise RuntimeError(f"Expected six narration-aligned scene prompts, got {len(story_scenes)}")
     cover_data = artifact_read("scene_visual.json", {})
     cover = dict(cover_data.get("shot") or {})
     if not cover:
@@ -114,6 +117,10 @@ def generate(scenes, output):
         log(f"IMAGES | {stage} | {record['source']} | {frame.size} | {seconds}s")
     # Remove the temporary seventh guide artifact; the six scene images remain 01.png–06.png.
     (directory / f"{len(all_scenes):02d}.png").unlink(missing_ok=True)
+    expected = [directory / f"{index:02d}.png" for index in range(1, 7)]
+    if not all(path.is_file() for path in expected) or not (directory / "thumbnail_scene.png").is_file():
+        raise RuntimeError("Image output verification failed: expected thumbnail plus six scene images")
+    log("OUTPUT | verified thumbnail_scene.png + 01.png-06.png")
 
 
 if __name__ == "__main__":
