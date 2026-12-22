@@ -159,7 +159,7 @@ class FourShotsTests(unittest.TestCase):
         self.assertEqual(list(story_schema(frames)["properties"])[2:], list(ROLES))
         story = direction({}, self.brief, frames)
         self.assertTrue(story["format_fallback"])
-        self.assertEqual(len(story["shots"]), 4)
+        self.assertEqual(len(story["shots"]), 6)
         self.assertNotIn("cavern", image_prompt(story["shots"][0]))
 
     def test_token_budget(self):
@@ -213,8 +213,8 @@ class FourShotsTests(unittest.TestCase):
                 self.assertEqual(story_report["banner"], {"line1": "UNDERGROUND CAVERNS",
                                                           "line2": "HIDDEN TUNNELS"})
                 plan = json.loads(Path("output/video_plan.json").read_text())["plan"]
-                self.assertEqual(len(plan["scenes"]), 4)
-                self.assertEqual(plan["outro_seconds"], 1.5)
+                self.assertEqual(len(plan["scenes"]), 6)
+                self.assertEqual(plan["outro_seconds"], 3.0)
                 self.assertIn("dark enclosed space", shot_prompt(plan, plan["scenes"][0]))
             finally:
                 os.chdir(old)
