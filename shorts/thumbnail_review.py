@@ -442,7 +442,7 @@ def download_captures(base, video_id=None):
     existing = {item["index"] for item in captures}
     if not base:
         return captures
-    directory = OUT / "captures"
+    directory = OUT
 
     for index in (1, 2, 3):
         if index in existing:
