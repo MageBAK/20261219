@@ -8,7 +8,7 @@ from PIL import Image
 
 from .assets import SD_MODEL
 from .images import finish_portrait, memory_snapshot
-from .progress import audit, log
+from .progress import audit, log, artifact_read
 from .source_reframe import create_scene_frames
 
 NATIVE = (512, 896)
@@ -59,10 +59,9 @@ def load_pipeline():
 
 
 def generate(scenes, output):
-    directory = Path(output) / "video_images"
-    native = directory / "native"
-    native.mkdir(parents=True, exist_ok=True)
-    guides = create_scene_frames(output, directory / "guides", count=len(scenes),
+    directory = Path(output)
+    native = Path(output)
+    guides = create_scene_frames(output, directory, count=len(scenes),
                                  scene_specs=scenes, size=NATIVE)
     audit("source_scene_frames", reference_used=True, generation="img2img", frames=guides)
     pipe, generator = load_pipeline()
@@ -95,6 +94,6 @@ def generate(scenes, output):
 
 
 if __name__ == "__main__":
-    root = Path("output")
-    data = json.loads((root / "video_plan.json").read_text(encoding="utf-8"))
+    root = Path(".")
+    data = artifact_read("video_plan.json", {})
     generate(data["plan"]["scenes"], root)
