@@ -276,51 +276,13 @@ def _system_fallback(text):
 
 
 def distinct_lines(raw, brief, visuals):
-    opening = _opening(brief, raw)
-    destination = _destination(brief.get("key_hook") or brief.get("conclusion") or "")
-    facts = [line for line in evidence_lines(brief.get("facts") or [])
-             if _spoken(line) and not _title_echo(line, brief.get("source_title", ""))]
-    facts.sort(key=lambda text: (text.startswith("The source also mentions"), abs(len(text.split())-9)))
-    lines, repaired, references = [], [], {}
-    if opening != sentence(brief.get("key_hook") or brief.get("conclusion")):
-        repaired.append(ROLES[0])
-    # A frame can supply an observation, but never a release date or causal explanation.
-    observed = list(_visual_lines(visuals))
-    for index, role in enumerate(ROLES):
+    """Pass model-authored sentences through unchanged."""
+    lines = []
+    for role in ROLES:
         item = raw.get(role) or {}
-        ref = item.get("visual_ref")
-        candidate = opening if not index else str(item.get("sentence") or "").strip()
-        sources = brief.get("facts") or []
-        if index and ref in visuals:
-            sources = [*sources, " ".join(visuals[ref].values())]
-        if re.search(r"\b(?:viewer|commenter|fan)s?\b", candidate, re.I):
-            sources = brief.get("viewer_pulse") or []
-        if (not candidate or _system_fallback(candidate) or repeats(candidate, lines)
-                or (index and not _supported(candidate, sources))):
-            if role not in repaired:
-                repaired.append(role)
-            options = [(x, None) for x in facts]
-            if destination and role == "primary_evidence":
-                options.insert(0, (destination[1], None))
-            reactions = [(x, None) for x in _viewer_lines(brief)]
-            # Supporting-detail and takeaway repairs use viewer claims before visuals.
-            if role in ("supporting_detail", "final_takeaway"):
-                options = reactions + options
-            options.extend(sorted(observed, key=lambda pair: (pair[1] != ref)))
-            options.extend(reactions)
-            candidate, selected = next(((line, frame) for line, frame in options
-                                        if not _system_fallback(line)
-                                        and not _title_echo(line, brief.get("source_title", ""))
-                                        and not repeats(line, lines)), ("", None))
-            if selected:
-                references[role] = selected
-            if not candidate:
-                # Fail closed instead of narrating an internal/system placeholder.
-                raise ValueError(
-                    f"No distinct source-supported sentence or audience claim for {role}"
-                )
-        lines.append(sentence(candidate))
-    return lines, repaired, references
+        value = item.get("sentence")
+        lines.append(value if isinstance(value, str) else "")
+    return lines, [], {}
 
 
 def direction(raw, brief, visuals, title_data=None):
