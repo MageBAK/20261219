@@ -14,7 +14,7 @@ OUT = Path(".")
 
 def save(name, data):
     OUT.mkdir(exist_ok=True)
-    artifact_write(name, data)
+    artifact_write(name, data, inputs={"video_id": os.environ.get("SOURCE_VIDEO_ID")})
 
 
 def api(resource, params):
