@@ -214,7 +214,7 @@ PlayResX: {WIDTH}
 PlayResY: {HEIGHT}
 ScaledBorderAndShadow: yes
 WrapStyle: 2
-[V+ Styles]
+[V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Word,{family},96,{color},&H0090857C,&H00000000,&H80000000,-1,0,0,0,100,{scale_y},{spacing},0,1,{outline},{spec['shadow']},5,100,100,0,1
 [Events]
