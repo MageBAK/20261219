@@ -80,11 +80,12 @@ def describe(images):
             buf = io.BytesIO()
             view.save(buf, "PNG")
             url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+            is_key_art = name in ("original_thumbnail", "original_thumbnail.png", "original")
             image_role = ("This is the ORIGINAL VIDEO THUMBNAIL / KEY ART. Treat it as the strongest reference for the video's featured characters. "
                           "Describe the prominent featured character group first. Distinguish promotional characters from generic gameplay avatars; "
                           "do not promote a lone game player from other captures to the main subject when the key art shows different featured characters. "
                           "Ignore all lettering, logos, watermarks and UI as text, but still inspect the characters behind or beside them. "
-                          if name == "original_thumbnail.png" else
+                          if is_key_art else
                           "This is a video capture. If its person/avatar conflicts with characters shown in original_thumbnail.png, treat it as incidental gameplay context, not the featured character identity. ")
             raw = ask([dict(type="text", text=image_role + """Describe visible pixels only in English. Never guess names, species, franchise or events.
 Ignore overlays as text, but do not discard the visual subjects behind them.
@@ -94,16 +95,23 @@ the head when it is visible. Do not invent hidden facial details.
 Describe clothing only when clearly visible. Distinguish a dress from a coat, robe,
 long shirt, body shape or shadow; never infer a dress or a person's gender from color
 or silhouette alone. Preserve non-human creature anatomy and do not turn creatures into people.
-JSON: style (one medium), rendering, lighting, materials, composition, background,
-subjects (array of objects with shape, head_and_face, colors, clothing, pose, position)."""),
+Classify each visible subject's role_priority as "primary" or "secondary" using pixels only:
+primary means a visually distinctive stylized/non-human/exaggerated or brightly colored focal
+character, especially a featured group in key art; secondary means an ordinary realistic-
+proportioned human/player avatar or bystander that is visually incidental. Do not use names,
+franchise knowledge, title text or assumptions. When uncertain, use secondary.
+Return JSON: style (one medium), rendering, lighting, materials, composition, background,
+subjects (array of objects with role_priority, shape, head_and_face, colors, clothing, pose, position)."""),
                        dict(type="image_url", image_url=dict(url=url))], True)
             item = observation(view, {})
             try:
                 d = json.loads(raw)
                 subjects = d.get("subjects") or []
                 geom = "; ".join(", ".join(str(o.get(k,"")) for k in
-                    ("shape","head_and_face","colors","clothing","pose","position")) for o in subjects)
+                    ("role_priority","shape","head_and_face","colors","clothing","pose","position")) for o in subjects)
                 item["subjects"] = subjects
+                item["primary_subjects"] = [o for o in subjects if o.get("role_priority") == "primary"]
+                item["secondary_subjects"] = [o for o in subjects if o.get("role_priority") == "secondary"]
                 item["style"].update(art_medium=str(d.get("style","unknown")),
                     rendering_style=str(d.get("rendering","unknown")),
                     lighting=str(d.get("lighting","unknown")), materials=str(d.get("materials","unknown")))
