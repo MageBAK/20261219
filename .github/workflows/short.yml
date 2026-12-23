@@ -142,7 +142,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: llama-build
-          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-cpu-v3
+          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v3-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v3-
 
@@ -174,7 +174,7 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: llama-build
-          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-cpu-v3
+          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v3-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Restore Qwen
         id: qwen-cache
