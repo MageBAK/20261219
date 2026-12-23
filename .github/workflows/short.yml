@@ -238,10 +238,7 @@ jobs:
         with:
           name: audience-interest-${{ github.run_id }}
           path: |
-            shorts_result.json
             all_text_results.txt
-            z_image_prompts.json
-            output/z_image_prompts.json
             short.mp4
             speech.wav
             background.wav
