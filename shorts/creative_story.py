@@ -29,12 +29,33 @@ Never add facts. Prefer direct, idiomatic English over forced keyword combinatio
 TITLE_SCHEMA = {
     "type": "object",
     "properties": {"title": {"type": "string", "minLength": 1, "maxLength": 55},
-                   "banner_line1": {"type": "string", "minLength": 1},
-                   "banner_line2": {"type": "string", "minLength": 1}},
+                   "banner_line1": {"type": "string", "minLength": 1, "maxLength": 40},
+                   "banner_line2": {"type": "string", "minLength": 1, "maxLength": 40}},
     "required": ["title", "banner_line1", "banner_line2"],
     "additionalProperties": False,
 }
 
+
+
+def _word_count(value):
+    return len(str(value or "").split())
+
+
+def validate_title_package(title, line1, line2):
+    title = " ".join(str(title or "").split())
+    line1 = " ".join(str(line1 or "").split())
+    line2 = " ".join(str(line2 or "").split())
+    if not 5 <= _word_count(title) <= 9 or len(title) > 55:
+        return "title must be 5-9 words and at most 55 characters"
+    if not re.search(r"[A-Za-z]", title):
+        return "title is not English"
+    for label, line in (("banner_line1", line1), ("banner_line2", line2)):
+        words = line.split()
+        if not 2 <= len(words) <= 3 or not line.isupper() or not re.fullmatch(r"[A-Z0-9' -]+", line):
+            return f"{label} must contain 2-3 uppercase words"
+    if {w.casefold() for w in line1.split()} & {w.casefold() for w in line2.split()}:
+        return "banner lines repeat a word"
+    return ""
 
 def clean_editorial_text(value):
     """Remove sponsor/channel promotion before it can become a story fact."""
@@ -218,12 +239,20 @@ def create_story():
     banner1 = str(title_data.get("banner_line1") or "")
     banner2 = str(title_data.get("banner_line2") or "")
     title_data["banner_line1"], title_data["banner_line2"] = banner1, banner2
+    title_error = validate_title_package(title, banner1, banner2)
+    if title_error:
+        audit("story_title_validation_error", error=title_error, title=title,
+              banner_line1=banner1, banner_line2=banner2)
+        raise RuntimeError("Invalid title/banner package: " + title_error)
     payload["title"] = title
     payload["banner_line1"] = banner1
     payload["banner_line2"] = banner2
 
     payload["facts"] = integrated["facts"]
-    log("STORY | title and banner first; conclusion, evidence, supporting detail, takeaway")
+    payload.pop("visual_context", None)
+    payload.pop("ocr_text_hints", None)
+    payload["available_visual_refs"] = list(visuals)
+    log("STORY | title and banner first; factual narration with visual refs only")
     schema = story_schema(visuals)
     try:
         raw = generate(STORY, payload, 900, response_schema=schema, sampling=SAMPLING)
@@ -231,13 +260,26 @@ def create_story():
         audit("universal_story_model_error", error=type(exc).__name__)
         raw = ""
 
-    # Word-count requirements are enforced in STORY at generation time.
-    # Do not reject the story, retry the model, or rewrite narration in Python.
     result = direction(read_object(raw), integrated, visuals, title_data=title_data)
     word_counts = [len(shot["sentence"].split()) for shot in result["shots"]]
     total_words = sum(word_counts)
+    narration_errors = []
+    if len(result["shots"]) != 6:
+        narration_errors.append("expected exactly six shots")
+    for index, shot in enumerate(result["shots"], 1):
+        line = str(shot.get("sentence") or "").strip()
+        count = len(line.split())
+        if not 14 <= count <= 17:
+            narration_errors.append(f"sentence {index}: {count} words")
+        if not line.endswith(".") or line.endswith("!.") or line.endswith("?."):
+            narration_errors.append(f"sentence {index}: must end with one period")
+    if not 84 <= total_words <= 102:
+        narration_errors.append(f"total: {total_words} words")
     audit("narration_target", target_seconds=30, total_words=total_words,
-          words_per_scene=word_counts, status="generated_prompt_enforced")
+          words_per_scene=word_counts, status="failed" if narration_errors else "passed",
+          errors=narration_errors)
+    if narration_errors:
+        raise RuntimeError("Narration contract failed: " + "; ".join(narration_errors))
     if result["missing_roles"]:
         raise RuntimeError(
             "Six-shot narration response is missing required role fields: "
