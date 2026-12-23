@@ -131,6 +131,7 @@ def analyze():
             import torch
             from transformers import AutoProcessor, AutoModelForVision2Seq
             torch.set_num_threads(2)
+            log(f"ENGINE | loading | SmolVLM-256M-Instruct | repo={VISION_MODEL}")
             processor = AutoProcessor.from_pretrained(VISION_MODEL)
             model = AutoModelForVision2Seq.from_pretrained(
                 VISION_MODEL, torch_dtype=torch.float32, use_safetensors=True).eval()
