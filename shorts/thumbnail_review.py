@@ -7,6 +7,7 @@ import re
 import sys
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.request import Request, urlopen
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
@@ -395,8 +396,8 @@ def download_video_captures(video_id):
         stage = "download"
         output = OUT / "source_video.%(ext)s"
         subprocess.run(
-            [*downloader, "--no-progress", "--quiet", "--max-filesize", "500M", "-f",
-             "bestvideo[height>=720]/best[height>=720]/bestvideo/best", "-o", str(output), url],
+            [*downloader, "--no-progress", "--quiet", "--concurrent-fragments", "4", "--max-filesize", "500M", "-f",
+             "bestvideo[height<=1080]/best[height<=1080]", "-o", str(output), url],
             check=True, capture_output=True, text=True, timeout=240)
         videos = sorted(OUT.glob("source_video.*"))
         video_path = next((p for p in videos if p.suffix.lower() in
@@ -407,7 +408,8 @@ def download_video_captures(video_id):
 
         stage = "extract"
         fractions = (0.08, 0.18, 0.28, 0.38, 0.48, 0.58, 0.68, 0.78, 0.90)
-        for index, fraction in enumerate(fractions, 1):
+
+        def extract_capture(index, fraction):
             timestamp = duration * fraction
             path = directory / f"capture_{index}.png"
             subprocess.run(
@@ -418,8 +420,24 @@ def download_video_captures(video_id):
                 image = frame.convert("RGB")
             if image.width < 640 or image.height < 360:
                 log(f"WARN | capture {index} | source stream below 640x360")
-            captures.append({"index": index, "url": url, "timestamp": timestamp, "image": image})
-            log(f"CAPTURE | {index} | source video | {image.width}x{image.height} | {timestamp:.1f}s")
+            return {"index": index, "url": url, "timestamp": timestamp, "image": image}
+
+        # FFmpeg seeks are independent. Run four bounded workers to avoid nine
+        # serial process startups while keeping the runner's CPU use predictable.
+        with ThreadPoolExecutor(max_workers=min(4, len(fractions)),
+                                thread_name_prefix="shorts-frame") as pool:
+            futures = {pool.submit(extract_capture, index, fraction): index
+                       for index, fraction in enumerate(fractions, 1)}
+            for future in as_completed(futures):
+                index = futures[future]
+                try:
+                    capture = future.result()
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                    log(f"WARN | capture {index} extraction | {type(exc).__name__}")
+                    continue
+                captures.append(capture)
+                log(f"CAPTURE | {index} | source video | {capture['image'].width}x{capture['image'].height} | {capture['timestamp']:.1f}s")
+        captures.sort(key=lambda item: item["index"])
         return captures
     except (OSError, ValueError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
         # Do not expose signed URLs, cookies or stderr in the workflow artifact.
