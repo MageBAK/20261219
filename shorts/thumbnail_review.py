@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
-from .progress import log, audit
+from .progress import log, audit, quiet_output
 
 OUT = Path(".")
 SIZE = (1080, 1920)
@@ -86,8 +86,9 @@ def evaluate_thumbnail_feedback(image, video_id, effective_prompt):
         gc.collect()
         model_id = "openai/clip-vit-base-patch32"
         log(f"ENGINE | loading | CLIP ViT-B/32 | repo={model_id}")
-        model = CLIPModel.from_pretrained(model_id, local_files_only=True, use_safetensors=False).eval()
-        tokenizer = CLIPTokenizerFast.from_pretrained(model_id, local_files_only=True)
+        with quiet_output():
+            model = CLIPModel.from_pretrained(model_id, local_files_only=True, use_safetensors=False).eval()
+            tokenizer = CLIPTokenizerFast.from_pretrained(model_id, local_files_only=True)
         inputs = tokenizer([f"a detailed image of {p}" for p in phrases],
                            padding=True, truncation=True, return_token_type_ids=False, return_tensors="pt")
         import numpy as np
@@ -847,10 +848,12 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
         if key not in PIPELINES:
             log(f"ENGINE | loading | Stable Diffusion | model={model} | pipeline={'img2img' if use_image_reference else 'text2img'}")
             if use_image_reference:
-                PIPELINES[key] = StableDiffusionImg2ImgPipeline.from_pretrained(model, **options).to(device)
+                with quiet_output():
+                    PIPELINES[key] = StableDiffusionImg2ImgPipeline.from_pretrained(model, **options).to(device)
             else:
-                PIPELINES[key] = StableDiffusionPipeline.from_pretrained(
-                    model, requires_safety_checker=False, **options).to(device)
+                with quiet_output():
+                    PIPELINES[key] = StableDiffusionPipeline.from_pretrained(
+                        model, requires_safety_checker=False, **options).to(device)
             PIPELINES[key].set_progress_bar_config(disable=True)
     pipeline = PIPELINES[key]
     if universal_shot and "visual" in universal_shot:
