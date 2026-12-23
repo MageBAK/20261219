@@ -330,8 +330,8 @@ def word_overlay_assets(words, directory, chrome_stops=None):
             stem = f"word_{len(unique):03d}"
             normal = directory / f"{stem}.png"
             pop = directory / f"{stem}_pop.png"
-            metallic_word(text, size, normal)
-            metallic_word(text, size, pop, pop=True)
+            metallic_word(text, size, normal, chrome_stops=chrome_stops)
+            metallic_word(text, size, pop, pop=True, chrome_stops=chrome_stops)
             unique[key] = {"normal": normal, "pop": pop, "size": size}
     return unique
 
