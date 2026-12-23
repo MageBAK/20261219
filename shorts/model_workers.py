@@ -219,7 +219,8 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
         # downgrade to the legacy short prompts.
         raise
     except (OSError, RuntimeError, KeyError, IndexError, TypeError) as exc:
-        log(f"WARN | image prompt expansion unavailable | {type(exc).__name__}; using original prompts")
+        log(f"WARN | image prompt expansion unavailable | {type(exc).__name__}; refusing non-compliant short prompts")
+        raise
     style = data.get("common_style")
     style = style.strip().rstrip(".") if isinstance(style, str) else ""
     expanded, missing = [], []
