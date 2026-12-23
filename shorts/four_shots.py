@@ -79,6 +79,10 @@ Viewer reactions must remain attributed opinions, never factual claims.
 
 Choose a visual_ref that best matches each role's sentence. Visual observations guide only the image
 reference and must never add identity or facts to narration. Select a valid framing and focus for every role.
+Use role_priority from visual observations: "primary" subjects are the featured cast; "secondary"
+subjects are incidental realistic player avatars or bystanders. The thumbnail and scene_1 must
+feature primary subjects whenever any are observed. Never make a secondary-only gameplay avatar
+the sole thumbnail or scene_1 subject when primary key-art characters are available.
 Before responding, silently check JSON validity, every required key, all six role objects, each word count,
 the total word count, source support, negation and the exact banner strings. Return only the schema JSON.
 No markdown, code fences, labels, explanations or extra keys."""
@@ -330,8 +334,10 @@ def direction(raw, brief, visuals, title_data=None):
                 visible = _terms(" ".join(visuals[name].values()))
                 # Key art establishes the featured cast; a lone gameplay avatar is
                 # secondary unless the narration explicitly matches that capture.
-                key_art_bonus = 3 if name == "original_thumbnail" and len(terms & visible) < 2 else 0
-                return (len(visible & terms) + key_art_bonus, -uses[name],
+                priority = visuals[name].get("role_priority")
+                primary_bonus = 5 if priority == "primary" else -5 if priority == "secondary" else 0
+                key_art_bonus = 3 if name == "original_thumbnail" else 0
+                return (len(visible & terms) + primary_bonus + key_art_bonus, -uses[name],
                         not shots or name != shots[-1]["visual_ref"], name == ref)
             ref = max(refs, key=rank)
         uses[ref] += 1
@@ -549,7 +555,15 @@ def profiles(observations, names=()):
     for ref, entry in frames.items():
         a, b = entry["style"], entry["physical"]
         count = str(b.get("subject_count", "")).lower()
-        subject = clean(b.get("subject_geometry"), 16, subject=True)
+        observed_subjects = entry.get("subjects") or []
+        primary = [o for o in observed_subjects if o.get("role_priority") == "primary"]
+        secondary = [o for o in observed_subjects if o.get("role_priority") == "secondary"]
+        def describe_subjects(items, limit=2):
+            return "; ".join(" ".join(str(o.get(k, "")).strip() for k in
+                ("shape", "head_and_face", "colors", "clothing") if o.get(k)) for o in items[:limit])
+        primary_description = describe_subjects(primary)
+        secondary_description = describe_subjects(secondary)
+        subject = clean(primary_description or b.get("subject_geometry"), 24, subject=True)
         if count in ("0", "none") or "unclear" in count:
             subject = ""
         elif count in ("1", "2", "3", "4") and subject and not re.match(r"^(one|two|three|four|\d)\b", subject):
@@ -559,6 +573,9 @@ def profiles(observations, names=()):
                   "geometry_style": clean(a.get("geometry_style")),
                   "colors": " and ".join(a["dominant_colors"]), "lighting": clean(a["lighting"]),
                   "materials": clean(a["materials"]), "subject": subject,
+                  "primary_subject": clean(primary_description, 24, subject=True),
+                  "secondary_subjects": clean(secondary_description, 24, subject=True),
+                  "role_priority": "primary" if primary else "secondary" if secondary else "unknown",
                   "environment": clean(b.get("environment")), "effects": clean(b.get("visual_effects")),
                   "layout": clean(b.get("composition"))}
         visuals[ref] = {k: v for k, v in fields.items() if v}
