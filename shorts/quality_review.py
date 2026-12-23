@@ -53,7 +53,7 @@ def reviewed_panel(generate, position, seed, attempts=3):
             else:
                 filtered.close()
         audit("panel_quality", panel=position, attempt=attempt+1, seed=current, **metrics)
-        log(f"QUALITY | {position} | attempt={attempt+1} | {metrics}")
+        log(f"QUALITY | {position} | attempt={attempt+1}/{max(1, attempts)} | score={metrics['score']} | issues={','.join(metrics['issues']) or 'none'}")
         if not metrics["issues"]:
             if best is not None:
                 best.close()
