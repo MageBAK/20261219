@@ -328,7 +328,10 @@ def direction(raw, brief, visuals, title_data=None):
             terms = _terms(line)
             def rank(name):
                 visible = _terms(" ".join(visuals[name].values()))
-                return (len(visible & terms), -uses[name],
+                # Key art establishes the featured cast; a lone gameplay avatar is
+                # secondary unless the narration explicitly matches that capture.
+                key_art_bonus = 3 if name == "original_thumbnail" and len(terms & visible) < 2 else 0
+                return (len(visible & terms) + key_art_bonus, -uses[name],
                         not shots or name != shots[-1]["visual_ref"], name == ref)
             ref = max(refs, key=rank)
         uses[ref] += 1
