@@ -73,18 +73,30 @@ jobs:
           python -m shorts.ops run "System package index" -- sudo apt-get update
           python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends fonts-dejavu-core cmake build-essential ffmpeg espeak-ng libespeak-ng1 tesseract-ocr
 
+      - name: Resolve latest llama.cpp revision
+        id: resolve-llama
+        env:
+          LLAMA_REF: ${{ vars.LLAMA_REF || 'master' }}
+        run: |
+          sha=$(git ls-remote https://github.com/ggml-org/llama.cpp.git "$LLAMA_REF" | awk 'NR == 1 {print $1}')
+          echo "$sha" | grep -Eq '^[0-9a-f]{40}$'
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Resolved llama.cpp $LLAMA_REF to $sha"
+
       - name: Restore llama.cpp source
         id: llama-source-cache
         uses: actions/cache/restore@v5
         with:
           path: llama.cpp
-          key: llama-cpp-source-${{ runner.os }}-${{ vars.LLAMA_REF || 'master' }}-v3
+          key: llama-cpp-source-${{ runner.os }}-${{ steps.resolve-llama.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-v4
+          restore-keys: |
+            llama-cpp-source-${{ runner.os }}-${{ steps.resolve-llama.outputs.sha }}-
 
       - name: Validate restored llama.cpp source
         id: validate-llama-source
-        if: steps.llama-source-cache.outputs.cache-hit == 'true'
         run: |
-          if test -f llama.cpp/CMakeLists.txt && test -f llama.cpp/.source-revision && grep -Eq '^[0-9a-f]{40}$' llama.cpp/.source-revision; then
+          expected="${{ steps.resolve-llama.outputs.sha }}"
+          if test -f llama.cpp/CMakeLists.txt && test -f llama.cpp/.source-revision && grep -Fxq "$expected" llama.cpp/.source-revision; then
             echo "valid=true" >> "$GITHUB_OUTPUT"
           else
             echo "valid=false" >> "$GITHUB_OUTPUT"
@@ -92,16 +104,16 @@ jobs:
 
       - name: Download shallow llama.cpp source
         id: download-llama
-        if: steps.llama-source-cache.outputs.cache-hit != 'true' || steps.validate-llama-source.outputs.valid != 'true'
+        if: steps.validate-llama-source.outputs.valid != 'true'
         env:
-          LLAMA_REF: ${{ vars.LLAMA_REF || 'master' }}
+          LLAMA_SHA: ${{ steps.resolve-llama.outputs.sha }}
         run: |
           rm -rf llama.cpp
           git init -q llama.cpp
           git -C llama.cpp remote add origin https://github.com/ggml-org/llama.cpp.git
-          git -C llama.cpp fetch --quiet --no-tags --depth=1 origin "$LLAMA_REF"
+          git -C llama.cpp fetch --quiet --no-tags --depth=1 origin "$LLAMA_SHA"
           git -C llama.cpp checkout --quiet --detach FETCH_HEAD
-          echo "llama.cpp source downloaded without tags"
+          echo "llama.cpp source downloaded at $LLAMA_SHA"
 
       - name: Record llama.cpp revision
         id: revision
@@ -113,26 +125,27 @@ jobs:
           test -f llama.cpp/CMakeLists.txt
           sha=$(cat llama.cpp/.source-revision)
           echo "$sha" | grep -Eq '^[0-9a-f]{40}$'
+          test "$sha" = "${{ steps.resolve-llama.outputs.sha }}"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "llama.cpp revision: $sha"
 
       - name: Save llama.cpp source cache
-        if: steps.llama-source-cache.outputs.cache-hit != 'true' && steps.download-llama.outcome == 'success' && steps.revision.outputs.sha != 'unavailable'
+        if: steps.validate-llama-source.outputs.valid != 'true' && steps.download-llama.outcome == 'success' && steps.revision.outputs.sha == steps.resolve-llama.outputs.sha
         uses: actions/cache/save@v5
         with:
           path: llama.cpp
-          key: ${{ steps.llama-source-cache.outputs.cache-primary-key }}
-
+          key: llama-cpp-source-${{ runner.os }}-${{ steps.revision.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-v4
       - name: Restore llama-server build
         id: build-cache
         uses: actions/cache/restore@v5
         with:
           path: llama-build
-          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v2
+          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-cpu-v3
+          restore-keys: |
+            llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v3-
 
       - name: Validate restored llama-server
         id: validate-build-cache
-        if: steps.build-cache.outputs.cache-hit == 'true'
         run: |
           if test -x llama-build/bin/llama-server && llama-build/bin/llama-server --version >/dev/null 2>&1; then
             echo "valid=true" >> "$GITHUB_OUTPUT"
@@ -142,34 +155,35 @@ jobs:
 
       - name: Build llama-server
         id: build-server
-        if: steps.build-cache.outputs.cache-hit != 'true' || steps.validate-build-cache.outputs.valid != 'true'
+        if: steps.validate-build-cache.outputs.valid != 'true'
         run: |
           rm -rf llama-build
           python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DCMAKE_BUILD_TYPE=Release
           python -m shorts.ops run "Compile llama-server" -- cmake --build llama-build --target llama-server -j 4
 
       - name: Verify llama-server
+        id: verify-build
         run: |
           test -x llama-build/bin/llama-server
           llama-build/bin/llama-server --version
 
       - name: Save llama-server build cache
-        if: steps.build-cache.outputs.cache-hit != 'true' && steps.build-server.outcome == 'success'
+        if: steps.validate-build-cache.outputs.valid != 'true' && steps.build-server.outcome == 'success' && steps.verify-build.outcome == 'success'
         uses: actions/cache/save@v5
         with:
           path: llama-build
-          key: ${{ steps.build-cache.outputs.cache-primary-key }}
-
+          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-cpu-v3
       - name: Restore Qwen
         id: qwen-cache
         uses: actions/cache/restore@v5
         with:
           path: models/qwen.gguf
-          key: qwen3-4b-instruct-2507-q4-k-m-v2
+          key: qwen3-4b-instruct-2507-q4-k-m-${{ github.run_id }}-${{ github.run_attempt }}-v3
+          restore-keys: |
+            qwen3-4b-instruct-2507-q4-k-m-v3-
 
       - name: Validate restored Qwen model
         id: validate-qwen-cache
-        if: steps.qwen-cache.outputs.cache-hit == 'true'
         run: |
           if test "$(head -c 4 models/qwen.gguf 2>/dev/null)" = GGUF && echo "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e  models/qwen.gguf" | sha256sum -c - >/dev/null 2>&1; then
             echo "valid=true" >> "$GITHUB_OUTPUT"
@@ -179,7 +193,7 @@ jobs:
 
       - name: Download Qwen
         id: download-qwen
-        if: steps.qwen-cache.outputs.cache-hit != 'true' || steps.validate-qwen-cache.outputs.valid != 'true'
+        if: steps.validate-qwen-cache.outputs.valid != 'true'
         run: |
           echo "Downloading Qwen3-4B-Instruct-2507 Q4_K_M"
           curl -fsSL --retry 3 \
@@ -197,12 +211,11 @@ jobs:
           echo "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e  models/qwen.gguf" | sha256sum -c -
 
       - name: Save Qwen cache
-        if: steps.qwen-cache.outputs.cache-hit != 'true' && steps.download-qwen.outcome == 'success' && steps.verify-qwen.outcome == 'success'
+        if: steps.validate-qwen-cache.outputs.valid != 'true' && steps.download-qwen.outcome == 'success' && steps.verify-qwen.outcome == 'success'
         uses: actions/cache/save@v5
         with:
           path: models/qwen.gguf
-          key: ${{ steps.qwen-cache.outputs.cache-primary-key }}
-
+          key: qwen3-4b-instruct-2507-q4-k-m-${{ github.run_id }}-${{ github.run_attempt }}-v3
       - name: Install analysis dependencies
         run: python -m pip install --quiet .
 
