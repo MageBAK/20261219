@@ -226,7 +226,7 @@ def outro_sequence(directory, lead_frames, count):
     return directory / "%06d.png"
 
 
-def metallic_word(text, size, path, *, pop=False):
+def metallic_word(text, size, path, *, pop=False, chrome_stops=None):
     """Create a transparent chrome-coated Anton word plate with a double rim."""
     from PIL import ImageChops, ImageFilter
 
@@ -273,14 +273,15 @@ def metallic_word(text, size, path, *, pop=False):
     result = Image.alpha_composite(result, rim_layer)
 
     # Chrome horizon reflection: sharp white highlights around a dark steel band.
-    chrome_stops = (
-        (0.00, (255, 255, 255)),
-        (0.24, (208, 218, 232)),
-        (0.47, (255, 255, 255)),
-        (0.52, (34, 42, 54)),
-        (0.76, (132, 148, 170)),
-        (1.00, (236, 243, 252)),
-    )
+    if chrome_stops is None:
+        chrome_stops = (
+            (0.00, (255, 255, 255)),
+            (0.24, (208, 218, 232)),
+            (0.47, (255, 255, 255)),
+            (0.52, (34, 42, 54)),
+            (0.76, (132, 148, 170)),
+            (1.00, (236, 243, 252)),
+        )
 
     def sample_chrome_rgb(pos):
         for (p0, c0), (p1, c1) in zip(chrome_stops, chrome_stops[1:]):
@@ -315,7 +316,7 @@ def metallic_word(text, size, path, *, pop=False):
     plate.save(path, compress_level=1)
     return path
 
-def word_overlay_assets(words, directory):
+def word_overlay_assets(words, directory, chrome_stops=None):
     """Create only one normal/pop PNG pair per distinct displayed word and font size."""
     directory.mkdir(parents=True, exist_ok=True)
     unique = {}
@@ -335,9 +336,9 @@ def word_overlay_assets(words, directory):
     return unique
 
 
-def word_overlay_sequence(tokens, directory, total_frames):
+def word_overlay_sequence(tokens, directory, total_frames, chrome_stops=None):
     """Feed one transparent track to FFmpeg, reusing the cached word plates."""
-    assets = word_overlay_assets(tokens, directory)
+    assets = word_overlay_assets(tokens, directory, chrome_stops=chrome_stops)
     blank = directory / "blank.png"
     Image.new("RGBA", (WIDTH, WORD_HEIGHT)).save(blank, compress_level=1)
     frames = [blank] * total_frames
