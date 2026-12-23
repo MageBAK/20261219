@@ -1,4 +1,5 @@
 """Generate six narration-guided scene images plus one independent thumbnail."""
+import gc
 import json
 import re
 import time
@@ -101,40 +102,60 @@ def generate(scenes, output):
         record = {}
     missing = record.get("fallback_keys")
     audit("prompt_batch", fallback_used=record.get("fallback_used"), fallback_keys=missing)
-    with activity("Z-Image / loading generation model"):
-        pipe, generator = load_pipeline()
-    for index, shot in enumerate(all_scenes, 1):
-        is_cover = index > len(story_scenes)
-        seed = 7001 if is_cover else 42 + index
-        prompt = prompts[index-1]
-        stage = "thumbnail" if is_cover else f"scene_{index}"
-        audit("sd_request", stage=stage, model=SD_MODEL, mode="text2img", seed=seed,
-              effective_prompt=prompt, reference_used=False,
-              fallback_used=stage in missing if isinstance(missing, list) else None,
-              width=NATIVE[0], height=NATIVE[1],
-              steps=STEPS, guidance_scale=0.0, independent_cover=is_cover)
-        started = time.monotonic()
-        log(f"IMAGE | {stage} | generating | seed={seed} | {NATIVE[0]}x{NATIVE[1]}")
-        with activity(f"Z-Image / {stage}"):
-            result = pipe(prompt_embeds=[embeds[index-1].to(dtype=pipe.transformer.dtype)],
-                          width=NATIVE[0], height=NATIVE[1],
-                          num_inference_steps=STEPS, guidance_scale=0.0, generator=generator(seed))
-        if getattr(result, "nsfw_content_detected", None) and any(result.nsfw_content_detected):
-            raise RuntimeError(f"Image safety filter rejected {stage}")
-        frame = result.images[0]
-        if frame.size != NATIVE:
-            raise RuntimeError(f"{stage} expected native {NATIVE}, got {frame.size}")
-        if is_cover:
-            frame.save(directory / "thumbnail_native.png")
-            finish_portrait(frame).save(directory / "thumbnail_scene.png", compress_level=2)
-        else:
-            filename = f"{index:02}.png"
-            frame.save(directory / f"scene_native_{filename}")
-            finish_portrait(frame).save(directory / filename, compress_level=2)
-        seconds = round(time.monotonic()-started, 2)
-        audit("sd_result", stage=stage, native_size=list(frame.size), seconds=seconds,
-              **memory_snapshot())
-        log(f"IMAGES | {stage} | text2img | {frame.size} | {seconds}s")
+    pipe = generator = None
+    result = frame = None
+    embeds = None
+    try:
+        with activity("Z-Image / loading generation model"):
+            pipe, generator = load_pipeline()
+        log("ENGINE | Z-Image-Turbo ready | generation stage")
+        for index, shot in enumerate(all_scenes, 1):
+            is_cover = index > len(story_scenes)
+            seed = 7001 if is_cover else 42 + index
+            prompt = prompts[index-1]
+            stage = "thumbnail" if is_cover else f"scene_{index}"
+            audit("sd_request", stage=stage, model=SD_MODEL, mode="text2img", seed=seed,
+                  effective_prompt=prompt, reference_used=False,
+                  fallback_used=stage in missing if isinstance(missing, list) else None,
+                  width=NATIVE[0], height=NATIVE[1],
+                  steps=STEPS, guidance_scale=0.0, independent_cover=is_cover)
+            started = time.monotonic()
+            log(f"IMAGE | {stage} | generating | seed={seed} | {NATIVE[0]}x{NATIVE[1]}")
+            with activity(f"Z-Image / {stage}"):
+                result = pipe(prompt_embeds=[embeds[index-1].to(dtype=pipe.transformer.dtype)],
+                              width=NATIVE[0], height=NATIVE[1],
+                              num_inference_steps=STEPS, guidance_scale=0.0, generator=generator(seed))
+            if getattr(result, "nsfw_content_detected", None) and any(result.nsfw_content_detected):
+                raise RuntimeError(f"Image safety filter rejected {stage}")
+            frame = result.images[0]
+            if frame.size != NATIVE:
+                raise RuntimeError(f"{stage} expected native {NATIVE}, got {frame.size}")
+            if is_cover:
+                frame.save(directory / "thumbnail_native.png")
+                finish_portrait(frame).save(directory / "thumbnail_scene.png", compress_level=2)
+            else:
+                filename = f"{index:02}.png"
+                frame.save(directory / f"scene_native_{filename}")
+                finish_portrait(frame).save(directory / filename, compress_level=2)
+            seconds = round(time.monotonic()-started, 2)
+            audit("sd_result", stage=stage, native_size=list(frame.size), seconds=seconds,
+                  **memory_snapshot())
+            log(f"IMAGES | {stage} | text2img | {frame.size} | {seconds}s")
+            del result, frame
+            result = frame = None
+    finally:
+        if result is not None:
+            del result
+        if frame is not None:
+            del frame
+        if pipe is not None:
+            del pipe
+        if generator is not None:
+            del generator
+        if embeds is not None:
+            del embeds
+        gc.collect()
+        log("ENGINE | Z-Image-Turbo released | generation stage complete")
     expected = [directory / f"{index:02d}.png" for index in range(1, 7)]
     if not all(path.is_file() for path in expected) or not (directory / "thumbnail_scene.png").is_file():
         raise RuntimeError("Image output verification failed: expected thumbnail plus six scene images")
