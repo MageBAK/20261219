@@ -5,12 +5,12 @@ import time
 from pathlib import Path
 
 
-from .assets import SD_MODEL
+SD_MODEL = "Tongyi-MAI/Z-Image-Turbo"
 from .images import finish_portrait, memory_snapshot
 from .progress import audit, log, artifact_read
 
 NATIVE = (720, 1280)
-STEPS = 4
+STEPS = 9
 
 
 def redraw_prompt(shot, tokenizer=None):
@@ -52,20 +52,7 @@ def redraw_prompt(shot, tokenizer=None):
     return ", ".join([*selected, tail])
 
 
-def load_pipeline():
-    import torch
-    # source-frame analysis may already have initialized PyTorch's inter-op pool.
-    # Do not call set_num_interop_threads() again after parallel work has started.
-    torch.set_num_threads(4)
-    from diffusers import StableDiffusionPipeline
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    dtype = torch.float16 if device == "cuda" else torch.float32
-    pipe = StableDiffusionPipeline.from_pretrained(
-        SD_MODEL, torch_dtype=dtype, use_safetensors=True).to(device)
-    pipe.set_progress_bar_config(disable=True)
-    pipe.enable_vae_tiling()
-    log(f"MODEL | {SD_MODEL} Text-to-Image | {device} | {NATIVE}")
-    return pipe, lambda seed: torch.Generator(device=device).manual_seed(seed)
+from .model_workers import prepare, pipeline as load_pipeline
 
 
 def generate(scenes, output):
@@ -90,18 +77,19 @@ def generate(scenes, output):
     directory.mkdir(parents=True, exist_ok=True)
     audit("source_scene_frames", reference_used=False, generation="text2img",
           frames=[], cover_separate=True)
+    prompts, embeds = prepare([redraw_prompt(s) for s in all_scenes], directory)
     pipe, generator = load_pipeline()
     for index, shot in enumerate(all_scenes, 1):
         is_cover = index > len(story_scenes)
         seed = 7001 if is_cover else 42 + index
-        prompt = redraw_prompt(shot, pipe.tokenizer)
+        prompt = prompts[index-1]
         stage = "thumbnail" if is_cover else f"scene_{index}"
         audit("sd_request", stage=stage, model=SD_MODEL, mode="text2img", seed=seed,
               effective_prompt=prompt, reference_used=False,
               width=NATIVE[0], height=NATIVE[1],
               steps=STEPS, guidance_scale=0.0, independent_cover=is_cover)
         started = time.monotonic()
-        result = pipe(prompt=prompt, width=NATIVE[0], height=NATIVE[1],
+        result = pipe(prompt_embeds=[embeds[index-1]], width=NATIVE[0], height=NATIVE[1],
                       num_inference_steps=STEPS, guidance_scale=0.0, generator=generator(seed))
         if getattr(result, "nsfw_content_detected", None) and any(result.nsfw_content_detected):
             raise RuntimeError(f"Image safety filter rejected {stage}")
