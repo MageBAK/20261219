@@ -9,8 +9,8 @@ SD_MODEL = "Tongyi-MAI/Z-Image-Turbo"
 from .images import finish_portrait, memory_snapshot
 from .progress import audit, log, activity, artifact_read
 
-NATIVE = (720, 1280)
-STEPS = 9
+NATIVE = (480, 848)
+STEPS = 5
 
 
 def redraw_prompt(shot, tokenizer=None):
@@ -114,7 +114,8 @@ def generate(scenes, output):
         started = time.monotonic()
         log(f"IMAGE | {stage} | generating | seed={seed} | {NATIVE[0]}x{NATIVE[1]}")
         with activity(f"Z-Image / {stage}"):
-            result = pipe(prompt_embeds=[embeds[index-1]], width=NATIVE[0], height=NATIVE[1],
+            result = pipe(prompt_embeds=[embeds[index-1].to(dtype=pipe.transformer.dtype)],
+                          width=NATIVE[0], height=NATIVE[1],
                           num_inference_steps=STEPS, guidance_scale=0.0, generator=generator(seed))
         if getattr(result, "nsfw_content_detected", None) and any(result.nsfw_content_detected):
             raise RuntimeError(f"Image safety filter rejected {stage}")
