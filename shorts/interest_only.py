@@ -215,7 +215,8 @@ def fingerprint():
     data = {"id": source.get("id"),
             "metadata": {k: snippet.get(k) for k in ("title", "description", "publishedAt", "liveBroadcastContent")},
             "liveStreamingDetails": source.get("liveStreamingDetails"), "collection": collection,
-            "analysis_code": Path(__file__).read_text(encoding="utf-8"),\n            "prompt_version": "interest-facts-audience-v2",
+            "analysis_code": Path(__file__).read_text(encoding="utf-8"),
+            "prompt_version": "interest-facts-audience-v2",
             "brief_code": Path(__file__).with_name("four_shots.py").read_text(encoding="utf-8"),
             "plan_code": Path(__file__).with_name("plan.py").read_text(encoding="utf-8"),
             "model": "qwen3-4b-instruct-2507-q4-k-m-v1"}
