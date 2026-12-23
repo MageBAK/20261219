@@ -67,6 +67,31 @@ def _load_json_safe(name):
     return value if isinstance(value, dict) else {}
 
 
+def _emergency_background():
+    """Create a plain native-size recovery frame when no earlier cut succeeded."""
+    from PIL import Image
+    image = Image.new("RGB", NATIVE)
+    pixels = image.load()
+    top = (24, 31, 48)
+    bottom = (8, 12, 22)
+    for y in range(NATIVE[1]):
+        ratio = y / max(1, NATIVE[1] - 1)
+        color = tuple(round(top[c] * (1 - ratio) + bottom[c] * ratio) for c in range(3))
+        for x in range(NATIVE[0]):
+            pixels[x, y] = color
+    return image
+
+
+def _save_frame(frame, directory, index, is_cover):
+    if is_cover:
+        frame.save(directory / "thumbnail_native.png")
+        finish_portrait(frame).save(directory / "thumbnail_scene.png", compress_level=2)
+    else:
+        filename = f"{index:02}.png"
+        frame.save(directory / f"scene_native_{filename}")
+        finish_portrait(frame).save(directory / filename, compress_level=2)
+
+
 def generate(scenes, output):
     """Generate six independent story shots plus one separately seeded cover frame."""
     directory = Path(output)
@@ -109,40 +134,58 @@ def generate(scenes, output):
         with activity("Z-Image / loading generation model"):
             pipe, generator = load_pipeline()
         log("ENGINE | Z-Image-Turbo ready | generation stage")
+        last_good_frame = None
         for index, shot in enumerate(all_scenes, 1):
             is_cover = index > len(story_scenes)
             seed = 7001 if is_cover else 42 + index
             prompt = prompts[index-1]
             stage = "thumbnail" if is_cover else f"scene_{index}"
-            audit("sd_request", stage=stage, model=SD_MODEL, mode="text2img", seed=seed,
-                  effective_prompt=prompt, reference_used=False,
-                  fallback_used=stage in missing if isinstance(missing, list) else None,
-                  width=NATIVE[0], height=NATIVE[1],
-                  steps=STEPS, guidance_scale=0.0, independent_cover=is_cover)
             started = time.monotonic()
-            log(f"IMAGE | {stage} | generating | seed={seed} | {NATIVE[0]}x{NATIVE[1]}")
-            with activity(f"Z-Image / {stage}"):
-                result = pipe(prompt_embeds=[embeds[index-1].to(dtype=pipe.transformer.dtype)],
-                              width=NATIVE[0], height=NATIVE[1],
-                              num_inference_steps=STEPS, guidance_scale=0.0, generator=generator(seed))
-            if getattr(result, "nsfw_content_detected", None) and any(result.nsfw_content_detected):
-                raise RuntimeError(f"Image safety filter rejected {stage}")
-            frame = result.images[0]
-            if frame.size != NATIVE:
-                raise RuntimeError(f"{stage} expected native {NATIVE}, got {frame.size}")
-            if is_cover:
-                frame.save(directory / "thumbnail_native.png")
-                finish_portrait(frame).save(directory / "thumbnail_scene.png", compress_level=2)
-            else:
-                filename = f"{index:02}.png"
-                frame.save(directory / f"scene_native_{filename}")
-                finish_portrait(frame).save(directory / filename, compress_level=2)
-            seconds = round(time.monotonic()-started, 2)
-            audit("sd_result", stage=stage, native_size=list(frame.size), seconds=seconds,
-                  **memory_snapshot())
-            log(f"IMAGES | {stage} | text2img | {frame.size} | {seconds}s")
-            del result, frame
-            result = frame = None
+            try:
+                audit("sd_request", stage=stage, model=SD_MODEL, mode="text2img", seed=seed,
+                      effective_prompt=prompt, reference_used=False,
+                      fallback_used=stage in missing if isinstance(missing, list) else None,
+                      width=NATIVE[0], height=NATIVE[1],
+                      steps=STEPS, guidance_scale=0.0, independent_cover=is_cover)
+                log(f"IMAGE | {stage} | generating | seed={seed} | {NATIVE[0]}x{NATIVE[1]}")
+                with activity(f"Z-Image / {stage}"):
+                    result = pipe(prompt_embeds=[embeds[index-1].to(dtype=pipe.transformer.dtype)],
+                                  width=NATIVE[0], height=NATIVE[1],
+                                  num_inference_steps=STEPS, guidance_scale=0.0, generator=generator(seed))
+                if getattr(result, "nsfw_content_detected", None) and any(result.nsfw_content_detected):
+                    raise RuntimeError(f"Image safety filter rejected {stage}")
+                frame = result.images[0]
+                if frame.size != NATIVE:
+                    raise RuntimeError(f"{stage} expected native {NATIVE}, got {frame.size}")
+                _save_frame(frame, directory, index, is_cover)
+                last_good_frame = frame.copy()
+                seconds = round(time.monotonic()-started, 2)
+                audit("sd_result", stage=stage, status="generated", native_size=list(frame.size),
+                      seconds=seconds, **memory_snapshot())
+                log(f"IMAGES | {stage} | text2img | {frame.size} | {seconds}s")
+            except Exception as exc:
+                log(f"WARN | {stage} generation failed | {type(exc).__name__}: {str(exc)[:240]}")
+                if last_good_frame is not None:
+                    recovery = last_good_frame.copy()
+                    recovery_source = "previous_successful_cut"
+                else:
+                    recovery = _emergency_background()
+                    recovery_source = "emergency_background"
+                _save_frame(recovery, directory, index, is_cover)
+                audit("sd_result", stage=stage, status="recovered",
+                      recovery_source=recovery_source, error=type(exc).__name__,
+                      native_size=list(recovery.size), seconds=round(time.monotonic()-started, 2))
+                log(f"WARN | {stage} | recovered | source={recovery_source}")
+                if last_good_frame is None:
+                    last_good_frame = recovery.copy()
+                del recovery
+            finally:
+                if result is not None:
+                    del result
+                    result = None
+                if frame is not None:
+                    del frame
+                    frame = None
     finally:
         if result is not None:
             del result
