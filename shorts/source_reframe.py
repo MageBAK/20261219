@@ -6,7 +6,7 @@ import re
 
 from PIL import Image, ImageFilter, ImageOps, ImageStat
 
-from .progress import audit, artifact_read, artifact_write
+from .progress import audit, artifact_read, artifact_write, log, quiet_output
 
 SIZE = (1080, 1920)
 _OCR = None
@@ -22,9 +22,11 @@ def _rapid_ocr(image):
     global _OCR
     try:
         import numpy as np
-        from rapidocr_onnxruntime import RapidOCR
+        from rapidocr_onnxruntime import RapidOCR, __version__ as rapidocr_version
         if _OCR is None:
-            _OCR = RapidOCR()
+            log(f"ENGINE | loading | RapidOCR | version={rapidocr_version}")
+            with quiet_output():
+                _OCR = RapidOCR()
         sample = ImageOps.contain(image.convert("RGB"), (1280, 1280))
         sx, sy = image.width / sample.width, image.height / sample.height
         result, _ = _OCR(np.asarray(sample))
@@ -92,10 +94,15 @@ def _visual_objects(image):
     global _DETECTOR
     try:
         _configure_torch_threads()
-        from ultralytics import YOLO, __version__ as ultralytics_version
+        import logging
+        with quiet_output():
+            from ultralytics import YOLO, __version__ as ultralytics_version
+            from ultralytics.utils import LOGGER as ultralytics_logger
+            ultralytics_logger.setLevel(logging.ERROR)
         if _DETECTOR is None:
             log(f"ENGINE | loading | YOLOv8n | weights=yolov8n.pt | ultralytics={ultralytics_version}")
-            _DETECTOR = YOLO("yolov8n.pt")
+            with quiet_output():
+                _DETECTOR = YOLO("yolov8n.pt")
         result = _DETECTOR.predict(image.convert("RGB"), imgsz=640, conf=.30, verbose=False)[0]
         objects = []
         for box in result.boxes:
@@ -120,8 +127,9 @@ def _yolos_fallback(image):
         if not isinstance(_DETECTOR, tuple):
             model_id = "hustvl/yolos-tiny"
             log(f"ENGINE | loading | YOLOS-Tiny | repo={model_id}")
-            processor = AutoImageProcessor.from_pretrained(model_id)
-            model = AutoModelForObjectDetection.from_pretrained(model_id).eval()
+            with quiet_output():
+                processor = AutoImageProcessor.from_pretrained(model_id)
+                model = AutoModelForObjectDetection.from_pretrained(model_id).eval()
             _DETECTOR = (processor, model)
         processor, model = _DETECTOR
         inputs = processor(images=image.convert("RGB"), return_tensors="pt")
@@ -148,7 +156,8 @@ def _foreground_mask(image):
         from rembg import new_session, remove
         if _SEGMENTER is None:
             log("ENGINE | loading | U2Netp | rembg model=u2netp")
-            _SEGMENTER = new_session("u2netp")
+            with quiet_output():
+                _SEGMENTER = new_session("u2netp")
         raw = remove(image.convert("RGB"), session=_SEGMENTER, only_mask=True)
         mask = (raw if isinstance(raw, Image.Image) else Image.open(BytesIO(raw))).convert("L")
         return mask.resize(image.size, Image.Resampling.BILINEAR)
