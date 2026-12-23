@@ -381,7 +381,7 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
 
 def pipeline():
     import torch
-    from diffusers import GGUFQuantizationConfig, ZImageTransformer2DModel, ZImagePipeline
+    from diffusers import AutoencoderKL, GGUFQuantizationConfig, ZImageTransformer2DModel, ZImagePipeline
     from huggingface_hub import hf_hub_download
 
     repo = "Tongyi-MAI/Z-Image-Turbo"
@@ -393,8 +393,11 @@ def pipeline():
         path, config=repo, subfolder="transformer",
         quantization_config=GGUFQuantizationConfig(compute_dtype=dtype), torch_dtype=dtype,
     )
+    # Load the checkpoint's VAE explicitly so latent decoding is not implicit.
+    vae = AutoencoderKL.from_pretrained(repo, subfolder="vae", torch_dtype=dtype)
+    log(f"ENGINE | VAE loaded | repo={repo} | subfolder=vae | dtype={str(dtype).replace('torch.', '')}")
     pipe = ZImagePipeline.from_pretrained(
-        repo, transformer=model, text_encoder=None, tokenizer=None, torch_dtype=dtype,
+        repo, transformer=model, vae=vae, text_encoder=None, tokenizer=None, torch_dtype=dtype,
     )
     # Low-resolution inference does not need VAE tiling; avoid its extra tile overhead.
     return pipe, lambda seed: torch.Generator().manual_seed(seed)
