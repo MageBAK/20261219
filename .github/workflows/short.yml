@@ -53,7 +53,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: .venv
-          key: python-env-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', '.github/vision-cpu.txt') }}-v1
+          key: python-env-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', '.github/vision-cpu.txt', '.github/workflows/short.yml') }}-v1
 
       - name: Prepare cache directories
         run: mkdir -p models ~/.cache/huggingface/hub ~/.cache/shorts-piper-v1 ~/.rembg/models
@@ -244,7 +244,7 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install --quiet --upgrade pip
-          .venv/bin/python -m pip install --quiet .
+          .venv/bin/python -m pip install --quiet -e .
           .venv/bin/python -m pip install --quiet --index-url https://download.pytorch.org/whl/cpu -r .github/vision-cpu.txt
           .venv/bin/python -m pip install --quiet 'num2words' 'yt-dlp[default]' 'rapidocr-onnxruntime>=1.4,<2' 'ultralytics>=8.3,<9' 'rembg[cpu]>=2.0.60,<3'
           .venv/bin/python -m pip install --quiet 'diffusers>=0.37,<0.40' 'transformers>=4.57,<5' accelerate gguf sentencepiece
@@ -262,7 +262,7 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: .venv
-          key: python-env-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', '.github/vision-cpu.txt') }}-v1
+          key: python-env-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', '.github/vision-cpu.txt', '.github/workflows/short.yml') }}-v1
 
       - name: Prepare YOLOv8n and U2Netp models
         id: prepare-vision-models
