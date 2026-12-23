@@ -47,7 +47,19 @@ jobs:
             .github/vision-cpu.txt
 
       - name: Prepare cache directories
-        run: mkdir -p models ~/.cache/huggingface/hub
+        run: mkdir -p models ~/.cache/huggingface/hub ~/.cache/shorts-piper-v1 ~/.rembg/models
+
+      - name: Restore vision and voice model cache
+        id: vision-model-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            yolov8n.pt
+            ~/.rembg/models/
+            ~/.cache/shorts-piper-v1/
+          key: vision-voice-models-${{ runner.os }}-yolov8n-u2netp-piper-bryce-amy-v1
+          restore-keys: |
+            vision-voice-models-${{ runner.os }}-
 
       - name: Restore Hugging Face model cache
         id: hf-model-cache
@@ -166,6 +178,19 @@ jobs:
           python -m pip install -U 'diffusers>=0.37,<0.40' 'transformers>=4.57,<5' accelerate gguf sentencepiece
           python -m pip list --format=freeze | grep -Ei '^(torch|torchvision|transformers|diffusers|yt-dlp)=='
 
+      - name: Prepare YOLOv8n and U2Netp models
+        run: |
+          python - <<'PY'
+          from ultralytics import YOLO
+          from rembg import new_session
+          print('Preparing YOLOv8n model')
+          detector = YOLO('yolov8n.pt')
+          del detector
+          print('Preparing U2Netp model')
+          session = new_session('u2netp')
+          del session
+          PY
+
       - name: Select video, analyze interest and create original story
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
@@ -183,6 +208,16 @@ jobs:
         env:
           SHORTS_ALIGN_WORDS: '1'
         run: python -u -m shorts.creative_video render
+
+      - name: Save vision and voice model cache
+        if: always() && steps.vision-model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            yolov8n.pt
+            ~/.rembg/models/
+            ~/.cache/shorts-piper-v1/
+          key: ${{ steps.vision-model-cache.outputs.cache-primary-key }}
 
       - name: Save Hugging Face model cache
         if: success() && steps.hf-model-cache.outputs.cache-hit != 'true'
