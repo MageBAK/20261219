@@ -375,7 +375,7 @@ def download_source(source):
 
 
 def download_video_captures(video_id):
-    """Sample nine native-resolution source frames so unusable UI intervals can be skipped."""
+    """Sample six evenly spaced source frames so unusable UI intervals can be skipped."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", str(video_id or "")):
         return []
     url = f"https://www.youtube.com/watch?v={video_id}"
@@ -407,7 +407,7 @@ def download_video_captures(video_id):
         directory = OUT
 
         stage = "extract"
-        fractions = (0.08, 0.18, 0.28, 0.38, 0.48, 0.58, 0.68, 0.78, 0.90)
+        fractions = (0.08, 0.24, 0.40, 0.56, 0.72, 0.90)
 
         def extract_capture(index, fraction):
             timestamp = duration * fraction
