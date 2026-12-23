@@ -18,7 +18,9 @@ def server(model, *args):
              "--port", "8187", "-np", "1", "-c", "8192", *args],
             stdout=server_log, stderr=subprocess.STDOUT,
         )
-        log(f"ENGINE | loading prompt Qwen | {Path(model).name}")
+        model_name = "Qwen2.5-VL-3B-Instruct" if "Qwen2.5-VL" in str(model) else "Qwen3"
+        model_version = Path(model).name
+        log(f"ENGINE | loading | {model_name} | {model_version}")
         try:
             for _ in range(300):
                 if proc.poll() is not None:
@@ -65,6 +67,7 @@ def describe(images):
     from huggingface_hub import hf_hub_download, list_repo_files
     from .four_shots import content_view, observation
     repo = "ggml-org/Qwen2.5-VL-3B-Instruct-GGUF"
+    log(f"ENGINE | model | Qwen2.5-VL-3B-Instruct | GGUF Q4_K_M | repo={repo}")
     files = list_repo_files(repo)
     def download(tag):
         return hf_hub_download(repo, next(f for f in files if tag in f.lower() and f.endswith(".gguf")))
@@ -177,7 +180,7 @@ def pipeline():
     path = hf_hub_download("unsloth/Z-Image-Turbo-GGUF", "z-image-turbo-Q3_K_M.gguf")
     cpu_bf16_supported = getattr(getattr(torch, "cpu", None), "_is_avx512_bf16_supported", None)
     dtype = torch.bfloat16 if callable(cpu_bf16_supported) and cpu_bf16_supported() else torch.float32
-    log(f"IMAGE ENGINE | Z-Image Q3_K_M | compute={str(dtype).replace('torch.', '')}")
+    log(f"ENGINE | loading | Z-Image-Turbo | GGUF Q3_K_M | repo=unsloth/Z-Image-Turbo-GGUF | compute={str(dtype).replace('torch.', '')}")
     model = ZImageTransformer2DModel.from_single_file(path, config=repo, subfolder="transformer",
         quantization_config=GGUFQuantizationConfig(compute_dtype=dtype), torch_dtype=dtype)
     pipe = ZImagePipeline.from_pretrained(repo, transformer=model, text_encoder=None,
