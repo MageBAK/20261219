@@ -239,29 +239,91 @@ def create_story():
                "editorial_direction": editorial_direction(snippet.get("categoryId"))}
     audit("universal_story_input", **payload)
 
-    # Generate the recognizable title and banner before asking for the six spoken shots.
+    # Generate the title package and all six narration beats in one structured call.
+    # Fall back to the original two-call sequence only if the combined response is incomplete.
     from .plan import short_source_title, source_banner, valid_short_title
-    title_data = {}
+    from .four_shots import ROLES
+    schema = story_schema(visuals)
+    schema["properties"] = {**TITLE_SCHEMA["properties"], **schema["properties"]}
+    schema["required"] = ["title", "banner_line1", "banner_line2", *schema["required"]]
+    title_instruction = TITLE_PROMPT.replace(
+        "Return one JSON object with exactly three non-empty string keys: title, banner_line1, banner_line2.",
+        "Include title, banner_line1 and banner_line2 in the final structured JSON object.",
+    )
+    combined_prompt = (
+        title_instruction + "\n\n" + STORY +
+        "\n\nCOMBINED RESPONSE: Generate the title and both banner lines first, then write the six narration beats. "
+        "Copy banner_line1 and banner_line2 exactly into top_hook_line1 and top_hook_line2. "
+        "Return all title, banner and six role fields required by the supplied schema."
+    )
+    payload["facts"] = integrated["facts"]
+    payload["original_title"] = anchor
+    payload.pop("visual_context", None)
+    payload.pop("ocr_text_hints", None)
+    payload["available_visual_refs"] = list(visuals)
+    title_data, narration_data = {}, {}
+    combined_ok = False
     try:
-        title_raw = generate(TITLE_PROMPT, {
-            "original_title": anchor,
-            "core_topic": integrated["core_topic"],
-            "key_hook": integrated["key_hook"],
-            "facts": integrated["facts"],
-            "visual_context": [{k: v for k, v in cue.items()
-                                if k not in ("frame", "visible_text")}
-                               for cue in integrated["visual_context"]],
-        }, 12288, response_schema=TITLE_SCHEMA, sampling={
-            "temperature": 0.1, "top_p": 0.85, "repeat_penalty": 1.05,
-        })
-        title_data = read_object(title_raw)
-    except (OSError, RuntimeError, ValueError) as exc:
-        audit("story_title_model_error", error=type(exc).__name__)
-    title = " ".join(str(title_data.get("title") or "").split()).strip('"“”')
-    title_data["title"] = title
-    banner1 = str(title_data.get("banner_line1") or "")
-    banner2 = str(title_data.get("banner_line2") or "")
-    title_data["banner_line1"], title_data["banner_line2"] = banner1, banner2
+        combined_raw = generate(
+            combined_prompt, payload, 4096, response_schema=schema,
+            sampling={"temperature": 0.1, "top_p": 0.85, "repeat_penalty": 1.05},
+        )
+        combined = read_object(combined_raw)
+        required_roles = all(isinstance(combined.get(role), dict)
+                             and isinstance(combined[role].get("sentence"), str)
+                             and combined[role]["sentence"].strip() for role in ROLES)
+        required_title = all(isinstance(combined.get(key), str) and combined[key].strip()
+                             for key in ("title", "banner_line1", "banner_line2"))
+        if not required_roles or not required_title:
+            raise ValueError("combined title/narration response is incomplete")
+        title_data = {key: combined[key] for key in ("title", "banner_line1", "banner_line2")}
+        narration_data = {key: value for key, value in combined.items()
+                          if key not in ("title", "banner_line1", "banner_line2")}
+        narration_data["top_hook_line1"] = title_data["banner_line1"]
+        narration_data["top_hook_line2"] = title_data["banner_line2"]
+        combined_ok = True
+        audit("story_generation_mode", mode="combined_single_request")
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+        audit("story_combined_model_error", error=type(exc).__name__)
+        log("WARNING | combined title/narration response unavailable; using separate-call fallback")
+
+    if not combined_ok:
+        # Preserve the established title-first workflow as a recovery path.
+        try:
+            title_raw = generate(TITLE_PROMPT, {
+                "original_title": anchor,
+                "core_topic": integrated["core_topic"],
+                "key_hook": integrated["key_hook"],
+                "facts": integrated["facts"],
+                "visual_context": [{k: v for k, v in cue.items()
+                                    if k not in ("frame", "visible_text")}
+                                   for cue in integrated["visual_context"]],
+            }, 12288, response_schema=TITLE_SCHEMA, sampling={
+                "temperature": 0.1, "top_p": 0.85, "repeat_penalty": 1.05,
+            })
+            title_data = read_object(title_raw)
+        except (OSError, RuntimeError, ValueError) as exc:
+            audit("story_title_model_error", error=type(exc).__name__)
+            title_data = {}
+        title = " ".join(str(title_data.get("title") or "").split()).strip('"“”')
+        banner1 = str(title_data.get("banner_line1") or "")
+        banner2 = str(title_data.get("banner_line2") or "")
+        payload["title"], payload["banner_line1"], payload["banner_line2"] = title, banner1, banner2
+        narration_payload = dict(payload)
+        narration_payload.pop("original_title", None)
+        try:
+            raw = generate(STORY, narration_payload, 4096,
+                           response_schema=story_schema(visuals), sampling=SAMPLING)
+            narration_data = read_object(raw)
+        except (OSError, RuntimeError, ValueError) as exc:
+            audit("universal_story_model_error", error=type(exc).__name__)
+            narration_data = {}
+    else:
+        title = " ".join(str(title_data.get("title") or "").split()).strip('"“”')
+        banner1 = str(title_data.get("banner_line1") or "")
+        banner2 = str(title_data.get("banner_line2") or "")
+        payload["title"], payload["banner_line1"], payload["banner_line2"] = title, banner1, banner2
+
     title_error = validate_title_package(title, banner1, banner2)
     if title_error:
         audit("story_title_validation_error", error=title_error, title=title,
@@ -271,23 +333,7 @@ def create_story():
         audit("story_title_validation", status="passed", title_words=_word_count(title),
               title_chars=len(title), banner1_words=_word_count(banner1),
               banner2_words=_word_count(banner2))
-    payload["title"] = title
-    payload["banner_line1"] = banner1
-    payload["banner_line2"] = banner2
-
-    payload["facts"] = integrated["facts"]
-    payload.pop("visual_context", None)
-    payload.pop("ocr_text_hints", None)
-    payload["available_visual_refs"] = list(visuals)
-    log("STORY | title and banner first; factual narration with visual refs only")
-    schema = story_schema(visuals)
-    try:
-        raw = generate(STORY, payload, 4096, response_schema=schema, sampling=SAMPLING)
-    except (OSError, RuntimeError, ValueError) as exc:
-        audit("universal_story_model_error", error=type(exc).__name__)
-        raw = ""
-
-    result = direction(read_object(raw), integrated, visuals, title_data=title_data)
+    result = direction(narration_data, integrated, visuals, title_data=title_data)
     word_counts = [len(shot["sentence"].split()) for shot in result["shots"]]
     total_words = sum(word_counts)
     narration_errors = []
