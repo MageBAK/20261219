@@ -9,8 +9,8 @@ SD_MODEL = "Tongyi-MAI/Z-Image-Turbo"
 from .images import finish_portrait, memory_snapshot
 from .progress import audit, log, activity, artifact_read
 
-NATIVE = (480, 848)
-STEPS = 5
+NATIVE = (432, 768)
+STEPS = 4
 
 
 def redraw_prompt(shot, tokenizer=None):
@@ -32,7 +32,9 @@ def redraw_prompt(shot, tokenizer=None):
     shared_environment = (f"same story environment: {story_environment}"
                           if story_environment else "")
     # Put the recurring subject and full-frame visibility ahead of optional style details.
-    subject_guard = "main subject fully visible, centered, unobstructed, not cropped"
+    subject_guard = ("main subject fully visible, centered, unobstructed, not cropped; " 
+                    "every visible character has a complete head and face in frame; " 
+                    "preserve observed hair and headwear; never render a headless character")
     fragments = [subject or identity, style, shot.get("framing"), subject_guard, v.get("environment"),
                  shared_environment, v.get("lighting"), v.get("materials"),
                  v.get("geometry_style"), v.get("rendering_style"), v.get("colors"),
