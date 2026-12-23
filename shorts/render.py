@@ -193,8 +193,59 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 CAPTION_CENTER = (510, round(HEIGHT * 0.755))
 ACCENT = "#FFDE58"
 
+# Category-specific chrome horizon-reflection palettes.
+CHROME_PRESETS = {
+    "silver_chrome": {
+        "name": "silver_chrome_reflection",
+        "stops": [
+            (0.00, (255, 255, 255)), (0.24, (208, 218, 232)),
+            (0.47, (255, 255, 255)), (0.52, (34, 42, 54)),
+            (0.76, (132, 148, 170)), (1.00, (236, 243, 252)),
+        ],
+    },
+    "cyber_blue_chrome": {
+        "name": "cyber_blue_chrome_reflection",
+        "stops": [
+            (0.00, (255, 255, 255)), (0.24, (145, 225, 255)),
+            (0.47, (240, 252, 255)), (0.52, (12, 36, 78)),
+            (0.76, (58, 152, 235)), (1.00, (205, 240, 255)),
+        ],
+    },
+    "gold_chrome": {
+        "name": "gold_chrome_reflection",
+        "stops": [
+            (0.00, (255, 253, 235)), (0.24, (255, 224, 115)),
+            (0.47, (255, 250, 210)), (0.52, (74, 44, 10)),
+            (0.76, (212, 158, 42)), (1.00, (255, 238, 165)),
+        ],
+    },
+    "crimson_chrome": {
+        "name": "crimson_chrome_reflection",
+        "stops": [
+            (0.00, (255, 245, 245)), (0.24, (255, 150, 160)),
+            (0.47, (255, 235, 238)), (0.52, (68, 12, 22)),
+            (0.76, (215, 58, 75)), (1.00, (255, 195, 205)),
+        ],
+    },
+}
 
-def active_captions(path, words, segments, frame_count):
+CATEGORY_CHROME_MAP = {
+    "20": "cyber_blue_chrome",
+    "28": "cyber_blue_chrome",
+    "17": "gold_chrome",
+    "10": "gold_chrome",
+    "2": "gold_chrome",
+    "22": "crimson_chrome",
+    "24": "silver_chrome",
+    "25": "silver_chrome",
+}
+
+
+def get_chrome_preset(category):
+    return CHROME_PRESETS[CATEGORY_CHROME_MAP.get(str(category), "silver_chrome")]
+
+
+def active_captions(path, words, segments, frame_count, category=24):
     """Render large Anton words with a reliable clipped white-to-steel ASS gradient."""
     from .overlays import face
 
@@ -250,14 +301,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     # provide the same vertical gradient using supported clip and primary-color tags.
     bands = 16
     events = []
-    chrome_stops = (
-        (0.00, (255, 255, 255)),
-        (0.24, (208, 218, 232)),
-        (0.47, (255, 255, 255)),
-        (0.52, (34, 42, 54)),
-        (0.76, (132, 148, 170)),
-        (1.00, (236, 243, 252)),
-    )
+    chrome_stops = get_chrome_preset(category)["stops"]
 
     def sample_chrome_rgb(pos):
         for (p0, c0), (p1, c1) in zip(chrome_stops, chrome_stops[1:]):
@@ -298,7 +342,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             events.append(f"Dialogue: 1,{timing},Word,,0,0,0,,"
                           + "{" + tags + "}" + text + "\n")
         token.update(start_frame=start, end_frame=end, center=[cx, cy], font_size=size,
-                     gradient="chrome_metallic_reflection", gradient_bands=bands)
+                     gradient=get_chrome_preset(category)["name"], gradient_bands=bands)
     path.write_text(header + "".join(events), encoding="utf-8")
     return tokens
 
@@ -504,8 +548,8 @@ def render(narration, plan, images, output, category=24):
         if creative:
             # Keep the timed token stream, but render each distinct word once as
             # transparent Pillow PNGs; FFmpeg only switches the cached overlays.
-            stream = active_captions(subs, words, segments, body_frames)
-            track = overlays.word_overlay_sequence(stream, tmp / "word_overlays", total_frames)
+            stream = active_captions(subs, words, segments, body_frames, category=category)
+            active_preset = get_chrome_preset(category)\n            track = overlays.word_overlay_sequence(\n                stream, tmp / "word_overlays", total_frames,\n                chrome_stops=active_preset["stops"])
             word_inputs = ["-framerate", str(FPS), "-i", track]
             y = ACTIVE_WORD["center"][1] - overlays.WORD_HEIGHT // 2
             graph = (f"[0:v]settb=1/{FPS},setpts=N[base];"
@@ -541,10 +585,12 @@ def render(narration, plan, images, output, category=24):
                                          "design": "thumbnail_only"},
                             word_stream={"y_ratio": ACTIVE_WORD["center"][1]/HEIGHT, "tokens": stream,
                                          "case": "upper", "merge_short_function_words": False,
-                                         "default_color": "chrome_metallic_reflection",
+                                         "default_color": active_preset["name"],
                                          "gradient_renderer": "pillow_transparent_word_png",
-                                         "gradient_stops": ["#FFFFFF", "#D0DAE8", "#FFFFFF",
-                                                            "#222A36", "#8494AA", "#ECF3FC"],
+                                         "gradient_stops": [
+                                             "#{0:02X}{1:02X}{2:02X}".format(*rgb)
+                                             for _, rgb in active_preset["stops"]
+                                         ],
                                          "outline_px": 8, "shadow_offset_px": 7,
                                          "font_size": 136, "long_word_font_size": 118,
                                          "pop_duration_sec": 0.06, "pop_scale": 1.14})
