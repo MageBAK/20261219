@@ -127,23 +127,23 @@ Use [] when no qualifying fact or comment exists. Do not invent evidence to fill
 
 
 _URL_OR_PROMO = re.compile(
-    r"(?:https?://|www\\.|\\b\\S+@\\S+\\.[A-Z]{2,}\\b|"
-    r"\\b(?:instagram|tiktok|twitter|x\\.com|discord|patreon|merch|subscribe|"
-    r"follow\\s+(?:me|us)|join\\s+(?:my|our)|use\\s+(?:my|code)|promo\\s*code|"
-    r"discount\\s*code|creator\\s*code|link\\s+in\\s+(?:the\\s+)?description|"
-    r"check\\s+(?:out\\s+)?(?:my|our)\\s+(?:store|merch|channel)|"
-    r"like\\s+and\\s+subscribe)\\b|@[\\w.]+|#[\\w]+", re.I
+    r"(?:https?://|www\.|\b\S+@\S+\.[A-Z]{2,}\b|"
+    r"\b(?:instagram|tiktok|twitter|x\.com|discord|patreon|merch|subscribe|"
+    r"follow\s+(?:me|us)|join\s+(?:my|our)|use\s+(?:my|code)|promo\s*code|"
+    r"discount\s*code|creator\s*code|link\s+in\s+(?:the\s+)?description|"
+    r"check\s+(?:out\s+)?(?:my|our)\s+(?:store|merch|channel)|"
+    r"like\s+and\s+subscribe)\b|@[\w.]+|#[\w]+", re.I
 )
 _BOILERPLATE = re.compile(
-    r"\\b(?:thanks for watching|don't forget to like|do not forget to like|"
-    r"smash that like button|turn on notifications|all rights reserved)\\b", re.I
+    r"\b(?:thanks for watching|don't forget to like|do not forget to like|"
+    r"smash that like button|turn on notifications|all rights reserved)\b", re.I
 )
 
 
 def eligible_source_lines(text):
     """Keep complete factual source lines; discard contaminated promo/link lines."""
     kept = []
-    for line in re.split(r"(?<=[.!?])\\s+|[\\r\\n]+", str(text or "")):
+    for line in re.split(r"(?<=[.!?])\s+|[\r\n]+", str(text or "")):
         line = line.strip()
         if not line or _URL_OR_PROMO.search(line) or _BOILERPLATE.search(line):
             continue
@@ -168,10 +168,10 @@ def supported_conclusion(text, title, description):
         return ""
     source = " ".join([str(title or ""), str(description or "")]).casefold()
     candidate = str(text).casefold()
-    numbers = re.findall(r"\\b\\d+(?:[.,:]\\d+)*\\b", candidate)
+    numbers = re.findall(r"\b\d+(?:[.,:]\d+)*\b", candidate)
     if any(number not in source for number in numbers):
         return ""
-    polarity = re.findall(r"\\b(?:not|never|no|without|only|before|after)\\b", candidate)
+    polarity = re.findall(r"\b(?:not|never|no|without|only|before|after)\b", candidate)
     if any(term not in source for term in polarity):
         return ""
     meaningful = [w for w in re.findall(r"[a-z0-9]+", candidate)
@@ -238,7 +238,8 @@ def analyze():
     selected = top_comments(comments)
     snippet = (artifact_read("source_api.json", {}).get("snippet") or {})
     title, description = snippet.get("title", ""), snippet.get("description", "")
-    clean_description = " ".join(eligible_source_lines(description))\n    payload = {"title": title, "description": clean_description, "comments": selected}
+    clean_description = " ".join(eligible_source_lines(description))
+    payload = {"title": title, "description": clean_description, "comments": selected}
     try:
         result = read_object(generate(SYSTEM, payload, 520, response_schema=SCHEMA, sampling=SAMPLING))
     except (OSError, RuntimeError, ValueError) as exc:
@@ -259,7 +260,7 @@ def analyze():
         phrase = " ".join(str(item or "").split())
         if phrase and phrase in comment_sources and eligible_comment(phrase):
             claims.append(phrase)
-    conclusion = supported_conclusion(result.get("conclusion"), title, description)
+    conclusion = supported_conclusion(result.get("conclusion"), title, clean_description)
     report = {"point": point, "core_question": point,
               "conclusion": conclusion,
               "facts": facts, "audience_claims": claims,
