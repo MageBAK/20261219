@@ -319,56 +319,6 @@ Return common_style, character_anchors, and a prompts array with exactly seven e
         embeds = torch.load(dst, map_location="cpu", weights_only=True)
     return final_prompts, embeds
 
-"common_style": "", "character_anchors": []}
-
-        style_prefix = str(bible.get("common_style") or "").strip().rstrip(".")
-        record["common_style"] = style_prefix
-        record["character_anchors"] = bible.get("character_anchors", [])
-
-        for index, key in enumerate(PROMPT_KEYS):
-            fallback = str(prompts[index] or "").strip()
-            shot_spec = _shot_spec(key, index, prompts, shots, story)
-            payload = {
-                "target_key": key,
-                "visual_bible": bible,
-                "shot_spec": shot_spec,
-                "fallback_reference": fallback,
-            }
-            try:
-                result = _call_json_endpoint(
-                    SINGLE_SHOT_SYSTEM_PROMPT, payload, SINGLE_PROMPT_SCHEMA,
-                    max_tokens=MAX_TOKENS_8K_SAFE,
-                )
-                candidate = result.get("prompt")
-                if not isinstance(candidate, str) or not candidate.strip():
-                    raise ValueError("empty prompt")
-                text = candidate.strip()
-                if style_prefix and style_prefix.casefold() not in text.casefold():
-                    text = f"{style_prefix}. {text}"
-            except (requests.RequestException, OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
-                log(f"WARN | image prompt {key} unavailable | {type(exc).__name__}; using this shot's fallback")
-                text = fallback
-                record["fallback_used"] = True
-                record["fallback_keys"].append(key)
-
-            final_prompts.append(text)
-            record[key] = text
-            record["prompt_word_counts"][key] = _word_count(text)
-            record["prompt_token_limits"][key] = MAX_TOKENS_8K_SAFE
-            log(f"IMAGE PROMPT | {key} | words={record['prompt_word_counts'][key]} | max_tokens={MAX_TOKENS_8K_SAFE}")
-
-    # Word counts are observational only: they never reject a generated prompt.
-    record["fallback_used"] = bool(record["fallback_keys"])
-    (directory / "z_image_prompts.json").write_text(
-        json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
-    with tempfile.TemporaryDirectory(dir=directory) as tmp:
-        src, dst = Path(tmp) / "input.json", Path(tmp) / "output.pt"
-        src.write_text(json.dumps(final_prompts, ensure_ascii=False), encoding="utf-8")
-        subprocess.run([sys.executable, "-m", "shorts.zimage_encode", str(src), str(dst)], check=True)
-        import torch
-        embeds = torch.load(dst, map_location="cpu", weights_only=True)
-    return final_prompts, embeds
-
 
 def pipeline():
     import torch
