@@ -413,7 +413,7 @@ def download_video_captures(video_id):
             timestamp = duration * fraction
             path = directory / f"capture_{index}.png"
             subprocess.run(
-                ["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{timestamp:.3f}",
+                ["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{timestamp:.3f}", "-threads", "1",
                  "-i", str(video_path), "-frames:v", "1", "-update", "1", str(path)],
                 check=True, capture_output=True, timeout=35)
             with Image.open(path) as frame:
