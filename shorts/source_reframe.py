@@ -435,7 +435,18 @@ def source_images(output_dir):
             if mask is not None:
                 
                 mask.save(mask_dir/("mask_"+path.stem+".png"))
-            if quality["usable"]:
+            # The original thumbnail is reference-only: OCR/UI text may disqualify
+            # it as a clean crop, but must not prevent VLM from observing its characters.
+            # Explicit login/error screens remain excluded from visual analysis.
+            poster_reference = (path.name == "original_thumbnail.png"
+                                and not any(term in " ".join(
+                                    item.get("text", "").casefold() for item in analysis.get("text_objects", []))
+                                    for term in _UI_TERMS)
+                                and bool(analysis.get("visual_objects")))
+            if quality["usable"] or poster_reference:
+                if poster_reference and not quality["usable"]:
+                    analysis["reference_only"] = True
+                    record["reference_only"] = True
                 candidates.append((path.name, frame, analysis, quality["score"]))
             else:
                 rejected.append({"name":path.name, **quality})
@@ -517,7 +528,8 @@ def create_scene_frames(output_dir, image_dir, count=4, scene_specs=None, *, siz
     sources=source_images(output_dir)
     if not sources:
         raise FileNotFoundError("No visually usable source frames; UI/error screens were rejected")
-    by_name = {name: (source, analysis) for name, source, analysis in sources}
+    by_name = {name: (source, analysis) for name, source, analysis in sources
+               if name != "original_thumbnail.png"}
     specs = list(scene_specs or [])
     created=[]
     regions = {}
