@@ -5,7 +5,7 @@ from collections import Counter
 
 from .universal import identifiers, physical_text
 
-SAMPLING = {"temperature": 0.0, "top_p": .1, "top_k": 1, "repeat_penalty": 1.0}
+SAMPLING = {"temperature": 0.15, "top_p": 0.85, "top_k": 1, "repeat_penalty": 1.08}
 ROLES = ("conclusion_hook", "primary_evidence", "supporting_detail", "escalation_detail", "audience_reaction", "final_takeaway")
 FRAMES = ("wide shot", "medium shot", "close-up")
 FOCUS = ("environment", "subject", "lighting", "detail")
@@ -38,19 +38,20 @@ Never describe clothing, colors, dresses, hats, faces, hair, bodies, species, sn
 
 STRICT SPOKEN WORD CONTRACT:
 Return exactly six complete, natural spoken English sentences in the exact role order below.
-Each sentence MUST contain 20-23 whitespace-separated words. Total narration MUST contain 120-138 words.
-Target 21-22 words per sentence; use 20 or 23 only when natural phrasing requires it. Count each sentence independently. Contractions and hyphenated terms count as one whitespace-separated word.
+Each sentence MUST contain 23-26 whitespace-separated words. Total narration MUST contain 138-156 words.
+Target 24-25 words per sentence. Count each sentence independently. Contractions and hyphenated terms count as one whitespace-separated word.
 Do not use fragments, semicolons, multiple sentences, filler or awkward wording to manipulate counts. End every sentence with exactly one period.
-Write a dense, information-rich narration that naturally takes about 40-45 seconds at normal speaking speed, then let the audio pipeline fit it to 30.0 seconds.
-Never invent details, attribution, motives, dates, mechanics or context to reach the word count. If the source is sparse, expand only with supported specifics, clear attribution, and useful explanation.
+Write a dense, information-rich narration that naturally takes about 45-50 seconds at normal speaking speed, then let the audio pipeline fit it to 30.0 seconds.
+Never invent details, attribution, motives, dates, mechanics or context to reach the word count. If the source is sparse, preserve factual accuracy rather than padding or inventing details.
 
-HIGH-DENSITY EXPANSION:
+HIGH-DENSITY COMPOUND EXPANSION:
 - Combine separate verified details only when their relationship is explicit in the source.
+- When a source fact is brief, reach 23-26 words ONLY by weaving together explicitly verified metadata already present in the brief: official channel or publisher attribution, exact timing, actor-target relationships, and explicit taglines from title and facts.
 - Prefer concrete names, actors, actions, timing, official context and implications explicitly supported by the brief.
 - Do not pad with generic hype, repeated announcements, empty transitions or unsupported claims.
 - Silently count whitespace-separated words in every sentence before returning JSON.
-- Expand any sentence below 20 words with a relevant, source-supported detail; shorten any sentence above 23.
-- Recount after each revision until all six sentences meet the contract.
+- Expand a sentence only with relevant, source-supported details; shorten any sentence above 26 words.
+- Recount after each revision. If a sentence cannot reach the target without unsupported claims, keep it factual and do not fabricate words to satisfy the count.
 
 ANTI-REPETITION RULE (CRITICAL):
 - Never repeat the same sentence, clause, or announcement meaning across consecutive shots.
@@ -63,14 +64,14 @@ ANTI-REPETITION RULE (CRITICAL):
 
 FEW-SHOT CALIBRATION:
 BAD Shot 1 (too short): "Smiling Friends arrive in Fortnite later tonight."
-GOOD Shot 1 (21 words): "Fortnite confirmed the Smiling Friends crossover for tonight, giving players a new collaboration to discover before the year ends."
+GOOD Shot 1 (25 words): "In a brand-new official update, Fortnite sparked major curiosity by announcing that the Smiling Friends are finally arriving in the game for players later tonight."
 BAD Shot 2 (repeats Shot 1): "One last job to end the year! Smiling Friends arrive in Fortnite later tonight."
-GOOD Shot 2 (21 words): "The official description frames this collaboration as one final year-end job, adding context without repeating the arrival announcement."
+GOOD Shot 2 (24 words): "According to the official video description, this surprise late-night collaboration is teased as one final job to end the year and make people smile."
 
 VISUAL REFERENCE MAPPING:
 For every role, select one visual_ref from available_visual_refs and valid framing (wide shot, medium shot, close-up) and focus (subject, environment, lighting, detail). Copy banner_line1 and banner_line2 verbatim into top_hook_line1 and top_hook_line2. These are display text only and must not be narrated.
 
-Return one valid JSON object matching the supplied schema exactly. Include all required role objects and fields. Before returning, verify all six sentences contain 20-23 words, total narration contains 120-138 words, no consecutive shots repeat a clause or announcement meaning, and no visual description has entered spoken narration. Copy both banner lines verbatim. Return JSON only."""
+Return one valid JSON object matching the supplied schema exactly. Include all required role objects and fields. Before returning, verify all six sentences contain 23-26 words, total narration contains 138-156 words, no consecutive shots repeat a clause or announcement meaning, and no visual description has entered spoken narration. Copy both banner lines verbatim. Return JSON only."""
 
 
 def sentence(value):
