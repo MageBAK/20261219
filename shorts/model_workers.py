@@ -450,6 +450,16 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
         except (requests.RequestException, OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
             log(f"WARN | batched image prompts unavailable | {type(exc).__name__}; using all seven source-grounded fallbacks")
 
+        # Fill any missing batch entries with grounded local prompts before repair,
+        # so partial model output cannot leave one or more prompts below the budget.
+        for index, key in enumerate(PROMPT_KEYS):
+            if not prompt_map.get(key):
+                fallback = str(prompts[index] or "").strip()
+                if fallback:
+                    prompt_map[key] = fallback
+                    if key not in record["fallback_keys"]:
+                        record["fallback_keys"].append(key)
+
         # One or two structured repair passes expand grounded prompts toward the
         # available budget and compress overlong prompts using exact tokenizer counts.
         if len(prompt_map) == len(PROMPT_KEYS):
