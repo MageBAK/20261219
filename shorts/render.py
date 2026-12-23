@@ -250,6 +250,23 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     # provide the same vertical gradient using supported clip and primary-color tags.
     bands = 16
     events = []
+    chrome_stops = (
+        (0.00, (255, 255, 255)),
+        (0.24, (208, 218, 232)),
+        (0.47, (255, 255, 255)),
+        (0.52, (34, 42, 54)),
+        (0.76, (132, 148, 170)),
+        (1.00, (236, 243, 252)),
+    )
+
+    def sample_chrome_rgb(pos):
+        for (p0, c0), (p1, c1) in zip(chrome_stops, chrome_stops[1:]):
+            if p0 <= pos <= p1:
+                ratio = (pos - p0) / max(1e-6, p1 - p0)
+                return tuple(round(c0[k] + (c1[k] - c0[k]) * ratio)
+                             for k in range(3))
+        return chrome_stops[-1][1]
+
     for i, token in enumerate(tokens):
         start = starts[i]
         end = min(frame_count, max(start + 1, math.ceil(token["end"] * FPS)))
@@ -270,23 +287,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                      + rf"\bord{outline}\shad{spec['shadow']}" + transition)
         events.append(f"Dialogue: 0,{timing},Word,,0,0,0,,"
                       + "{" + base_tags + "}" + text + "\n")
-        chrome_stops = (
-            (0.00, (255, 255, 255)),
-            (0.24, (208, 218, 232)),
-            (0.47, (255, 255, 255)),
-            (0.52, (34, 42, 54)),
-            (0.76, (132, 148, 170)),
-            (1.00, (236, 243, 252)),
-        )
-
-        def sample_chrome_rgb(pos):
-            for (p0, c0), (p1, c1) in zip(chrome_stops, chrome_stops[1:]):
-                if p0 <= pos <= p1:
-                    ratio = (pos - p0) / max(1e-6, p1 - p0)
-                    return tuple(round(c0[k] + (c1[k] - c0[k]) * ratio)
-                                 for k in range(3))
-            return chrome_stops[-1][1]
-
         for band in range(bands):
             ratio = (band + 0.5) / bands
             rgb = sample_chrome_rgb(ratio)
@@ -298,7 +298,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             events.append(f"Dialogue: 1,{timing},Word,,0,0,0,,"
                           + "{" + tags + "}" + text + "\n")
         token.update(start_frame=start, end_frame=end, center=[cx, cy], font_size=size,
-                     gradient="white_to_steel_silver", gradient_bands=bands)
+                     gradient="chrome_metallic_reflection", gradient_bands=bands)
     path.write_text(header + "".join(events), encoding="utf-8")
     return tokens
 
