@@ -37,12 +37,20 @@ def _encode_with_model(torch, tokenizer, model, prompts, output):
                 do_classifier_free_guidance=False, max_sequence_length=512,
             )
             embeddings.append(positive[0].detach().cpu().clone())
+            input_tokens = len(tokenizer(
+                prompt, add_special_tokens=True, truncation=False, verbose=False
+            )["input_ids"])
+            encoded_tokens = len(positive[0])
+            token_overflow = input_tokens > 512
             from .progress import audit
             audit(
                 "encoder_result",
                 stage=f"scene_{index + 1}" if index < 6 else "thumbnail",
                 seconds=round(time.monotonic() - start, 3),
-                tokens=len(positive[0]),
+                input_tokens=input_tokens,
+                encoded_tokens=encoded_tokens,
+                token_limit=512,
+                over_limit=token_overflow,
                 encoder="CPU BF16",
                 peak_rss_mib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
             )
@@ -52,7 +60,10 @@ def _encode_with_model(torch, tokenizer, model, prompts, output):
                 "index": index + 1,
                 "total": len(prompts),
                 "seconds": round(time.monotonic() - start, 2),
-                "tokens": len(positive[0]),
+                "input_tokens": input_tokens,
+                "encoded_tokens": encoded_tokens,
+                "token_limit": 512,
+                "over_limit": token_overflow,
                 "nf4_layers": 0,
             }), flush=True)
     torch.save(embeddings, output)
