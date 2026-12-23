@@ -11,7 +11,7 @@ from .images import finish_portrait, memory_snapshot
 from .progress import audit, log, activity, artifact_read
 
 NATIVE = (432, 768)
-STEPS = 4
+STEPS = 5
 
 
 def redraw_prompt(shot, tokenizer=None):
