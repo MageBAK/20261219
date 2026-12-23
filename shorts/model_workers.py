@@ -305,7 +305,7 @@ Return common_style, character_anchors, and a prompts array with exactly seven e
         final_prompts.append(text)
         record[key] = text
         record["prompt_word_counts"][key] = _word_count(text)
-        record["prompt_token_limits"][key] = MAX_TOKENS_8K_SAFE
+        record["prompt_token_limits"][key] = 4096
         log(f"IMAGE PROMPT | {key} | words={record['prompt_word_counts'][key]} | batched")
 
     record["fallback_used"] = bool(record["fallback_keys"])
