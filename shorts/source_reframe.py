@@ -92,8 +92,9 @@ def _visual_objects(image):
     global _DETECTOR
     try:
         _configure_torch_threads()
-        from ultralytics import YOLO
+        from ultralytics import YOLO, __version__ as ultralytics_version
         if _DETECTOR is None:
+            log(f"ENGINE | loading | YOLOv8n | weights=yolov8n.pt | ultralytics={ultralytics_version}")
             _DETECTOR = YOLO("yolov8n.pt")
         result = _DETECTOR.predict(image.convert("RGB"), imgsz=640, conf=.30, verbose=False)[0]
         objects = []
@@ -118,6 +119,7 @@ def _yolos_fallback(image):
         from transformers import AutoImageProcessor, AutoModelForObjectDetection
         if not isinstance(_DETECTOR, tuple):
             model_id = "hustvl/yolos-tiny"
+            log(f"ENGINE | loading | YOLOS-Tiny | repo={model_id}")
             processor = AutoImageProcessor.from_pretrained(model_id)
             model = AutoModelForObjectDetection.from_pretrained(model_id).eval()
             _DETECTOR = (processor, model)
@@ -145,6 +147,7 @@ def _foreground_mask(image):
     try:
         from rembg import new_session, remove
         if _SEGMENTER is None:
+            log("ENGINE | loading | U2Netp | rembg model=u2netp")
             _SEGMENTER = new_session("u2netp")
         raw = remove(image.convert("RGB"), session=_SEGMENTER, only_mask=True)
         mask = (raw if isinstance(raw, Image.Image) else Image.open(BytesIO(raw))).convert("L")
