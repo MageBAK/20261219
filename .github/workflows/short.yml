@@ -58,18 +58,14 @@ jobs:
             yolov8n.pt
             ~/.rembg/models/
             ~/.cache/shorts-piper-v1/
-          key: vision-voice-models-${{ runner.os }}-yolov8n-u2netp-piper-bryce-amy-v1
-          restore-keys: |
-            vision-voice-models-${{ runner.os }}-
+          key: vision-voice-models-${{ runner.os }}-yolov8n-u2netp-piper-bryce-amy-v2
 
       - name: Restore Hugging Face model cache
         id: hf-model-cache
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/huggingface/hub
-          key: hf-models-${{ runner.os }}-z-image-turbo-q3-k-m-qwen2.5-vl-v1
-          restore-keys: |
-            hf-models-${{ runner.os }}-
+          key: hf-models-${{ runner.os }}-z-image-turbo-q3-k-m-qwen2.5-vl-v2
 
       - name: Install system tools
         id: install-system
@@ -82,13 +78,528 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: llama.cpp
-          key: llama-cpp-source-${{ runner.os }}-${{ vars.LLAMA_REF || 'master' }}-v2
-          restore-keys: |
-            llama-cpp-source-${{ runner.os }}-
+          key: llama-cpp-source-${{ runner.os }}-${{ vars.LLAMA_REF || 'master' }}-v3
+
+      - name: Validate restored llama.cpp source
+        id: validate-llama-source
+        if: steps.llama-source-cache.outputs.cache-hit == 'true'
+        run: |
+          test -f llama.cpp/CMakeLists.txt
+          test -f llama.cpp/.source-revision
+          grep -Eq '^[0-9a-f]{40}
+        env:
+          LLAMA_REF: ${{ vars.LLAMA_REF || 'master' }}
+        run: |
+          rm -rf llama.cpp
+          git init -q llama.cpp
+          git -C llama.cpp remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C llama.cpp fetch --quiet --no-tags --depth=1 origin "$LLAMA_REF"
+          git -C llama.cpp checkout --quiet --detach FETCH_HEAD
+          echo "llama.cpp source downloaded without tags"
+
+      - name: Record llama.cpp revision
+        id: revision
+        run: |
+          if [ -d llama.cpp/.git ]; then
+            git -C llama.cpp rev-parse --verify HEAD > llama.cpp/.source-revision
+            rm -rf llama.cpp/.git
+          fi
+          test -f llama.cpp/CMakeLists.txt
+          sha=$(cat llama.cpp/.source-revision)
+          echo "$sha" | grep -Eq '^[0-9a-f]{40}
+
+      - name: Save llama.cpp source cache
+        if: steps.llama-source-cache.outputs.cache-hit != 'true' && steps.download-llama.outcome == 'success' && steps.revision.outputs.sha != 'unavailable'
+        uses: actions/cache/save@v5
+        with:
+          path: llama.cpp
+          key: ${{ steps.llama-source-cache.outputs.cache-primary-key }}
+
+      - name: Restore llama-server build
+        id: build-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: llama-build
+          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v2
+
+      - name: Validate restored llama-server
+        id: validate-build-cache
+        if: steps.build-cache.outputs.cache-hit == 'true'
+        run: |
+          test -x llama-build/bin/llama-server
+          llama-build/bin/llama-server --version
+
+      - name: Build llama-server
+        id: build-server
+        if: steps.build-cache.outputs.cache-hit != 'true' || steps.validate-build-cache.outcome == 'failure'
+        run: |
+          python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DCMAKE_BUILD_TYPE=Release
+          python -m shorts.ops run "Compile llama-server" -- cmake --build llama-build --target llama-server -j 4
+
+      - name: Verify llama-server
+        run: |
+          test -x llama-build/bin/llama-server
+          llama-build/bin/llama-server --version
+
+      - name: Save llama-server build cache
+        if: steps.build-server.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: llama-build
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+
+      - name: Restore Qwen
+        id: qwen-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: models/qwen.gguf
+          key: qwen3-4b-instruct-2507-q4-k-m-v2
+
+      - name: Validate restored Qwen model
+        id: validate-qwen-cache
+        if: steps.qwen-cache.outputs.cache-hit == 'true'
+        run: |
+          test "$(head -c 4 models/qwen.gguf)" = GGUF
+          echo "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e  models/qwen.gguf" | sha256sum -c -
+
+      - name: Download Qwen
+        id: download-qwen
+        if: steps.qwen-cache.outputs.cache-hit != 'true' || steps.validate-qwen-cache.outcome == 'failure'
+        run: |
+          echo "Downloading Qwen3-4B-Instruct-2507 Q4_K_M"
+          curl -fsSL --retry 3 \
+            'https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf' \
+            -o models/qwen.gguf.tmp
+          test "$(head -c 4 models/qwen.gguf.tmp)" = GGUF
+          echo "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e  models/qwen.gguf.tmp" | sha256sum -c -
+          mv models/qwen.gguf.tmp models/qwen.gguf
+          echo "Qwen ready"
+
+      - name: Verify Qwen model
+        id: verify-qwen
+        run: |
+          test "$(head -c 4 models/qwen.gguf)" = GGUF
+          echo "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e  models/qwen.gguf" | sha256sum -c -
+
+      - name: Save Qwen cache
+        if: steps.download-qwen.outcome == 'success' && steps.verify-qwen.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: models/qwen.gguf
+          key: ${{ steps.qwen-cache.outputs.cache-primary-key }}
+
+      - name: Install analysis dependencies
+        run: python -m pip install --quiet .
+
+      - name: Install matching CPU vision and SD-Turbo dependencies
+        run: |
+          python -m pip install --quiet --index-url https://download.pytorch.org/whl/cpu -r .github/vision-cpu.txt
+          python -m pip install --quiet '.[image]' 'num2words' 'yt-dlp[default]' 'rapidocr-onnxruntime>=1.4,<2' 'ultralytics>=8.3,<9' 'rembg[cpu]>=2.0.60,<3'
+          python -m pip install -U 'diffusers>=0.37,<0.40' 'transformers>=4.57,<5' accelerate gguf sentencepiece
+          python -m pip list --format=freeze | grep -Ei '^(torch|torchvision|transformers|diffusers|yt-dlp)=='
+
+      - name: Prepare YOLOv8n and U2Netp models
+        id: prepare-vision-models
+        run: |
+          python - <<'PY'
+          from ultralytics import YOLO
+          from rembg import new_session
+          detector = YOLO('yolov8n.pt')
+          del detector
+          session = new_session('u2netp')
+          del session
+          PY
+
+      - name: Select video, analyze interest and create original story
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          SHORTS_CREATIVE_STORY: '1'
+          SHORTS_SCENE_THUMBNAIL: '1'
+          SHORTS_CREATIVE_VIDEO: '1'
+        run: python -u -m shorts.ops interest-only
+
+      - name: Prepare narration voice
+        id: prepare-piper-voice
+        run: |
+          python -m pip install --quiet 'piper-tts==1.9.2' 'faster-whisper==1.2.1'
+          python -u -m shorts.piper_voice download
+
+      - name: Redraw six shots, generate an independent thumbnail and render
+        env:
+          SHORTS_ALIGN_WORDS: '1'
+        run: python -u -m shorts.creative_video render
+
+      - name: Save vision and voice model cache
+        if: success() && steps.vision-model-cache.outputs.cache-hit != 'true' && steps.prepare-vision-models.outcome == 'success' && steps.prepare-piper-voice.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            yolov8n.pt
+            ~/.rembg/models/
+            ~/.cache/shorts-piper-v1/
+          key: ${{ steps.vision-model-cache.outputs.cache-primary-key }}
+
+      - name: Save Hugging Face model cache
+        if: success() && steps.hf-model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/huggingface/hub
+          key: ${{ steps.hf-model-cache.outputs.cache-primary-key }}
+
+      - name: Build unified text and performance report
+        if: always()
+        continue-on-error: true
+        run: python -m shorts.export_report
+
+      - name: Upload API data and thumbnail
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: audience-interest-${{ github.run_id }}
+          path: |
+            all_text_results.txt
+            short.mp4
+            speech.wav
+            background.wav
+            original_thumbnail.png
+            thumbnail_native.png
+            thumbnail.png
+            thumbnail_scene.png
+            01.png
+            02.png
+            03.png
+            04.png
+            05.png
+            06.png
+            capture_*.png
+            mask_*.png
+            scene_*.png
+            scene_native_*.png
+          if-no-files-found: error
+          retention-days: 7
+ llama.cpp/.source-revision
 
       - name: Download shallow llama.cpp source
         id: download-llama
-        if: steps.llama-source-cache.outputs.cache-hit != 'true'
+        if: steps.llama-source-cache.outputs.cache-hit != 'true' || steps.validate-llama-source.outcome == 'failure'
+        env:
+          LLAMA_REF: ${{ vars.LLAMA_REF || 'master' }}
+        run: |
+          rm -rf llama.cpp
+          git init -q llama.cpp
+          git -C llama.cpp remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C llama.cpp fetch --quiet --no-tags --depth=1 origin "$LLAMA_REF"
+          git -C llama.cpp checkout --quiet --detach FETCH_HEAD
+          echo "llama.cpp source downloaded without tags"
+
+      - name: Record llama.cpp revision
+        id: revision
+        run: |
+          if [ -d llama.cpp/.git ]; then
+            git -C llama.cpp rev-parse --verify HEAD > llama.cpp/.source-revision 2>/dev/null || rm -f llama.cpp/.source-revision
+            rm -rf llama.cpp/.git
+          fi
+          sha=$(cat llama.cpp/.source-revision 2>/dev/null || echo unavailable)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "llama.cpp revision: $sha"
+
+      - name: Save llama.cpp source cache
+        if: steps.llama-source-cache.outputs.cache-hit != 'true' && steps.download-llama.outcome == 'success' && steps.revision.outputs.sha != 'unavailable'
+        uses: actions/cache/save@v5
+        with:
+          path: llama.cpp
+          key: ${{ steps.llama-source-cache.outputs.cache-primary-key }}
+
+      - name: Restore llama-server build
+        id: build-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: llama-build
+          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v1
+
+      - name: Build llama-server
+        id: build-server
+        if: steps.build-cache.outputs.cache-hit != 'true' && steps.revision.outputs.sha != 'unavailable'
+        run: |
+          python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DCMAKE_BUILD_TYPE=Release
+          python -m shorts.ops run "Compile llama-server" -- cmake --build llama-build --target llama-server -j 4
+
+      - name: Save llama-server build cache
+        if: steps.build-cache.outputs.cache-hit != 'true' && steps.build-server.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: llama-build
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+
+      - name: Restore Qwen
+        id: qwen-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: models/qwen.gguf
+          key: qwen3-4b-instruct-2507-q4-k-m-v1
+
+      - name: Download Qwen
+        id: download-qwen
+        if: steps.qwen-cache.outputs.cache-hit != 'true'
+        run: |
+          echo "Downloading Qwen3-4B-Instruct-2507 Q4_K_M"
+          curl -fsSL --retry 3 \
+            'https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf' \
+            -o models/qwen.gguf.tmp
+          test "$(head -c 4 models/qwen.gguf.tmp)" = GGUF
+          echo "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e  models/qwen.gguf.tmp" | sha256sum -c -
+          mv models/qwen.gguf.tmp models/qwen.gguf
+          echo "Qwen ready"
+
+      - name: Save Qwen cache
+        if: steps.qwen-cache.outputs.cache-hit != 'true' && steps.download-qwen.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: models/qwen.gguf
+          key: ${{ steps.qwen-cache.outputs.cache-primary-key }}
+
+      - name: Install analysis dependencies
+        run: python -m pip install --quiet .
+
+      - name: Install matching CPU vision and SD-Turbo dependencies
+        run: |
+          python -m pip install --quiet --index-url https://download.pytorch.org/whl/cpu -r .github/vision-cpu.txt
+          python -m pip install --quiet '.[image]' 'num2words' 'yt-dlp[default]' 'rapidocr-onnxruntime>=1.4,<2' 'ultralytics>=8.3,<9' 'rembg[cpu]>=2.0.60,<3'
+          python -m pip install -U 'diffusers>=0.37,<0.40' 'transformers>=4.57,<5' accelerate gguf sentencepiece
+          python -m pip list --format=freeze | grep -Ei '^(torch|torchvision|transformers|diffusers|yt-dlp)=='
+
+      - name: Prepare YOLOv8n and U2Netp models
+        id: prepare-vision-models
+        run: |
+          python - <<'PY'
+          from ultralytics import YOLO
+          from rembg import new_session
+          detector = YOLO('yolov8n.pt')
+          del detector
+          session = new_session('u2netp')
+          del session
+          PY
+
+      - name: Select video, analyze interest and create original story
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          SHORTS_CREATIVE_STORY: '1'
+          SHORTS_SCENE_THUMBNAIL: '1'
+          SHORTS_CREATIVE_VIDEO: '1'
+        run: python -u -m shorts.ops interest-only
+
+      - name: Prepare narration voice
+        id: prepare-piper-voice
+        run: |
+          python -m pip install --quiet 'piper-tts==1.9.2' 'faster-whisper==1.2.1'
+          python -u -m shorts.piper_voice download
+
+      - name: Redraw six shots, generate an independent thumbnail and render
+        env:
+          SHORTS_ALIGN_WORDS: '1'
+        run: python -u -m shorts.creative_video render
+
+      - name: Save vision and voice model cache
+        if: always() && steps.vision-model-cache.outputs.cache-hit != 'true' && steps.prepare-vision-models.outcome == 'success' && steps.prepare-piper-voice.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            yolov8n.pt
+            ~/.rembg/models/
+            ~/.cache/shorts-piper-v1/
+          key: ${{ steps.vision-model-cache.outputs.cache-primary-key }}
+
+      - name: Save Hugging Face model cache
+        if: always() && steps.hf-model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/huggingface/hub
+          key: ${{ steps.hf-model-cache.outputs.cache-primary-key }}
+
+      - name: Build unified text and performance report
+        if: always()
+        continue-on-error: true
+        run: python -m shorts.export_report
+
+      - name: Upload API data and thumbnail
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: audience-interest-${{ github.run_id }}
+          path: |
+            all_text_results.txt
+            short.mp4
+            speech.wav
+            background.wav
+            original_thumbnail.png
+            thumbnail_native.png
+            thumbnail.png
+            thumbnail_scene.png
+            01.png
+            02.png
+            03.png
+            04.png
+            05.png
+            06.png
+            capture_*.png
+            mask_*.png
+            scene_*.png
+            scene_native_*.png
+          if-no-files-found: error
+          retention-days: 7
+
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "llama.cpp revision: $sha"
+
+      - name: Save llama.cpp source cache
+        if: steps.llama-source-cache.outputs.cache-hit != 'true' && steps.download-llama.outcome == 'success' && steps.revision.outputs.sha != 'unavailable'
+        uses: actions/cache/save@v5
+        with:
+          path: llama.cpp
+          key: ${{ steps.llama-source-cache.outputs.cache-primary-key }}
+
+      - name: Restore llama-server build
+        id: build-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: llama-build
+          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v1
+
+      - name: Build llama-server
+        id: build-server
+        if: steps.build-cache.outputs.cache-hit != 'true' && steps.revision.outputs.sha != 'unavailable'
+        run: |
+          python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DCMAKE_BUILD_TYPE=Release
+          python -m shorts.ops run "Compile llama-server" -- cmake --build llama-build --target llama-server -j 4
+
+      - name: Save llama-server build cache
+        if: steps.build-cache.outputs.cache-hit != 'true' && steps.build-server.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: llama-build
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+
+      - name: Restore Qwen
+        id: qwen-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: models/qwen.gguf
+          key: qwen3-4b-instruct-2507-q4-k-m-v1
+
+      - name: Download Qwen
+        id: download-qwen
+        if: steps.qwen-cache.outputs.cache-hit != 'true'
+        run: |
+          echo "Downloading Qwen3-4B-Instruct-2507 Q4_K_M"
+          curl -fsSL --retry 3 \
+            'https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf' \
+            -o models/qwen.gguf.tmp
+          test "$(head -c 4 models/qwen.gguf.tmp)" = GGUF
+          echo "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e  models/qwen.gguf.tmp" | sha256sum -c -
+          mv models/qwen.gguf.tmp models/qwen.gguf
+          echo "Qwen ready"
+
+      - name: Save Qwen cache
+        if: steps.qwen-cache.outputs.cache-hit != 'true' && steps.download-qwen.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: models/qwen.gguf
+          key: ${{ steps.qwen-cache.outputs.cache-primary-key }}
+
+      - name: Install analysis dependencies
+        run: python -m pip install --quiet .
+
+      - name: Install matching CPU vision and SD-Turbo dependencies
+        run: |
+          python -m pip install --quiet --index-url https://download.pytorch.org/whl/cpu -r .github/vision-cpu.txt
+          python -m pip install --quiet '.[image]' 'num2words' 'yt-dlp[default]' 'rapidocr-onnxruntime>=1.4,<2' 'ultralytics>=8.3,<9' 'rembg[cpu]>=2.0.60,<3'
+          python -m pip install -U 'diffusers>=0.37,<0.40' 'transformers>=4.57,<5' accelerate gguf sentencepiece
+          python -m pip list --format=freeze | grep -Ei '^(torch|torchvision|transformers|diffusers|yt-dlp)=='
+
+      - name: Prepare YOLOv8n and U2Netp models
+        id: prepare-vision-models
+        run: |
+          python - <<'PY'
+          from ultralytics import YOLO
+          from rembg import new_session
+          detector = YOLO('yolov8n.pt')
+          del detector
+          session = new_session('u2netp')
+          del session
+          PY
+
+      - name: Select video, analyze interest and create original story
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          SHORTS_CREATIVE_STORY: '1'
+          SHORTS_SCENE_THUMBNAIL: '1'
+          SHORTS_CREATIVE_VIDEO: '1'
+        run: python -u -m shorts.ops interest-only
+
+      - name: Prepare narration voice
+        id: prepare-piper-voice
+        run: |
+          python -m pip install --quiet 'piper-tts==1.9.2' 'faster-whisper==1.2.1'
+          python -u -m shorts.piper_voice download
+
+      - name: Redraw six shots, generate an independent thumbnail and render
+        env:
+          SHORTS_ALIGN_WORDS: '1'
+        run: python -u -m shorts.creative_video render
+
+      - name: Save vision and voice model cache
+        if: always() && steps.vision-model-cache.outputs.cache-hit != 'true' && steps.prepare-vision-models.outcome == 'success' && steps.prepare-piper-voice.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            yolov8n.pt
+            ~/.rembg/models/
+            ~/.cache/shorts-piper-v1/
+          key: ${{ steps.vision-model-cache.outputs.cache-primary-key }}
+
+      - name: Save Hugging Face model cache
+        if: always() && steps.hf-model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/huggingface/hub
+          key: ${{ steps.hf-model-cache.outputs.cache-primary-key }}
+
+      - name: Build unified text and performance report
+        if: always()
+        continue-on-error: true
+        run: python -m shorts.export_report
+
+      - name: Upload API data and thumbnail
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: audience-interest-${{ github.run_id }}
+          path: |
+            all_text_results.txt
+            short.mp4
+            speech.wav
+            background.wav
+            original_thumbnail.png
+            thumbnail_native.png
+            thumbnail.png
+            thumbnail_scene.png
+            01.png
+            02.png
+            03.png
+            04.png
+            05.png
+            06.png
+            capture_*.png
+            mask_*.png
+            scene_*.png
+            scene_native_*.png
+          if-no-files-found: error
+          retention-days: 7
+ llama.cpp/.source-revision
+
+      - name: Download shallow llama.cpp source
+        id: download-llama
+        if: steps.llama-source-cache.outputs.cache-hit != 'true' || steps.validate-llama-source.outcome == 'failure'
         env:
           LLAMA_REF: ${{ vars.LLAMA_REF || 'master' }}
         run: |
