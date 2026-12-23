@@ -549,7 +549,10 @@ def render(narration, plan, images, output, category=24):
             # Keep the timed token stream, but render each distinct word once as
             # transparent Pillow PNGs; FFmpeg only switches the cached overlays.
             stream = active_captions(subs, words, segments, body_frames, category=category)
-            active_preset = get_chrome_preset(category)\n            track = overlays.word_overlay_sequence(\n                stream, tmp / "word_overlays", total_frames,\n                chrome_stops=active_preset["stops"])
+            active_preset = get_chrome_preset(category)
+            track = overlays.word_overlay_sequence(
+                stream, tmp / "word_overlays", total_frames,
+                chrome_stops=active_preset["stops"])
             word_inputs = ["-framerate", str(FPS), "-i", track]
             y = ACTIVE_WORD["center"][1] - overlays.WORD_HEIGHT // 2
             graph = (f"[0:v]settb=1/{FPS},setpts=N[base];"
