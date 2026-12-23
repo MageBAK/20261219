@@ -22,6 +22,7 @@ jobs:
       DIFFUSERS_VERBOSITY: error
       TQDM_DISABLE: '1'
       TOKENIZERS_PARALLELISM: 'false'
+      YOLO_VERBOSE: 'false'
       OMP_NUM_THREADS: '4'
       QWEN_THREADS: '4'
       PYTHONUNBUFFERED: '1'
@@ -184,10 +185,8 @@ jobs:
           python - <<'PY'
           from ultralytics import YOLO
           from rembg import new_session
-          print('Preparing YOLOv8n model')
           detector = YOLO('yolov8n.pt')
           del detector
-          print('Preparing U2Netp model')
           session = new_session('u2netp')
           del session
           PY
