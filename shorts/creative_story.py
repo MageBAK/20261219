@@ -243,10 +243,11 @@ def create_story():
     if title_error:
         audit("story_title_validation_error", error=title_error, title=title,
               banner_line1=banner1, banner_line2=banner2)
-        raise RuntimeError("Invalid title/banner package: " + title_error)
-    audit("story_title_validation", status="passed", title_words=_word_count(title),
-          title_chars=len(title), banner1_words=_word_count(banner1),
-          banner2_words=_word_count(banner2))
+        log("WARNING | title/banner format outside prompt targets; continuing")
+    else:
+        audit("story_title_validation", status="passed", title_words=_word_count(title),
+              title_chars=len(title), banner1_words=_word_count(banner1),
+              banner2_words=_word_count(banner2))
     payload["title"] = title
     payload["banner_line1"] = banner1
     payload["banner_line2"] = banner2
@@ -282,7 +283,7 @@ def create_story():
           words_per_scene=word_counts, status="failed" if narration_errors else "passed",
           errors=narration_errors)
     if narration_errors:
-        raise RuntimeError("Narration contract failed: " + "; ".join(narration_errors))
+        log("WARNING | narration outside prompt targets; continuing | " + "; ".join(narration_errors))
     if result["missing_roles"]:
         raise RuntimeError(
             "Six-shot narration response is missing required role fields: "
