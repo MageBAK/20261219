@@ -438,11 +438,12 @@ def source_images(output_dir):
             # The original thumbnail is reference-only: OCR/UI text may disqualify
             # it as a clean crop, but must not prevent VLM from observing its characters.
             # Explicit login/error screens remain excluded from visual analysis.
+            poster_text = " ".join(item.get("text", "").casefold()
+                                   for item in analysis.get("text_objects", []))
+            poster_block_terms = ("sign in", "unable to sign", "login", "log in",
+                                  "connection failed", "try again")
             poster_reference = (path.name == "original_thumbnail.png"
-                                and not any(term in " ".join(
-                                    item.get("text", "").casefold() for item in analysis.get("text_objects", []))
-                                    for term in _UI_TERMS)
-                                and bool(analysis.get("visual_objects")))
+                                and not any(term in poster_text for term in poster_block_terms))
             if quality["usable"] or poster_reference:
                 if poster_reference and not quality["usable"]:
                     analysis["reference_only"] = True
