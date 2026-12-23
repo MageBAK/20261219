@@ -627,7 +627,7 @@ def image_prompt(shot, tokenizer=None):
         trial = parts[:-3] + [value] + parts[-3:]
         if tokenizer is not None:
             tokens = tokenizer(", ".join(trial), add_special_tokens=True, truncation=False, verbose=False)
-            if len(tokens["input_ids"]) > min(77, tokenizer.model_max_length):
+            if len(tokens["input_ids"]) > min(512, tokenizer.model_max_length):
                 continue
         parts = trial
     return ", ".join(parts)
