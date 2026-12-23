@@ -149,7 +149,7 @@ jobs:
           llama-build/bin/llama-server --version
 
       - name: Save llama-server build cache
-        if: steps.build-server.outcome == 'success'
+        if: steps.build-cache.outputs.cache-hit != 'true' && steps.build-server.outcome == 'success'
         uses: actions/cache/save@v5
         with:
           path: llama-build
@@ -189,7 +189,7 @@ jobs:
           echo "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e  models/qwen.gguf" | sha256sum -c -
 
       - name: Save Qwen cache
-        if: steps.download-qwen.outcome == 'success' && steps.verify-qwen.outcome == 'success'
+        if: steps.qwen-cache.outputs.cache-hit != 'true' && steps.download-qwen.outcome == 'success' && steps.verify-qwen.outcome == 'success'
         uses: actions/cache/save@v5
         with:
           path: models/qwen.gguf
