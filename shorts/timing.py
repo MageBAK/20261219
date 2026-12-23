@@ -1,5 +1,6 @@
 """Synthesize speech and recover word timestamps from eSpeak NG events."""
 import bisect
+import gc
 import ctypes as C
 import ctypes.util
 import json
@@ -284,41 +285,54 @@ def alignment_times(words, boundaries, path, duration):
 
 
 def force_align(wav, words, duration):
-    """Align the known Piper script with English Whisper, without re-transcription."""
+    """Align the known Piper script with English Whisper, then release its model."""
     import numpy as np
     import ctranslate2
     from faster_whisper import WhisperModel
     from faster_whisper.audio import decode_audio
     from faster_whisper.tokenizer import Tokenizer
 
-    model = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=4)
-    tokenizer = Tokenizer(model.hf_tokenizer, multilingual=False)
-    audio = decode_audio(str(wav), sampling_rate=16000)
-    # One short fits a 30-second window. For longer tracks, split at speech boundaries.
-    aligned, sources = [], []
-    start = 0
-    while start < len(words):
-        stop = start + 1
-        t0 = words[start]["start"]
-        while stop < len(words) and words[stop]["end"] - t0 < 29:
-            stop += 1
-        t1 = min(words[stop-1]["end"], duration)
-        group = [dict(w, start=w["start"]-t0, end=w["end"]-t0) for w in words[start:stop]]
-        samples = audio[round(t0*16000):round(t1*16000)]
-        mel = model.feature_extractor(samples)[:, :3000]
-        if mel.shape[1] < 3000:
-            mel = np.pad(mel, ((0, 0), (0, 3000-mel.shape[1])), constant_values=mel.min())
-        features = ctranslate2.StorageView.from_array(np.ascontiguousarray(mel[None], dtype=np.float32))
-        tokens, boundaries = [], [0]
-        for word in group:
-            tokens.extend(tokenizer.encode(" " + word["text"]))
-            boundaries.append(len(tokens))
-        result = model.model.align(features, tokenizer.sot_sequence, [tokens], min(3000, len(samples)//160))[0]
-        timed, source = alignment_times(group, boundaries, result.alignments, t1-t0)
-        aligned.extend(dict(w, start=w["start"]+t0, end=w["end"]+t0) for w in timed)
-        sources.append(source)
-        start = stop
-    return aligned, sources[0] if len(set(sources)) == 1 else "whisper_partial"
+    model = None
+    tokenizer = None
+    audio = None
+    try:
+        log("ENGINE | loading | Whisper tiny.en | CPU int8")
+        model = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=4)
+        tokenizer = Tokenizer(model.hf_tokenizer, multilingual=False)
+        audio = decode_audio(str(wav), sampling_rate=16000)
+        aligned, sources = [], []
+        start = 0
+        while start < len(words):
+            stop = start + 1
+            t0 = words[start]["start"]
+            while stop < len(words) and words[stop]["end"] - t0 < 29:
+                stop += 1
+            t1 = min(words[stop-1]["end"], duration)
+            group = [dict(w, start=w["start"]-t0, end=w["end"]-t0) for w in words[start:stop]]
+            samples = audio[round(t0*16000):round(t1*16000)]
+            mel = model.feature_extractor(samples)[:, :3000]
+            if mel.shape[1] < 3000:
+                mel = np.pad(mel, ((0, 0), (0, 3000-mel.shape[1])), constant_values=mel.min())
+            features = ctranslate2.StorageView.from_array(np.ascontiguousarray(mel[None], dtype=np.float32))
+            tokens, boundaries = [], [0]
+            for word in group:
+                tokens.extend(tokenizer.encode(" " + word["text"]))
+                boundaries.append(len(tokens))
+            result = model.model.align(features, tokenizer.sot_sequence, [tokens], min(3000, len(samples)//160))[0]
+            timed, source = alignment_times(group, boundaries, result.alignments, t1-t0)
+            aligned.extend(dict(w, start=w["start"]+t0, end=w["end"]+t0) for w in timed)
+            sources.append(source)
+            start = stop
+        return aligned, sources[0] if len(set(sources)) == 1 else "whisper_partial"
+    finally:
+        if tokenizer is not None:
+            del tokenizer
+        if audio is not None:
+            del audio
+        if model is not None:
+            del model
+        gc.collect()
+        log("ENGINE | Whisper released | alignment stage complete")
 
 
 def prepare_speech(narration, output, category=None, target_seconds=None):
