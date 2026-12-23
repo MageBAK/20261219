@@ -113,6 +113,7 @@ Use empty strings for fields that cannot be observed; never guess hidden feature
                 geom = "; ".join(", ".join(str(o.get(k,"")) for k in
                     ("role_priority","body_build","shape","head_and_face","colors","clothing","pose","position")) for o in subjects)
                 item["subjects"] = subjects
+                item["uncertain"] = d.get("uncertain") if isinstance(d.get("uncertain"), list) else []
                 item["primary_subjects"] = [o for o in subjects if o.get("role_priority") == "primary"]
                 item["secondary_subjects"] = [o for o in subjects if o.get("role_priority") == "secondary"]
                 item["style"].update(art_medium=str(d.get("style","unknown")),
@@ -191,7 +192,14 @@ all character anchors complete and consistent, primary cast priority, and strict
         response_format=dict(type="json_schema", json_schema=dict(
             name="z_image_prompts", strict=True, schema=output))))
     response.raise_for_status()
-    return json.loads(response.json()["choices"][0]["message"]["content"])
+    result = json.loads(response.json()["choices"][0]["message"]["content"])
+    for key in PROMPT_KEYS:
+        words = len(str(result.get(key) or "").split())
+        if not 110 <= words <= 150:
+            raise ValueError(f"{key} prompt has {words} words; expected 110-150")
+    if not isinstance(result.get("character_anchors"), list):
+        raise ValueError("character_anchors must be an array")
+    return result
 
 
 def prepare(prompts, directory, interest=None, visual=None, story=None):
