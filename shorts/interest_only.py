@@ -125,6 +125,61 @@ audience_claims: up to three high-signal, distinct viewer comments that reveal g
 Use [] when no qualifying fact or comment exists. Do not invent evidence to fill a quota. Verify JSON types, exact keys, source-span fidelity, word count and zero hallucination before returning. Return JSON only."""
 
 
+
+_URL_OR_PROMO = re.compile(
+    r"(?:https?://|www\\.|\\b\\S+@\\S+\\.[A-Z]{2,}\\b|"
+    r"\\b(?:instagram|tiktok|twitter|x\\.com|discord|patreon|merch|subscribe|"
+    r"follow\\s+(?:me|us)|join\\s+(?:my|our)|use\\s+(?:my|code)|promo\\s*code|"
+    r"discount\\s*code|creator\\s*code|link\\s+in\\s+(?:the\\s+)?description|"
+    r"check\\s+(?:out\\s+)?(?:my|our)\\s+(?:store|merch|channel)|"
+    r"like\\s+and\\s+subscribe)\\b|@[\\w.]+|#[\\w]+", re.I
+)
+_BOILERPLATE = re.compile(
+    r"\\b(?:thanks for watching|don't forget to like|do not forget to like|"
+    r"smash that like button|turn on notifications|all rights reserved)\\b", re.I
+)
+
+
+def eligible_source_lines(text):
+    """Keep complete factual source lines; discard contaminated promo/link lines."""
+    kept = []
+    for line in re.split(r"(?<=[.!?])\\s+|[\\r\\n]+", str(text or "")):
+        line = line.strip()
+        if not line or _URL_OR_PROMO.search(line) or _BOILERPLATE.search(line):
+            continue
+        if len(line.split()) < 3:
+            continue
+        kept.append(line)
+    return kept
+
+
+def eligible_comment(text):
+    text = " ".join(str(text or "").split()).strip()
+    if not text or _URL_OR_PROMO.search(text) or _BOILERPLATE.search(text):
+        return ""
+    if len(text) < 8 or len(text.split()) > 80:
+        return ""
+    return text
+
+
+def supported_conclusion(text, title, description):
+    words = str(text or "").split()
+    if not 7 <= len(words) <= 12:
+        return ""
+    source = " ".join([str(title or ""), str(description or "")]).casefold()
+    candidate = str(text).casefold()
+    numbers = re.findall(r"\\b\\d+(?:[.,:]\\d+)*\\b", candidate)
+    if any(number not in source for number in numbers):
+        return ""
+    polarity = re.findall(r"\\b(?:not|never|no|without|only|before|after)\\b", candidate)
+    if any(term not in source for term in polarity):
+        return ""
+    meaningful = [w for w in re.findall(r"[a-z0-9]+", candidate)
+                  if len(w) > 3 and w not in {"this", "that", "with", "from", "they", "their"}]
+    if meaningful and sum(w in source for w in meaningful) / len(meaningful) < .55:
+        return ""
+    return str(text).strip()
+
 def excerpts(items, sources):
     """Keep only literal spans of a single source, without merging claims."""
     result = []
@@ -140,8 +195,8 @@ def top_comments(comments, limit=10, char_budget=6000):
     from .text_hooks import useful_signal
     selected, size = [], 0
     for comment in sorted(comments, key=lambda c: c.get("likes") or 0, reverse=True):
-        text = str(comment.get("text") or "").strip()
-        if not useful_signal(text):
+        text = eligible_comment(comment.get("text"))
+        if not text or not useful_signal(text):
             continue
         remaining = char_budget - size
         if remaining <= 0 or len(selected) >= limit:
@@ -190,8 +245,21 @@ def analyze():
         audit("brief_error", error=type(exc).__name__)
         result = {}
     point = result.get("core_question") or ""
-    facts = result.get("facts") if isinstance(result.get("facts"), list) else []
-    claims = result.get("audience_claims") if isinstance(result.get("audience_claims"), list) else []
+    facts_raw = result.get("facts") if isinstance(result.get("facts"), list) else []
+    claims_raw = result.get("audience_claims") if isinstance(result.get("audience_claims"), list) else []
+    facts = []
+    source_lines = eligible_source_lines(description)
+    for item in facts_raw:
+        phrase = " ".join(str(item or "").split())
+        if phrase and any(phrase in " ".join(line.split()) for line in source_lines):
+            facts.append(phrase)
+    comment_sources = {str(item.get("text") or "") for item in selected}
+    claims = []
+    for item in claims_raw:
+        phrase = " ".join(str(item or "").split())
+        if phrase and phrase in comment_sources and eligible_comment(phrase):
+            claims.append(phrase)
+    conclusion = supported_conclusion(result.get("conclusion"), title, description)
     report = {"point": point, "core_question": point,
               "conclusion": conclusion,
               "facts": facts, "audience_claims": claims,
