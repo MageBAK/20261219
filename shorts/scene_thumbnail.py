@@ -29,7 +29,7 @@ def plan():
               "image_prompt": prompt, "style_source": "observed_physical_profile", "cover_visual_ref": cover_ref, "story_title": story["title"]}
     write("scene_visual.json", result)
     audit("thumbnail_scene_plan", **result)
-    log("SCENE | " + result["scene_visual"])
+    log(f"SCENE | thumbnail plan ready | title={story['title']} | reference={cover_ref}")
 
 
 def render():
