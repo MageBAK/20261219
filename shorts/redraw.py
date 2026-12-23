@@ -55,6 +55,15 @@ def redraw_prompt(shot, tokenizer=None):
 from .model_workers import prepare, pipeline as load_pipeline
 
 
+def _load_json_safe(name):
+    try:
+        value = artifact_read(name, {})
+    except Exception as exc:
+        log(f"Optional artifact {name}: {type(exc).__name__}")
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
 def generate(scenes, output):
     """Generate six independent story shots plus one separately seeded cover frame."""
     directory = Path(output)
@@ -78,9 +87,17 @@ def generate(scenes, output):
     audit("source_scene_frames", reference_used=False, generation="text2img",
           frames=[], cover_separate=True)
     prompts, embeds = prepare([redraw_prompt(s) for s in all_scenes], directory,
-                              artifact_read("interest_analysis.json", {}),
-                              artifact_read("creative_visuals.json", {}),
-                              artifact_read("creative_story.json", {}))
+                              _load_json_safe("interest_analysis.json"),
+                              _load_json_safe("creative_visuals.json"),
+                              _load_json_safe("creative_story.json"))
+    try:
+        record = json.loads((directory / "z_image_prompts.json").read_text(encoding="utf-8"))
+        if not isinstance(record, dict):
+            record = {}
+    except (OSError, ValueError):
+        record = {}
+    missing = record.get("fallback_keys")
+    audit("prompt_batch", fallback_used=record.get("fallback_used"), fallback_keys=missing)
     pipe, generator = load_pipeline()
     for index, shot in enumerate(all_scenes, 1):
         is_cover = index > len(story_scenes)
@@ -89,6 +106,7 @@ def generate(scenes, output):
         stage = "thumbnail" if is_cover else f"scene_{index}"
         audit("sd_request", stage=stage, model=SD_MODEL, mode="text2img", seed=seed,
               effective_prompt=prompt, reference_used=False,
+              fallback_used=stage in missing if isinstance(missing, list) else None,
               width=NATIVE[0], height=NATIVE[1],
               steps=STEPS, guidance_scale=0.0, independent_cover=is_cover)
         started = time.monotonic()
