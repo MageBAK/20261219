@@ -8,7 +8,7 @@ from pathlib import Path
 from .progress import audit, log, artifact_read, artifact_write
 
 OUT = Path(".")
-VISION_MODEL = "HuggingFaceTB/SmolVLM-500M-Instruct"
+VISION_MODEL = "Qwen2.5-VL-3B-Instruct-Q4_K_M"
 
 PROMO = re.compile(
     r"\b(?:creator\s*code|use\s+code|discount\s*code|promo\s*code|"
@@ -91,63 +91,7 @@ def write(name, data):
     artifact_write(name, data)
 
 
-def describe(images):
-    from .four_shots import QUESTIONS, content_view, observation
-    observations = {}
-    if not images:
-        return observations
-    log("ENGINE | loading SmolVLM")
-    torch = processor = model = None
-    try:
-        import torch as torch_module
-        from transformers import AutoProcessor, AutoModelForVision2Seq
-        torch = torch_module
-        # source_reframe owns the process-wide inter-op pool. Never reset it after inference starts.
-        torch.set_num_threads(4)
-        processor = AutoProcessor.from_pretrained(VISION_MODEL)
-        model = AutoModelForVision2Seq.from_pretrained(
-            VISION_MODEL, torch_dtype=torch.float32, use_safetensors=True,
-            attn_implementation="eager").eval()
-        log("ENGINE | SmolVLM ready | CPU | float32 | eager attention | 4 intra-op threads")
-    except Exception as exc:
-        message = str(exc).strip()[:500]
-        reason = "torchvision::nms" if "torchvision::nms" in message else type(exc).__name__
-        audit("vision_model_error", stage="load", error=type(exc).__name__,
-              reason=reason, error_message=message)
-        del model, processor, torch
-        gc.collect()
-        log(f"ENGINE | SmolVLM unavailable | {reason} | {message or 'no error message'} | fallback observations")
-        return {name: observation(content_view(image), {}) for name, image in images}
-    try:
-        for name, image in images:
-            view = content_view(image)
-            answers = {}
-            for field, question in QUESTIONS.items():
-                try:
-                    messages = [{"role": "user", "content": [
-                        {"type": "image"}, {"type": "text", "text": question}]}]
-                    prompt = processor.apply_chat_template(messages, add_generation_prompt=True)
-                    prefix = {"style": '{"art_medium": "', "physical": "",
-                              "text": '{"text_status": "'}[field]
-                    batch = processor(text=prompt + prefix, images=[view], return_tensors="pt")
-                    with torch.inference_mode():
-                        tokens = model.generate(**batch, max_new_tokens=64 if field == "physical" else 112,
-                                                no_repeat_ngram_size=4 if field == "physical" else 0,
-                                                do_sample=False)
-                    answer = processor.batch_decode(tokens[:, batch["input_ids"].shape[1]:],
-                                                    skip_special_tokens=True)[0].strip()
-                    answers[field] = answer if answer.startswith("{") else prefix + answer
-                    audit("visual_observation", image=name, model=VISION_MODEL, view_size=view.size,
-                          field=field, prompt=question, prefix=prefix, response=answer)
-                except Exception as exc:
-                    audit("visual_observation_error", image=name, field=field,
-                          error=type(exc).__name__, error_message=str(exc).strip()[:500])
-            observations[name] = observation(view, answers)
-    finally:
-        del model, processor
-        gc.collect()
-        log("ENGINE | SmolVLM stopped")
-    return observations
+from .model_workers import describe
 
 
 def tall_portrait(analysis):
