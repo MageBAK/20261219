@@ -221,7 +221,7 @@ jobs:
           key: ${{ steps.vision-model-cache.outputs.cache-primary-key }}
 
       - name: Save Hugging Face model cache
-        if: success() && steps.hf-model-cache.outputs.cache-hit != 'true'
+        if: always() && steps.hf-model-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: ~/.cache/huggingface/hub
