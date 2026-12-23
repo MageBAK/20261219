@@ -19,7 +19,7 @@ def plan():
     profile = story["visual_profile"]
     first_shot = dict(story["shots"][0])
     frames = profile.get("frames") or {}
-    cover_ref = "capture_3" if frames.get("capture_3") else first_shot.get("visual_ref")
+    cover_ref = "original" if frames.get("original") else first_shot.get("visual_ref")
     first_shot["visual_ref"] = cover_ref
     shot = visual_direction(first_shot, profile)
     prompt = redraw_prompt(shot)
