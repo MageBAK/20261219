@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import sys
 
-from .progress import audit, log
+from .progress import audit, log, quiet_output
 from .prompts import get_prompt, build_input, output_schema
 
 OUT = Path("output")
@@ -132,9 +132,10 @@ def analyze():
             from transformers import AutoProcessor, AutoModelForVision2Seq
             torch.set_num_threads(2)
             log(f"ENGINE | loading | SmolVLM-256M-Instruct | repo={VISION_MODEL}")
-            processor = AutoProcessor.from_pretrained(VISION_MODEL)
-            model = AutoModelForVision2Seq.from_pretrained(
-                VISION_MODEL, torch_dtype=torch.float32, use_safetensors=True).eval()
+            with quiet_output():
+                processor = AutoProcessor.from_pretrained(VISION_MODEL)
+                model = AutoModelForVision2Seq.from_pretrained(
+                    VISION_MODEL, torch_dtype=torch.float32, use_safetensors=True).eval()
             for name, image in inputs:
                 try:
                     image = image.copy().convert("RGB")
