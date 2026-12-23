@@ -187,7 +187,7 @@ jobs:
           name: audience-interest-${{ github.run_id }}
           path: |
             shorts_result.json
-            output/all_text_results.txt
+            all_text_results.txt
             z_image_prompts.json
             output/z_image_prompts.json
             short.mp4
