@@ -250,9 +250,12 @@ def metallic_word(text, size, path, *, pop=False, chrome_stops=None):
     glyph = text_mask()
     outer = text_mask(9)
     rim = text_mask(2)
-    if not glyph.getbbox():
+    bbox = glyph.getbbox()
+    if not bbox:
         Image.new("RGBA", (WIDTH, WORD_HEIGHT)).save(path)
         return path
+    g_left, g_top, g_right, g_bottom = bbox
+    glyph_h = max(1, g_bottom - g_top)
 
     # Deep offset shadow, then a broad black outline and a narrow silver rim.
     shadow_alpha = outer.filter(ImageFilter.GaussianBlur(4))
@@ -291,27 +294,23 @@ def metallic_word(text, size, path, *, pop=False, chrome_stops=None):
                              for k in range(3))
         return chrome_stops[-1][1]
 
-    # Map the six reflection stops over the actual glyph bounds, not the
-    # transparent 240px working canvas, so the horizon sits on the lettering.
-    bbox = glyph.getbbox()
-    glyph_top, glyph_bottom = bbox[1], bbox[3]
-    glyph_height = max(1, glyph_bottom - glyph_top)
+    # Map the six reflection stops strictly across the glyph's real bounds.
     pixels = [
-        sample_chrome_rgb(y / max(1, glyph_height - 1)) + (255,)
-        for y in range(glyph_height)
+        sample_chrome_rgb(y / max(1, glyph_h - 1)) + (255,)
+        for y in range(glyph_h)
     ]
-    row = Image.new("RGBA", (1, glyph_height))
+    row = Image.new("RGBA", (1, glyph_h))
     row.putdata(pixels)
-    strip = row.resize((WIDTH, glyph_height))
+    gradient_strip = row.resize((glyph.width, glyph_h))
     gradient = Image.new("RGBA", glyph.size, (0, 0, 0, 0))
-    gradient.paste(strip, (0, glyph_top))
+    gradient.paste(gradient_strip, (0, g_top))
     gradient.putalpha(glyph)
     result = Image.alpha_composite(result, gradient)
 
-    # A translucent specular coating across the upper 35% of the glyph bounds.
+    # Apply the specular glass coating only to the upper 38% of the glyph.
     glint_clip = Image.new("L", glyph.size, 0)
     ImageDraw.Draw(glint_clip).rectangle(
-        (0, glyph_top, WIDTH, glyph_top + round(glyph_height * 0.35)),
+        (0, g_top, glyph.width, g_top + round(glyph_h * 0.38)),
         fill=255)
     glint_alpha = ImageChops.multiply(glyph, glint_clip).point(
         lambda a: round(a * 0.35))
