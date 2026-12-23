@@ -228,7 +228,69 @@ Every prompt MUST begin verbatim with common_style, then follow this order: came
 Vary camera angles and poses across the seven images. Keep identity, anatomy, clothing, colors and setting consistent. Keep every head and face complete, unobstructed and fully inside frame.
 Preserve grounded story facts. Invent no identities, props, relationships, dialogue, events or unsupported reactions.
 End every prompt with this exact phrase: "uncropped full-frame subjects, crisp lines, zero text, zero subtitles, zero UI overlays."
-Return common_style, character_anchors, and a prompts array with exactly seven entries in the exact key order scene_1, scene_2, scene_3, scene_4, scene_5, scene_6, thumbnail. Each entry contains key and prompt. def prepare(prompts, directory, interest=None, visual=None, story=None):
+Return common_style, character_anchors, and a prompts array with exactly seven entries in the exact key order scene_1, scene_2, scene_3, scene_4, scene_5, scene_6, thumbnail. Each entry contains key and prompt. Verify all seven prompts and return valid JSON only."""
+
+BATCH_PROMPT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "common_style": {"type": "string"},
+        "character_anchors": ANCHOR_SCHEMA["properties"]["character_anchors"],
+        "prompts": {
+            "type": "array", "minItems": 7, "maxItems": 7,
+            "items": {"type": "object", "properties": {
+                "key": {"type": "string", "enum": PROMPT_KEYS},
+                "prompt": {"type": "string"},
+            }, "required": ["key", "prompt"], "additionalProperties": False},
+        },
+    },
+    "required": ["common_style", "character_anchors", "prompts"],
+    "additionalProperties": False,
+}
+
+
+def _call_json_endpoint(system_prompt, user_payload, schema, max_tokens=MAX_TOKENS_8K_SAFE):
+    """Make one structured-output request to the already-running Qwen server."""
+    properties = schema.get("properties", {})
+    schema_name = ("visual_prompt_batch" if "prompts" in properties else
+                   "visual_bible" if "character_anchors" in properties else "single_image_prompt")
+    response = requests.post(URL + "/v1/chat/completions", timeout=900, json=dict(
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+        ],
+        temperature=0.2, top_p=0.85, repeat_penalty=1.05,
+        max_tokens=max_tokens, stream=False,
+        response_format={"type": "json_schema", "json_schema": {
+            "name": schema_name, "strict": True, "schema": schema,
+        }},
+    ))
+    response.raise_for_status()
+    content = response.json()["choices"][0]["message"]["content"]
+    result = json.loads(content)
+    if not isinstance(result, dict):
+        raise ValueError("structured model response is not an object")
+    return result
+
+
+def _word_count(value):
+    return len(str(value or "").split())
+
+
+def _shot_spec(key, index, prompts, shots, story):
+    if index < len(shots) and isinstance(shots[index], dict):
+        return shots[index]
+    if key == "thumbnail":
+        return {
+            "role": "vertical_cover_thumbnail",
+            "title": story.get("title", ""),
+            "banner": story.get("banner", {}),
+            "instruction": "Independent cover composition; feature primary source characters prominently and leave clean upper space for title overlay.",
+            "fallback_reference": prompts[index],
+        }
+    return {"role": key, "fallback_reference": prompts[index]}
+
+
+def prepare(prompts, directory, interest=None, visual=None, story=None):
     """Expand all seven image prompts in one structured model request."""
     import tempfile
     directory = Path(directory)
@@ -245,13 +307,11 @@ Return common_style, character_anchors, and a prompts array with exactly seven e
     def brief(value, limit):
         return json.dumps(value, ensure_ascii=False, separators=(",", ":"))[:limit]
 
-    shot_specs = []
-    for index, key in enumerate(PROMPT_KEYS):
-        shot_specs.append({
-            "key": key,
-            "shot_spec": _shot_spec(key, index, prompts, shots, story),
-            "fallback_reference": str(prompts[index] or "").strip(),
-        })
+    shot_specs = [{
+        "key": key,
+        "shot_spec": _shot_spec(key, index, prompts, shots, story),
+        "fallback_reference": str(prompts[index] or "").strip(),
+    } for index, key in enumerate(PROMPT_KEYS)]
     payload = {
         "02_interest": brief(interest, 1300),
         "03_visual": brief(visual, 4200),
@@ -263,7 +323,6 @@ Return common_style, character_anchors, and a prompts array with exactly seven e
         }, 1800),
         "shot_specs": shot_specs,
     }
-
     record = {
         "common_style": "",
         "character_anchors": [],
