@@ -133,6 +133,7 @@ jobs:
         id: build-server
         if: steps.build-cache.outputs.cache-hit != 'true' || steps.validate-build-cache.outcome == 'failure'
         run: |
+          rm -rf llama-build
           python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DCMAKE_BUILD_TYPE=Release
           python -m shorts.ops run "Compile llama-server" -- cmake --build llama-build --target llama-server -j 4
 
