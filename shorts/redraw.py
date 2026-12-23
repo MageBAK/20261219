@@ -129,12 +129,10 @@ def generate(scenes, output):
     audit("prompt_batch", fallback_used=record.get("fallback_used"), fallback_keys=missing)
     pipe = generator = None
     result = frame = None
-    embeds = None
     try:
         with activity("Z-Image / loading generation model"):
             pipe, generator = load_pipeline()
         log("ENGINE | Z-Image-Turbo ready | generation stage")
-        last_good_frame = None
         for index, shot in enumerate(all_scenes, 1):
             is_cover = index > len(story_scenes)
             seed = 7001 if is_cover else 42 + index
@@ -158,27 +156,12 @@ def generate(scenes, output):
                 if frame.size != NATIVE:
                     raise RuntimeError(f"{stage} expected native {NATIVE}, got {frame.size}")
                 _save_frame(frame, directory, index, is_cover)
-                last_good_frame = frame.copy()
                 seconds = round(time.monotonic()-started, 2)
                 audit("sd_result", stage=stage, status="generated", native_size=list(frame.size),
                       seconds=seconds, **memory_snapshot())
                 log(f"IMAGES | {stage} | text2img | {frame.size} | {seconds}s")
             except Exception as exc:
-                log(f"WARN | {stage} generation failed | {type(exc).__name__}: {str(exc)[:240]}")
-                if last_good_frame is not None:
-                    recovery = last_good_frame.copy()
-                    recovery_source = "previous_successful_cut"
-                else:
-                    recovery = _emergency_background()
-                    recovery_source = "emergency_background"
-                _save_frame(recovery, directory, index, is_cover)
-                audit("sd_result", stage=stage, status="recovered",
-                      recovery_source=recovery_source, error=type(exc).__name__,
-                      native_size=list(recovery.size), seconds=round(time.monotonic()-started, 2))
-                log(f"WARN | {stage} | recovered | source={recovery_source}")
-                if last_good_frame is None:
-                    last_good_frame = recovery.copy()
-                del recovery
+                raise RuntimeError(f"{stage} generation failed: {exc}") from exc
             finally:
                 if result is not None:
                     del result
