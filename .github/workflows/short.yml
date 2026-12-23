@@ -180,7 +180,8 @@ jobs:
         id: build-server
         if: steps.validate-build-cache.outputs.valid != 'true'
         run: |
-          rm -rf llama-build
+          # Keep restored CMake state and object files for incremental compilation.
+          # The cache key already pins the llama.cpp revision and CPU build variant.
           python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DCMAKE_BUILD_TYPE=Release
           python -m shorts.ops run "Compile llama-server" -- cmake --build llama-build --target llama-server -j 4
 
