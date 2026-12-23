@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import overlays
 from .fonts import FONT_DIR, font_path
-from .progress import log, activity
+from .progress import log, activity, audit
 from .music import create_bed
 from .musicgen import generate_music
 from .effects import create_effects
@@ -535,11 +535,41 @@ def render(narration, plan, images, output, category=24):
             else:
                 filters += (f"[2:v]{hook_filter}[hook_layer];"
                             f"[plate][hook_layer]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
-            run("ffmpeg", "-y", "-loglevel", "error", "-i", images / f"{i+1:02d}.png",
-                "-i", plate, "-loop", "1", "-framerate", str(FPS), "-i", hook, *incoming,
-                "-filter_complex_threads", "4", "-filter_complex", filters,
-                "-map", "[out]", "-frames:v", str(frame_count), "-an", "-c:v", "libx264",
-                "-preset", "veryfast", "-crf", "14", "-threads", "4", clip)
+            scene_image = images / f"{i+1:02d}.png"
+            try:
+                run("ffmpeg", "-y", "-loglevel", "error", "-i", scene_image,
+                    "-i", plate, "-loop", "1", "-framerate", str(FPS), "-i", hook, *incoming,
+                    "-filter_complex_threads", "4", "-filter_complex", filters,
+                    "-map", "[out]", "-frames:v", str(frame_count), "-an", "-c:v", "libx264",
+                    "-preset", "veryfast", "-crf", "14", "-threads", "4", clip)
+                if not clip.is_file() or clip.stat().st_size <= 0:
+                    raise RuntimeError("Primary scene encode produced no clip")
+                audit("scene_encode", stage=f"scene_{i+1}", status="generated",
+                      frames=frame_count, clip_bytes=clip.stat().st_size)
+            except Exception as exc:
+                log(f"WARN | scene {i+1} primary encode failed | {type(exc).__name__}: {str(exc)[:220]}")
+                audit("scene_encode", stage=f"scene_{i+1}", status="fallback",
+                      error=type(exc).__name__, frames=frame_count)
+                # Retry only this scene with a low-complexity static-frame path.
+                # The original image, caption timeline and scene duration remain unchanged.
+                fallback_graph = (
+                    "[0:v]scale=1080:1920:flags=lanczos,setsar=1[base];"
+                    "[base][1:v]overlay=eof_action=repeat[plated];"
+                    f"[plated][2:v]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]"
+                )
+                run("ffmpeg", "-y", "-loglevel", "error",
+                    "-loop", "1", "-framerate", str(FPS), "-i", scene_image,
+                    "-loop", "1", "-framerate", str(FPS), "-i", plate,
+                    "-loop", "1", "-framerate", str(FPS), "-i", hook,
+                    "-filter_complex_threads", "2", "-filter_complex", fallback_graph,
+                    "-map", "[out]", "-frames:v", str(frame_count), "-an",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                    "-threads", "2", clip)
+                if not clip.is_file() or clip.stat().st_size <= 0:
+                    raise RuntimeError(f"Scene {i+1} fallback encode produced no clip")
+                audit("scene_encode", stage=f"scene_{i+1}", status="recovered",
+                      recovery="static_frame", frames=frame_count, clip_bytes=clip.stat().st_size)
+                log(f"WARN | scene {i+1} recovered with static-frame encoding")
             clips.append(clip)
         listing = tmp / "clips.txt"
         listing.write_text("".join(f"file '{p.name}'\n" for p in clips))
