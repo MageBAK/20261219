@@ -70,14 +70,14 @@ def synthesize_piper(text, output, category=None):
         cursor = 0.0
         with wave.open(str(output), "wb") as wav:
             initialized = False
-            for match in re.finditer(r"[^.!?]+(?:[.!?]+|$)\\s*", text):
+            for match in re.finditer(r"[^.!?]+(?:[.!?]+|$)\s*", text):
                 sentence = match.group().strip()
                 if not sentence:
                     continue
                 chunks = list(voice.synthesize(sentence, syn_config=settings))
                 if not chunks:
                     continue
-                words = list(re.finditer(r"\\S+", sentence))
+                words = list(re.finditer(r"\S+", sentence))
                 seconds = 0.0
                 for chunk in chunks:
                     if not initialized:
