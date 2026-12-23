@@ -175,6 +175,11 @@ jobs:
           SHORTS_ALIGN_WORDS: '1'
         run: python -u -m shorts.creative_video render
 
+      - name: Build unified text and performance report
+        if: always()
+        continue-on-error: true
+        run: python -m shorts.export_report
+
       - name: Upload API data and thumbnail
         if: always()
         uses: actions/upload-artifact@v6
@@ -182,6 +187,9 @@ jobs:
           name: audience-interest-${{ github.run_id }}
           path: |
             shorts_result.json
+            output/all_text_results.txt
+            z_image_prompts.json
+            output/z_image_prompts.json
             short.mp4
             speech.wav
             background.wav
