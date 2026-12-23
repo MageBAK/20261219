@@ -78,7 +78,8 @@ jobs:
         env:
           LLAMA_REF: ${{ vars.LLAMA_REF || 'master' }}
         run: |
-          sha=$(git ls-remote https://github.com/ggml-org/llama.cpp.git "$LLAMA_REF" | awk 'NR == 1 {print $1}')
+          refs=$(git ls-remote https://github.com/ggml-org/llama.cpp.git "refs/heads/$LLAMA_REF" "refs/tags/$LLAMA_REF" "refs/tags/$LLAMA_REF^{}")
+          sha=$(printf '%s\n' "$refs" | awk '$2 ~ /\\^\\{\\}$/ {peeled=$1} $2 !~ /\\^\\{\\}$/ {plain=$1} END {print peeled != "" ? peeled : plain}')
           echo "$sha" | grep -Eq '^[0-9a-f]{40}$'
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Resolved llama.cpp $LLAMA_REF to $sha"
@@ -135,6 +136,7 @@ jobs:
         with:
           path: llama.cpp
           key: llama-cpp-source-${{ runner.os }}-${{ steps.revision.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-v4
+
       - name: Restore llama-server build
         id: build-cache
         uses: actions/cache/restore@v5
@@ -173,6 +175,7 @@ jobs:
         with:
           path: llama-build
           key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-cpu-v3
+
       - name: Restore Qwen
         id: qwen-cache
         uses: actions/cache/restore@v5
