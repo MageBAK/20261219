@@ -60,7 +60,7 @@ NARRATION CONTRACT — satisfy every line before returning:
   pronounceable names, no URLs, handles, abbreviations that must be spelled out, or symbol-heavy text.
 - Never invent facts, names, dates, platforms, motives, causes, outcomes or audience consensus.
   Preserve the source's exact subject, actor-target relationship, numbers and negation.
-- Never describe colors, lighting, backdrops, scenery, camera angles, framing, composition or image appearance.
+- Never describe colors, lighting, backdrops, scenery, camera angles, framing, composition or image appearance.\nNever narrate a character's face, hair, headwear, body shape, species, clothing, outfit or dress. Visual observations are exclusively for image direction, not spoken narration. Do not turn a VLM description or visible costume into a factual story sentence.
 - Never copy the raw source title, trailer subtitle, announcement headline or instruction text.
 
 SIX ROLE PURPOSES:
