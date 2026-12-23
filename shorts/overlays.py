@@ -227,88 +227,93 @@ def outro_sequence(directory, lead_frames, count):
 
 
 def metallic_word(text, size, path, *, pop=False):
-    """Create one transparent Anton word plate with a continuous steel gradient."""
+    """Create a transparent chrome-coated Anton word plate with a double rim."""
     from PIL import ImageChops, ImageFilter
 
     font = face(size)
-    canvas_size = (WIDTH, 240)
     scale = ACTIVE_WORD["pop_scale"] if pop else 1.0
-    mask = Image.new("L", canvas_size, 0)
-    draw = ImageDraw.Draw(mask)
-    stroke = 8
-    draw.text((WIDTH//2, 120), text, font=font, anchor="mm", fill=255,
-              stroke_width=stroke, stroke_fill=255)
-    if pop:
-        mask = mask.resize((round(WIDTH*scale), round(240*scale)), Image.Resampling.LANCZOS)
-        pop_canvas = Image.new("L", (WIDTH, round(240*scale)), 0)
-        pop_canvas.paste(mask, ((WIDTH-mask.width)//2, 0))
-        mask = pop_canvas
-    bbox = mask.getbbox()
-    if not bbox:
+    canvas_size = (WIDTH, 240)
+
+    def text_mask(stroke_width=0):
+        layer = Image.new("L", canvas_size, 0)
+        ImageDraw.Draw(layer).text(
+            (WIDTH//2, 120), text, font=font, anchor="mm",
+            fill=255, stroke_width=stroke_width, stroke_fill=255)
+        if not pop:
+            return layer
+        scaled = layer.resize(
+            (round(WIDTH*scale), round(240*scale)), Image.Resampling.LANCZOS)
+        target = Image.new("L", (WIDTH, round(240*scale)), 0)
+        target.paste(scaled, ((WIDTH-scaled.width)//2, 0))
+        return target
+
+    glyph = text_mask()
+    outer = text_mask(9)
+    rim = text_mask(2)
+    if not glyph.getbbox():
         Image.new("RGBA", (WIDTH, WORD_HEIGHT)).save(path)
         return path
-    # Build glyph fill separately from the expanded outline.
-    glyph = Image.new("L", canvas_size, 0)
-    gd = ImageDraw.Draw(glyph)
-    gd.text((WIDTH//2, 120), text, font=font, anchor="mm", fill=255)
-    if pop:
-        glyph = glyph.resize((round(WIDTH*scale), round(240*scale)), Image.Resampling.LANCZOS)
-        expanded = Image.new("L", mask.size, 0)
-        expanded.paste(glyph, ((mask.width-glyph.width)//2, (mask.height-glyph.height)//2))
-        glyph = expanded
-    else:
-        expanded = Image.new("L", canvas_size, 0)
-        ImageDraw.Draw(expanded).text((WIDTH//2, 120), text, font=font, anchor="mm",
-                                     fill=255, stroke_width=stroke, stroke_fill=255)
-        mask = expanded
 
-    # Black outline is the difference between the expanded mask and glyph.
-    outline = ImageChops.subtract(mask, glyph)
-    shadow = Image.new("RGBA", mask.size, (0, 0, 0, 0))
-    shadow_alpha = mask.filter(ImageFilter.GaussianBlur(4))
-    shifted = Image.new("L", mask.size, 0)
+    # Deep offset shadow, then a broad black outline and a narrow silver rim.
+    shadow_alpha = outer.filter(ImageFilter.GaussianBlur(4))
+    shifted = Image.new("L", outer.size, 0)
     shifted.paste(shadow_alpha, (0, 7))
-    shadow.putalpha(shifted.point(lambda a: round(a * 0.85)))
+    shadow = Image.new("RGBA", outer.size, (0, 0, 0, 0))
+    shadow.putalpha(shifted.point(lambda a: round(a * 0.88)))
     result = shadow
-    outline_layer = Image.new("RGBA", mask.size, (0, 0, 0, 0))
-    outline_layer.putalpha(outline)
-    result = Image.alpha_composite(result, outline_layer)
 
-    # Continuous top-white to bottom-steel gradient clipped to the glyph.
-    height = mask.height
-    stops = ((0.0, (255,255,255)), (0.38, (255,255,255)),
-             (0.68, (203,210,220)), (1.0, (110,119,133)))
-    gradient = Image.new("RGBA", mask.size, (0,0,0,0))
-    pixels = []
-    for y in range(height):
-        p = y / max(1, height-1)
-        left, right = next(((a,b) for (a,_),(b,_) in zip(stops,stops[1:]) if a <= p <= b), (0.68,1.0))
-        c1 = next(c for x,c in stops if x == left)
-        c2 = next(c for x,c in stops if x == right)
-        t = (p-left)/max(1e-9,right-left)
-        pixels.append(tuple(round(c1[k] + (c2[k]-c1[k])*t) for k in range(3)) + (255,))
-    row = Image.new("RGBA", (1,height))
+    black_outline = ImageChops.subtract(outer, glyph)
+    black_layer = Image.new("RGBA", outer.size, (0, 0, 0, 255))
+    black_layer.putalpha(black_outline)
+    result = Image.alpha_composite(result, black_layer)
+
+    silver_rim = ImageChops.subtract(rim, glyph)
+    rim_layer = Image.new("RGBA", rim.size, (245, 248, 255, 255))
+    rim_layer.putalpha(silver_rim)
+    result = Image.alpha_composite(result, rim_layer)
+
+    # Chrome horizon reflection: sharp white highlights around a dark steel band.
+    chrome_stops = (
+        (0.00, (255, 255, 255)),
+        (0.24, (208, 218, 232)),
+        (0.47, (255, 255, 255)),
+        (0.52, (34, 42, 54)),
+        (0.76, (132, 148, 170)),
+        (1.00, (236, 243, 252)),
+    )
+
+    def sample_chrome_rgb(pos):
+        for (p0, c0), (p1, c1) in zip(chrome_stops, chrome_stops[1:]):
+            if p0 <= pos <= p1:
+                ratio = (pos - p0) / max(1e-6, p1 - p0)
+                return tuple(round(c0[k] + (c1[k] - c0[k]) * ratio)
+                             for k in range(3))
+        return chrome_stops[-1][1]
+
+    height = glyph.height
+    pixels = [sample_chrome_rgb(y / max(1, height - 1)) + (255,)
+              for y in range(height)]
+    row = Image.new("RGBA", (1, height))
     row.putdata(pixels)
-    gradient = row.resize(mask.size)
-    gradient.putalpha(ImageChops.multiply(glyph, mask))
+    gradient = row.resize(glyph.size)
+    gradient.putalpha(glyph)
     result = Image.alpha_composite(result, gradient)
 
-    # Narrow top bevel highlight, clipped to the upper glyph edge.
-    highlight = Image.new("L", mask.size, 0)
-    highlight.paste(glyph.filter(ImageFilter.FIND_EDGES), (0,0))
-    highlight = highlight.filter(ImageFilter.GaussianBlur(0.5))
-    top_clip = Image.new("L", mask.size, 0)
-    ImageDraw.Draw(top_clip).rectangle((0,0,WIDTH,round(height*0.18)), fill=255)
-    highlight = ImageChops.multiply(highlight, top_clip)
-    hi = Image.new("RGBA", mask.size, (255,255,255,0))
-    hi.putalpha(highlight)
-    result = Image.alpha_composite(result, hi)
-    # Both states must have the same dimensions and baseline for image2.
+    # A translucent specular coating across the upper 35% of each glyph.
+    glint_clip = Image.new("L", glyph.size, 0)
+    ImageDraw.Draw(glint_clip).rectangle(
+        (0, 0, WIDTH, round(height * 0.35)), fill=255)
+    glint_alpha = ImageChops.multiply(glyph, glint_clip).point(
+        lambda a: round(a * 0.35))
+    glint = Image.new("RGBA", glyph.size, (255, 255, 255, 0))
+    glint.putalpha(glint_alpha)
+    result = Image.alpha_composite(result, glint)
+
+    # Keep normal and pop plates on the same output canvas and baseline.
     plate = Image.new("RGBA", (WIDTH, WORD_HEIGHT))
     plate.paste(result, (0, (WORD_HEIGHT - result.height) // 2))
     plate.save(path, compress_level=1)
     return path
-
 
 def word_overlay_assets(words, directory):
     """Create only one normal/pop PNG pair per distinct displayed word and font size."""
