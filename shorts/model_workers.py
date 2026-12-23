@@ -214,7 +214,11 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
             result = batch(payload)
             if isinstance(result, dict):
                 data = result
-    except (OSError, RuntimeError, ValueError, KeyError, IndexError, TypeError) as exc:
+    except ValueError:
+        # A malformed or out-of-contract 7-prompt response must not silently
+        # downgrade to the legacy short prompts.
+        raise
+    except (OSError, RuntimeError, KeyError, IndexError, TypeError) as exc:
         log(f"WARN | image prompt expansion unavailable | {type(exc).__name__}; using original prompts")
     style = data.get("common_style")
     style = style.strip().rstrip(".") if isinstance(style, str) else ""
@@ -228,8 +232,13 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
         if style and style.casefold() not in text.casefold():
             text = f"{style}. {text}"
         expanded.append(text)
+    word_counts = {key: len(str(value).split()) for key, value in zip(PROMPT_KEYS, expanded)}
+    if not missing and any(not 110 <= count <= 150 for count in word_counts.values()):
+        raise ValueError("Expanded image prompt contract failed: " + str(word_counts))
     record = dict(common_style=style, character_anchors=data.get("character_anchors", []),
-                  fallback_used=bool(missing), fallback_keys=missing, **dict(zip(PROMPT_KEYS, expanded)))
+                  prompt_word_counts=word_counts, fallback_used=bool(missing),
+                  fallback_keys=missing, **dict(zip(PROMPT_KEYS, expanded)))
+    log("IMAGE PROMPTS | " + " | ".join(f"{key}={count}w" for key, count in word_counts.items()))
     (Path(directory)/"z_image_prompts.json").write_text(
         json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
