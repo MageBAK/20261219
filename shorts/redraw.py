@@ -7,7 +7,7 @@ from pathlib import Path
 
 SD_MODEL = "Tongyi-MAI/Z-Image-Turbo"
 from .images import finish_portrait, memory_snapshot
-from .progress import audit, log, artifact_read
+from .progress import audit, log, activity, artifact_read
 
 NATIVE = (720, 1280)
 STEPS = 9
@@ -86,10 +86,11 @@ def generate(scenes, output):
     directory.mkdir(parents=True, exist_ok=True)
     audit("source_scene_frames", reference_used=False, generation="text2img",
           frames=[], cover_separate=True)
-    prompts, embeds = prepare([redraw_prompt(s) for s in all_scenes], directory,
-                              _load_json_safe("interest_analysis.json"),
-                              _load_json_safe("creative_visuals.json"),
-                              _load_json_safe("creative_story.json"))
+    with activity("Z-Image / prompt expansion and text encoding"):
+        prompts, embeds = prepare([redraw_prompt(s) for s in all_scenes], directory,
+                                  _load_json_safe("interest_analysis.json"),
+                                  _load_json_safe("creative_visuals.json"),
+                                  _load_json_safe("creative_story.json"))
     try:
         record = json.loads((directory / "z_image_prompts.json").read_text(encoding="utf-8"))
         if not isinstance(record, dict):
@@ -98,7 +99,8 @@ def generate(scenes, output):
         record = {}
     missing = record.get("fallback_keys")
     audit("prompt_batch", fallback_used=record.get("fallback_used"), fallback_keys=missing)
-    pipe, generator = load_pipeline()
+    with activity("Z-Image / loading generation model"):
+        pipe, generator = load_pipeline()
     for index, shot in enumerate(all_scenes, 1):
         is_cover = index > len(story_scenes)
         seed = 7001 if is_cover else 42 + index
@@ -110,8 +112,10 @@ def generate(scenes, output):
               width=NATIVE[0], height=NATIVE[1],
               steps=STEPS, guidance_scale=0.0, independent_cover=is_cover)
         started = time.monotonic()
-        result = pipe(prompt_embeds=[embeds[index-1]], width=NATIVE[0], height=NATIVE[1],
-                      num_inference_steps=STEPS, guidance_scale=0.0, generator=generator(seed))
+        log(f"IMAGE | {stage} | generating | seed={seed} | {NATIVE[0]}x{NATIVE[1]}")
+        with activity(f"Z-Image / {stage}"):
+            result = pipe(prompt_embeds=[embeds[index-1]], width=NATIVE[0], height=NATIVE[1],
+                          num_inference_steps=STEPS, guidance_scale=0.0, generator=generator(seed))
         if getattr(result, "nsfw_content_detected", None) and any(result.nsfw_content_detected):
             raise RuntimeError(f"Image safety filter rejected {stage}")
         frame = result.images[0]
