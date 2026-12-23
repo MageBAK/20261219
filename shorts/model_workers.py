@@ -275,15 +275,19 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
     final_prompts = []
 
     with server("models/qwen.gguf"):
+        def brief(value, limit):
+            return json.dumps(value, ensure_ascii=False, separators=(",", ":"))[:limit]
+
+        # Keep the anchor request bounded for the 8K server context.
         bible_payload = {
-            "02_interest": json.loads(json.dumps(interest, ensure_ascii=False)) if interest else {},
-            "03_visual": json.loads(json.dumps(visual, ensure_ascii=False)) if visual else {},
-            "04_story": {
+            "02_interest": brief(interest, 1300),
+            "03_visual": brief(visual, 4200),
+            "04_story": brief({
                 "title": story.get("title", ""),
                 "narration": story.get("narration", ""),
                 "banner": story.get("banner", {}),
                 "shots": shots,
-            },
+            }, 1800),
         }
         try:
             bible = _call_json_endpoint(
