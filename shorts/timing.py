@@ -331,7 +331,7 @@ def prepare_speech(narration, output, category=None, target_seconds=None):
     if wav.exists() and timing:
         try:
             data = timing
-            if (data.get("voice_version") == "piper-v2-fast" and data["narration"] == narration
+            if (data.get("voice_version") == "piper-v3-natural" and data["narration"] == narration
                     and str(data["category"]) == str(category)
                     and data.get("target_seconds") == target_seconds):
                 return wav, data["words"], float(data["duration"])
@@ -368,7 +368,7 @@ def prepare_speech(narration, output, category=None, target_seconds=None):
         fitted.replace(wav)
         factor = float(target_seconds) / duration
         words = [dict(word, start=word['start'] * factor, end=word['end'] * factor) for word in words]
-        log('AUDIO | duration fit | ' + format(duration, '.2f') + 's -> ' + format(target_seconds, '.2f') + 's')
+        log('AUDIO | duration fit | ' + format(duration, '.2f') + 's -> ' + format(target_seconds, '.2f') + 's | atempo=' + format(tempo, '.3f') + 'x')
         duration = float(target_seconds)
     timing_source = 'tts'
     if engine == "piper" and os.environ.get("SHORTS_ALIGN_WORDS") == "1":
@@ -377,6 +377,6 @@ def prepare_speech(narration, output, category=None, target_seconds=None):
         except Exception as exc:
             log(f"WARN | Whisper alignment unavailable ({type(exc).__name__}), using TTS timing")
         log("ALIGNMENT | " + timing_source)
-    artifact_write("speech_timing.json", {"timing_source": timing_source, "voice_version": "piper-v2-fast", "engine": engine, "narration": narration, "category": category, "duration": duration, "target_seconds": target_seconds, "words": words}, inputs={"narration": narration, "category": category, "target_seconds": target_seconds})
+    artifact_write("speech_timing.json", {"timing_source": timing_source, "voice_version": "piper-v3-natural", "engine": engine, "narration": narration, "category": category, "duration": duration, "target_seconds": target_seconds, "words": words}, inputs={"narration": narration, "category": category, "target_seconds": target_seconds})
     log(f"AUDIO | ready | {duration:.2f}s | {len(words)} words")
     return wav, words, duration
