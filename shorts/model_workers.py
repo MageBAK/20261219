@@ -345,3 +345,24 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
         import torch
         embeds = torch.load(dst, map_location="cpu", weights_only=True)
     return final_prompts, embeds
+
+
+def pipeline():
+    import torch
+    from diffusers import GGUFQuantizationConfig, ZImageTransformer2DModel, ZImagePipeline
+    from huggingface_hub import hf_hub_download
+
+    repo = "Tongyi-MAI/Z-Image-Turbo"
+    path = hf_hub_download("unsloth/Z-Image-Turbo-GGUF", "z-image-turbo-Q3_K_M.gguf")
+    cpu_bf16_supported = getattr(getattr(torch, "cpu", None), "_is_avx512_bf16_supported", None)
+    dtype = torch.bfloat16 if callable(cpu_bf16_supported) and cpu_bf16_supported() else torch.float32
+    log(f"ENGINE | loading | Z-Image-Turbo | GGUF Q3_K_M | repo=unsloth/Z-Image-Turbo-GGUF | compute={str(dtype).replace('torch.', '')}")
+    model = ZImageTransformer2DModel.from_single_file(
+        path, config=repo, subfolder="transformer",
+        quantization_config=GGUFQuantizationConfig(compute_dtype=dtype), torch_dtype=dtype,
+    )
+    pipe = ZImagePipeline.from_pretrained(
+        repo, transformer=model, text_encoder=None, tokenizer=None, torch_dtype=dtype,
+    )
+    # Low-resolution inference does not need VAE tiling; avoid its extra tile overhead.
+    return pipe, lambda seed: torch.Generator().manual_seed(seed)
