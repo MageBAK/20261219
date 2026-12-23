@@ -73,7 +73,6 @@ jobs:
 
       - name: Install system tools
         id: install-system
-        continue-on-error: true
         run: |
           python -m shorts.ops run "System package index" -- sudo apt-get update
           python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends fonts-dejavu-core cmake build-essential ffmpeg espeak-ng libespeak-ng1 tesseract-ocr
@@ -89,7 +88,6 @@ jobs:
 
       - name: Download shallow llama.cpp source
         id: download-llama
-        continue-on-error: true
         if: steps.llama-source-cache.outputs.cache-hit != 'true'
         env:
           LLAMA_REF: ${{ vars.LLAMA_REF || 'master' }}
@@ -128,7 +126,6 @@ jobs:
 
       - name: Build llama-server
         id: build-server
-        continue-on-error: true
         if: steps.build-cache.outputs.cache-hit != 'true' && steps.revision.outputs.sha != 'unavailable'
         run: |
           python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DCMAKE_BUILD_TYPE=Release
