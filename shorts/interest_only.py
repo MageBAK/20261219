@@ -273,7 +273,9 @@ def analyze():
 
     if not report["format_fallback"]:
         artifact_write("interest_cache.json", {"fingerprint": key}, stage_name="02_interest")
-    audit("interest_only_result", report=report, comments_analyzed=len(selected), comments_collected=len(comments))
+    audit("interest_only_result", report=report, comments_analyzed=len(selected), comments_collected=len(comments),
+          facts_candidates=len(facts_raw), facts_accepted=len(facts),
+          audience_candidates=len(claims_raw), audience_accepted=len(claims))
     log("INTEREST | " + (point or "null"))
 
 
