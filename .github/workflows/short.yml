@@ -84,13 +84,15 @@ jobs:
         id: validate-llama-source
         if: steps.llama-source-cache.outputs.cache-hit == 'true'
         run: |
-          test -f llama.cpp/CMakeLists.txt
-          test -f llama.cpp/.source-revision
-          grep -Eq '^[0-9a-f]{40}$' llama.cpp/.source-revision
+          if test -f llama.cpp/CMakeLists.txt && test -f llama.cpp/.source-revision && grep -Eq '^[0-9a-f]{40}$' llama.cpp/.source-revision; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Download shallow llama.cpp source
         id: download-llama
-        if: steps.llama-source-cache.outputs.cache-hit != 'true' || steps.validate-llama-source.outcome == 'failure'
+        if: steps.llama-source-cache.outputs.cache-hit != 'true' || steps.validate-llama-source.outputs.valid != 'true'
         env:
           LLAMA_REF: ${{ vars.LLAMA_REF || 'master' }}
         run: |
@@ -132,12 +134,15 @@ jobs:
         id: validate-build-cache
         if: steps.build-cache.outputs.cache-hit == 'true'
         run: |
-          test -x llama-build/bin/llama-server
-          llama-build/bin/llama-server --version
+          if test -x llama-build/bin/llama-server && llama-build/bin/llama-server --version >/dev/null 2>&1; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build llama-server
         id: build-server
-        if: steps.build-cache.outputs.cache-hit != 'true' || steps.validate-build-cache.outcome == 'failure'
+        if: steps.build-cache.outputs.cache-hit != 'true' || steps.validate-build-cache.outputs.valid != 'true'
         run: |
           rm -rf llama-build
           python -m shorts.ops run "Configure llama.cpp" -- cmake -S llama.cpp -B llama-build -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DCMAKE_BUILD_TYPE=Release
@@ -166,12 +171,15 @@ jobs:
         id: validate-qwen-cache
         if: steps.qwen-cache.outputs.cache-hit == 'true'
         run: |
-          test "$(head -c 4 models/qwen.gguf)" = GGUF
-          echo "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e  models/qwen.gguf" | sha256sum -c -
+          if test "$(head -c 4 models/qwen.gguf 2>/dev/null)" = GGUF && echo "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e  models/qwen.gguf" | sha256sum -c - >/dev/null 2>&1; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Download Qwen
         id: download-qwen
-        if: steps.qwen-cache.outputs.cache-hit != 'true' || steps.validate-qwen-cache.outcome == 'failure'
+        if: steps.qwen-cache.outputs.cache-hit != 'true' || steps.validate-qwen-cache.outputs.valid != 'true'
         run: |
           echo "Downloading Qwen3-4B-Instruct-2507 Q4_K_M"
           curl -fsSL --retry 3 \
