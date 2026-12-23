@@ -60,12 +60,12 @@ def plan():
     plan.update(top_hook=" ".join(rows), hook_lines=rows, fit_speech=True)
     if directed:
         # The 30-second deliverable includes the complete narration; no extra end card.
-        plan.update(outro_seconds=0.0, directed_segments=segments, narration_target_seconds=30.0)
+        plan.update(outro_seconds=0.0, directed_segments=segments, narration_target_seconds=None, narration_playback_speed=1.1)
     result = {"narration": story["narration"], "title": story["title"],
               "category_id": (source.get("snippet") or {}).get("categoryId", "24"), "plan": plan}
     artifact_write("video_plan.json", result)
     audit("video_scene_plan", **result)
-    log(f"VIDEO PLAN | {len(segments)} narration-aligned scenes | source narration=about 40s | fitted speech=30.0s | outro=0.0s")
+    log(f"VIDEO PLAN | {len(segments)} narration-aligned scenes | speech playback=1.10x | outro=0.0s")
 
 
 def render_video():
@@ -81,7 +81,7 @@ def render_video():
     for intermediate in (OUT / "thumbnail_native.png", OUT / "thumbnail_scene.png", *OUT.glob("scene_native_*.png")):
         intermediate.unlink(missing_ok=True)
     target = data["plan"].get("narration_target_seconds")
-    prepare_speech(data["narration"], OUT, category, target_seconds=target)
+    prepare_speech(data["narration"], OUT, category, target_seconds=target, playback_speed=data["plan"].get("narration_playback_speed", 1.0))
     timing = artifact_read("speech_timing.json", {})
     if timing.get("engine") == "silent":
         raise RuntimeError("Speech synthesis failed")
