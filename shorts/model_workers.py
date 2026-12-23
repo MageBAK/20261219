@@ -466,23 +466,27 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
                 needs_repair = any(count < 495 or count > 510 for count in counts.values())
                 if not needs_repair:
                     break
-                repair = _call_json_endpoint(
-                    PROMPT_REPAIR_SYSTEM,
-                    {
-                        "common_style": style_prefix,
-                        "character_anchors": record["character_anchors"],
-                        "source_visual_evidence": payload["03_visual"],
-                        "shot_specs": shot_specs,
-                        "tokenizer": "Tongyi-MAI/Z-Image-Turbo/tokenizer",
-                        "target_tokens_including_special_tokens": [495, 505],
-                        "safe_maximum": 510,
-                        "absolute_limit": 512,
-                        "attempt": attempt + 1,
-                        "prompts": rows,
-                    },
-                    TOKEN_REPAIR_SCHEMA,
-                    max_tokens=MAX_PROMPT_OUTPUT_TOKENS,
-                )
+                try:
+                    repair = _call_json_endpoint(
+                        PROMPT_REPAIR_SYSTEM,
+                        {
+                            "common_style": style_prefix,
+                            "character_anchors": record["character_anchors"],
+                            "source_visual_evidence": payload["03_visual"],
+                            "shot_specs": shot_specs,
+                            "tokenizer": "Tongyi-MAI/Z-Image-Turbo/tokenizer",
+                            "target_tokens_including_special_tokens": [495, 505],
+                            "safe_maximum": 510,
+                            "absolute_limit": 512,
+                            "attempt": attempt + 1,
+                            "prompts": rows,
+                        },
+                        TOKEN_REPAIR_SCHEMA,
+                        max_tokens=MAX_PROMPT_OUTPUT_TOKENS,
+                    )
+                except (requests.RequestException, OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+                    log(f"WARN | prompt token repair | pass={attempt + 1} | {type(exc).__name__}")
+                    break
                 repaired = repair.get("prompts")
                 if not isinstance(repaired, list):
                     break
