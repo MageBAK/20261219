@@ -53,6 +53,7 @@ def synthesize_piper(text, output, category=None):
     config = Path(str(model) + ".json")
     if not model.exists() or not config.exists():
         raise FileNotFoundError(f"Piper voice not cached: {name}")
+    log(f"ENGINE | loading | Piper TTS | en_US-{name}-medium")
     voice = PiperVoice.load(str(model))
     settings = SynthesisConfig(length_scale=0.82, noise_scale=0.67, noise_w_scale=0.8,
                                sentence_silence=0.0)
