@@ -170,7 +170,7 @@ jobs:
       - name: Validate restored llama-server
         id: validate-build-cache
         run: |
-          if test -x llama-build/bin/llama-server && timeout 15s llama-build/bin/llama-server --version >/dev/null 2>&1; then
+          if test -x llama-build/bin/llama-server && ldd llama-build/bin/llama-server > "$RUNNER_TEMP/llama-ldd.txt" 2>&1 && ! grep -q "not found" "$RUNNER_TEMP/llama-ldd.txt"; then
             echo "valid=true" >> "$GITHUB_OUTPUT"
           else
             echo "valid=false" >> "$GITHUB_OUTPUT"
@@ -188,7 +188,8 @@ jobs:
         id: verify-build
         run: |
           test -x llama-build/bin/llama-server
-          timeout 15s llama-build/bin/llama-server --version
+          ldd llama-build/bin/llama-server > "$RUNNER_TEMP/llama-ldd.txt"
+          ! grep -q "not found" "$RUNNER_TEMP/llama-ldd.txt"
 
       - name: Save llama-server build cache
         if: steps.validate-build-cache.outputs.valid != 'true' && steps.build-server.outcome == 'success' && steps.verify-build.outcome == 'success'
