@@ -8,6 +8,7 @@ from pathlib import Path
 
 
 REPO = "Tongyi-MAI/Z-Image-Turbo"
+MAX_SEQUENCE_LENGTH = 512
 
 
 def _load_model(torch, tokenizer):
@@ -32,16 +33,22 @@ def _encode_with_model(torch, tokenizer, model, prompts, output):
     with torch.inference_mode():
         for index, prompt in enumerate(prompts):
             start = time.monotonic()
-            positive, _ = pipe.encode_prompt(
-                prompt=[prompt], device=torch.device("cpu"),
-                do_classifier_free_guidance=False, max_sequence_length=512,
-            )
-            embeddings.append(positive[0].detach().cpu().clone())
             input_tokens = len(tokenizer(
                 prompt, add_special_tokens=True, truncation=False, verbose=False
             )["input_ids"])
+            if input_tokens > MAX_SEQUENCE_LENGTH:
+                raise ValueError(
+                    f"Prompt {index + 1} has {input_tokens} tokens; "
+                    f"the image encoder limit is {MAX_SEQUENCE_LENGTH}. Refusing silent truncation."
+                )
+            positive, _ = pipe.encode_prompt(
+                prompt=[prompt], device=torch.device("cpu"),
+                do_classifier_free_guidance=False,
+                max_sequence_length=MAX_SEQUENCE_LENGTH,
+            )
+            embeddings.append(positive[0].detach().cpu().clone())
             encoded_tokens = len(positive[0])
-            token_overflow = input_tokens > 512
+            token_overflow = False
             from .progress import audit
             audit(
                 "encoder_result",
@@ -49,7 +56,7 @@ def _encode_with_model(torch, tokenizer, model, prompts, output):
                 seconds=round(time.monotonic() - start, 3),
                 input_tokens=input_tokens,
                 encoded_tokens=encoded_tokens,
-                token_limit=512,
+                token_limit=MAX_SEQUENCE_LENGTH,
                 over_limit=token_overflow,
                 encoder="CPU BF16",
                 peak_rss_mib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
@@ -62,7 +69,7 @@ def _encode_with_model(torch, tokenizer, model, prompts, output):
                 "seconds": round(time.monotonic() - start, 2),
                 "input_tokens": input_tokens,
                 "encoded_tokens": encoded_tokens,
-                "token_limit": 512,
+                "token_limit": MAX_SEQUENCE_LENGTH,
                 "over_limit": token_overflow,
                 "nf4_layers": 0,
             }), flush=True)
