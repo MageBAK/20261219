@@ -193,16 +193,18 @@ def excerpts(items, sources):
 def top_comments(comments, limit=10, char_budget=6000):
     """Select a small, like-ranked prompt sample; retain all originals in comments_api.json."""
     from .text_hooks import useful_signal
-    selected, size = [], 0
+    selected, size, seen = [], 0, set()
     for comment in sorted(comments, key=lambda c: c.get("likes") or 0, reverse=True):
         text = eligible_comment(comment.get("text"))
-        if not text or not useful_signal(text):
+        fingerprint = text.casefold()
+        if not text or fingerprint in seen or not useful_signal(text):
             continue
         remaining = char_budget - size
         if remaining <= 0 or len(selected) >= limit:
             break
         text = text[:remaining]
         selected.append({"text": text, "likes": comment.get("likes") or 0})
+        seen.add(fingerprint)
         size += len(text)
     return selected
 
@@ -253,13 +255,13 @@ def analyze():
     source_lines = eligible_source_lines(description)
     for item in facts_raw:
         phrase = " ".join(str(item or "").split())
-        if phrase and any(phrase in " ".join(line.split()) for line in source_lines):
+        if phrase and phrase not in facts and any(phrase in " ".join(line.split()) for line in source_lines):
             facts.append(phrase)
     comment_sources = {str(item.get("text") or "") for item in selected}
     claims = []
     for item in claims_raw:
         phrase = " ".join(str(item or "").split())
-        if phrase and phrase in comment_sources and eligible_comment(phrase):
+        if phrase and phrase not in claims and phrase in comment_sources and eligible_comment(phrase):
             claims.append(phrase)
     conclusion = supported_conclusion(result.get("conclusion"), title, clean_description)
     report = {"point": point, "core_question": point,
