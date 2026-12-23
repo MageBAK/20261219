@@ -291,19 +291,28 @@ def metallic_word(text, size, path, *, pop=False, chrome_stops=None):
                              for k in range(3))
         return chrome_stops[-1][1]
 
-    height = glyph.height
-    pixels = [sample_chrome_rgb(y / max(1, height - 1)) + (255,)
-              for y in range(height)]
-    row = Image.new("RGBA", (1, height))
+    # Map the six reflection stops over the actual glyph bounds, not the
+    # transparent 240px working canvas, so the horizon sits on the lettering.
+    bbox = glyph.getbbox()
+    glyph_top, glyph_bottom = bbox[1], bbox[3]
+    glyph_height = max(1, glyph_bottom - glyph_top)
+    pixels = [
+        sample_chrome_rgb(y / max(1, glyph_height - 1)) + (255,)
+        for y in range(glyph_height)
+    ]
+    row = Image.new("RGBA", (1, glyph_height))
     row.putdata(pixels)
-    gradient = row.resize(glyph.size)
+    strip = row.resize((WIDTH, glyph_height))
+    gradient = Image.new("RGBA", glyph.size, (0, 0, 0, 0))
+    gradient.paste(strip, (0, glyph_top))
     gradient.putalpha(glyph)
     result = Image.alpha_composite(result, gradient)
 
-    # A translucent specular coating across the upper 35% of each glyph.
+    # A translucent specular coating across the upper 35% of the glyph bounds.
     glint_clip = Image.new("L", glyph.size, 0)
     ImageDraw.Draw(glint_clip).rectangle(
-        (0, 0, WIDTH, round(height * 0.35)), fill=255)
+        (0, glyph_top, WIDTH, glyph_top + round(glyph_height * 0.35)),
+        fill=255)
     glint_alpha = ImageChops.multiply(glyph, glint_clip).point(
         lambda a: round(a * 0.35))
     glint = Image.new("RGBA", glyph.size, (255, 255, 255, 0))
