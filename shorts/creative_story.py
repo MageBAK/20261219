@@ -342,13 +342,13 @@ def create_story():
     for index, shot in enumerate(result["shots"], 1):
         line = str(shot.get("sentence") or "").strip()
         count = len(line.split())
-        if not 23 <= count <= 26:
-            narration_errors.append(f"sentence {index}: {count} words (target 23-26; continuing without rejection)")
+        if not 20 <= count <= 21:
+            narration_errors.append(f"sentence {index}: {count} words (target 20-21; continuing without rejection)")
         if not line.endswith(".") or line.endswith("!.") or line.endswith("?."):
             narration_errors.append(f"sentence {index}: must end with one period")
-    if not 138 <= total_words <= 156:
-        narration_errors.append(f"total: {total_words} words (target 138-156; continuing without rejection)")
-    audit("narration_target", target_seconds=30, source_duration_target_seconds=45, total_words=total_words,
+    if not 120 <= total_words <= 126:
+        narration_errors.append(f"total: {total_words} words (target 120-126; continuing without rejection)")
+    audit("narration_target", target_seconds=30, source_duration_target_seconds=40, total_words=total_words,
           words_per_scene=word_counts, status="failed" if narration_errors else "passed",
           errors=narration_errors)
     if narration_errors:
