@@ -147,7 +147,6 @@ jobs:
 
       - name: Download Qwen
         id: download-qwen
-        continue-on-error: true
         if: steps.qwen-cache.outputs.cache-hit != 'true'
         run: |
           echo "Downloading Qwen3-4B-Instruct-2507 Q4_K_M"
