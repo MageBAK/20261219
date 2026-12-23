@@ -1,31 +1,55 @@
-import base64, io, json, subprocess, sys, time
+import base64, io, json, subprocess, sys, time, tempfile
 from contextlib import contextmanager
 from pathlib import Path
 import requests
+
+from .progress import log
 
 URL = "http://127.0.0.1:8187"
 
 
 @contextmanager
 def server(model, *args):
-    with subprocess.Popen(["./llama-build/bin/llama-server", "-m", str(model),
-                           "--port", "8187", "-np", "1", "-c", "8192", *args]) as proc:
+    """Run the prompt model quietly; retain its tail only when startup or use fails."""
+    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as server_log:
+        started = time.monotonic()
+        proc = subprocess.Popen(
+            ["./llama-build/bin/llama-server", "-m", str(model),
+             "--port", "8187", "-np", "1", "-c", "8192", *args],
+            stdout=server_log, stderr=subprocess.STDOUT,
+        )
+        log(f"ENGINE | loading prompt Qwen | {Path(model).name}")
         try:
             for _ in range(300):
                 if proc.poll() is not None:
-                    raise RuntimeError("llama-server exited")
+                    raise RuntimeError(f"llama-server exited with code {proc.returncode}")
                 try:
                     if requests.get(URL + "/health", timeout=2).ok:
+                        log(f"ENGINE | prompt Qwen ready | {time.monotonic()-started:.1f}s")
                         break
                 except requests.RequestException:
                     pass
                 time.sleep(1)
             else:
-                raise TimeoutError("llama-server")
+                raise TimeoutError("llama-server readiness timeout")
             yield
+        except Exception as exc:
+            server_log.flush()
+            server_log.seek(0)
+            tail = server_log.read().splitlines()[-10:]
+            log(f"WARN | prompt Qwen | {type(exc).__name__}")
+            for line in tail:
+                log(f"ENGINE DETAIL | {line[:240]}")
+            raise
         finally:
             if proc.poll() is None:
                 proc.terminate()
+                try:
+                    proc.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+            log(f"ENGINE | prompt Qwen stopped | exit={proc.returncode}")
 
 
 def ask(content, visual=False):
@@ -119,7 +143,7 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
             if isinstance(result, dict):
                 data = result
     except (OSError, RuntimeError, ValueError, KeyError, IndexError, TypeError) as exc:
-        print("Prompt fallback:", type(exc).__name__, flush=True)
+        log(f"WARN | image prompt expansion unavailable | {type(exc).__name__}; using original prompts")
     style = data.get("common_style")
     style = style.strip().rstrip(".") if isinstance(style, str) else ""
     expanded, missing = [], []
