@@ -237,12 +237,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 token.update(text=part, start=word["start"] + step*i, end=word["start"] + step*(i+1))
             tokens.append(token)
 
+    LEAD_OFFSET_SEC = 0.08
     tokens = tokens[:frame_count]
     starts = []
     for i, token in enumerate(tokens):
         earliest = starts[-1] + 1 if starts else 0
         latest = frame_count - len(tokens) + i
-        starts.append(max(earliest, min(round(token["start"] * FPS), latest)))
+        lead_start = max(0.0, token["start"] - LEAD_OFFSET_SEC)
+        starts.append(max(earliest, min(round(lead_start * FPS), latest)))
 
     # libass does not reliably implement \1vc. Adjacent clipped ASS color bands
     # provide the same vertical gradient using supported clip and primary-color tags.
@@ -268,10 +270,26 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                      + rf"\bord{outline}\shad{spec['shadow']}" + transition)
         events.append(f"Dialogue: 0,{timing},Word,,0,0,0,,"
                       + "{" + base_tags + "}" + text + "\n")
+        chrome_stops = (
+            (0.00, (255, 255, 255)),
+            (0.24, (208, 218, 232)),
+            (0.47, (255, 255, 255)),
+            (0.52, (34, 42, 54)),
+            (0.76, (132, 148, 170)),
+            (1.00, (236, 243, 252)),
+        )
+
+        def sample_chrome_rgb(pos):
+            for (p0, c0), (p1, c1) in zip(chrome_stops, chrome_stops[1:]):
+                if p0 <= pos <= p1:
+                    ratio = (pos - p0) / max(1e-6, p1 - p0)
+                    return tuple(round(c0[k] + (c1[k] - c0[k]) * ratio)
+                                 for k in range(3))
+            return chrome_stops[-1][1]
+
         for band in range(bands):
-            ratio = band / max(1, bands - 1)
-            rgb = tuple(round(255 + (target - 255) * ratio)
-                        for target in (144, 133, 124))
+            ratio = (band + 0.5) / bands
+            rgb = sample_chrome_rgb(ratio)
             color = ass_color("#{0:02X}{1:02X}{2:02X}".format(*rgb))
             y1 = top + (glyph_height * band // bands)
             y2 = top + (glyph_height * (band + 1) // bands)
@@ -523,9 +541,10 @@ def render(narration, plan, images, output, category=24):
                                          "design": "thumbnail_only"},
                             word_stream={"y_ratio": ACTIVE_WORD["center"][1]/HEIGHT, "tokens": stream,
                                          "case": "upper", "merge_short_function_words": False,
-                                         "default_color": "white_to_steel_silver",
+                                         "default_color": "chrome_metallic_reflection",
                                          "gradient_renderer": "pillow_transparent_word_png",
-                                         "gradient_stops": ["#FFFFFF", "#CBD2DC", "#6E7785"],
+                                         "gradient_stops": ["#FFFFFF", "#D0DAE8", "#FFFFFF",
+                                                            "#222A36", "#8494AA", "#ECF3FC"],
                                          "outline_px": 8, "shadow_offset_px": 7,
                                          "font_size": 136, "long_word_font_size": 118,
                                          "pop_duration_sec": 0.06, "pop_scale": 1.14})
