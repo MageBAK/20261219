@@ -133,7 +133,7 @@ _URL_OR_PROMO = re.compile(
     r"follow\s+(?:me|us)|join\s+(?:my|our)|use\s+(?:my|code)|promo\s*code|"
     r"discount\s*code|creator\s*code|link\s+in\s+(?:the\s+)?description|"
     r"check\s+(?:out\s+)?(?:my|our)\s+(?:store|merch|channel)|"
-    r"like\s+and\s+subscribe)\b|@[\w.]+|#[\w]+", re.I
+    r"like\s+and\s+subscribe)\b|@[\w.]+|#[\w]+)", re.I
 )
 _BOILERPLATE = re.compile(
     r"\b(?:thanks for watching|don't forget to like|do not forget to like|"
