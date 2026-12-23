@@ -146,7 +146,8 @@ def analyze():
                                                     skip_special_tokens=True)[0].strip()
                     observations[name] = {"description": answer, "method": "vision model"}
                     audit("source_visual_observation", image=name, prompt=question, response=answer)
-                    log(f"VISION | {name} | {answer}")
+                    summary = " ".join(answer.split())[:180]
+                    log(f"VISION | {name} | {summary}{'…' if len(answer) > 180 else ''}")
                 except Exception as exc:
                     observations[name] = {"description": "", "error": type(exc).__name__}
                     log(f"WARN | vision {name} | {type(exc).__name__}")
