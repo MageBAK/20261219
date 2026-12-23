@@ -78,8 +78,14 @@ def describe(images):
             buf = io.BytesIO()
             view.save(buf, "PNG")
             url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
-            raw = ask([dict(type="text", text="""Describe visible pixels only in English. Never guess names, species, franchise or events.
-Ignore overlays. Use "unknown" for details that cannot actually be seen.
+            image_role = ("This is the ORIGINAL VIDEO THUMBNAIL / KEY ART. Treat it as the strongest reference for the video's featured characters. "
+                          "Describe the prominent featured character group first. Distinguish promotional characters from generic gameplay avatars; "
+                          "do not promote a lone game player from other captures to the main subject when the key art shows different featured characters. "
+                          "Ignore all lettering, logos, watermarks and UI as text, but still inspect the characters behind or beside them. "
+                          if name == "original_thumbnail.png" else
+                          "This is a video capture. If its person/avatar conflicts with characters shown in original_thumbnail.png, treat it as incidental gameplay context, not the featured character identity. ")
+            raw = ask([dict(type="text", text=image_role + """Describe visible pixels only in English. Never guess names, species, franchise or events.
+Ignore overlays as text, but do not discard the visual subjects behind them.
 For every visible character, describe the complete head and face separately:
 head_and_face must state visible head shape, face, eyes, hair, ears or headwear; never omit
 the head when it is visible. Do not invent hidden facial details.
