@@ -544,9 +544,13 @@ def profiles(observations, names=()):
         observed_subjects = entry.get("subjects") or []
         primary = [o for o in observed_subjects if o.get("role_priority") == "primary"]
         secondary = [o for o in observed_subjects if o.get("role_priority") == "secondary"]
-        def describe_subjects(items, limit=2):
-            return "; ".join(" ".join(str(o.get(k, "")).strip() for k in
-                ("body_build", "shape", "head_and_face", "colors", "clothing") if o.get(k)) for o in items[:limit])
+        def describe_subjects(items, limit=3):
+            # Keep facial geometry as separate evidence so later prompt construction
+            # cannot collapse distinctive eyes or head silhouettes into generic shapes.
+            fields = ("position", "body_build", "shape", "head_shape", "eye_geometry",
+                      "mouth_or_muzzle", "head_and_face", "colors", "clothing")
+            return "; ".join(" ".join(str(o.get(k, "")).strip() for k in fields if o.get(k))
+                             for o in items[:limit])
         primary_description = describe_subjects(primary)
         secondary_description = describe_subjects(secondary)
         subject = clean(primary_description or b.get("subject_geometry"), 24, subject=True)
@@ -559,8 +563,8 @@ def profiles(observations, names=()):
                   "geometry_style": clean(a.get("geometry_style")),
                   "colors": " and ".join(a["dominant_colors"]), "lighting": clean(a["lighting"]),
                   "materials": clean(a["materials"]), "subject": subject,
-                  "primary_subject": clean(primary_description, 24, subject=True),
-                  "secondary_subjects": clean(secondary_description, 24, subject=True),
+                  "primary_subject": clean(primary_description, 64, subject=True),
+                  "secondary_subjects": clean(secondary_description, 64, subject=True),
                   "role_priority": "primary" if primary else "secondary" if secondary else "unknown",
                   "environment": clean(b.get("environment")), "effects": clean(b.get("visual_effects")),
                   "layout": clean(b.get("composition"))}
