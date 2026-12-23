@@ -662,3 +662,34 @@ def render(narration, plan, images, output, category=24):
             "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-threads", "4",
             "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000", "-t", f"{duration:.6f}", "-movflags", "+faststart",
             output / "short.mp4")
+        final_video = output / "short.mp4"
+        if not final_video.is_file() or final_video.stat().st_size <= 0:
+            raise RuntimeError("Final video verification failed: MP4 is missing or empty")
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries",
+             "format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate",
+             "-of", "json", str(final_video)],
+            check=True, capture_output=True, text=True,
+        )
+        metadata = json.loads(probe.stdout)
+        video_streams = [s for s in metadata.get("streams", []) if s.get("codec_type") == "video"]
+        audio_streams = [s for s in metadata.get("streams", []) if s.get("codec_type") == "audio"]
+        if not video_streams or not audio_streams:
+            raise RuntimeError("Final video verification failed: video or audio stream missing")
+        video_stream = video_streams[0]
+        if (video_stream.get("codec_name") != "h264"
+                or video_stream.get("width") != WIDTH
+                or video_stream.get("height") != HEIGHT):
+            raise RuntimeError("Final video verification failed: unexpected codec or dimensions")
+        actual_duration = float(metadata.get("format", {}).get("duration", 0))
+        if actual_duration <= 0 or abs(actual_duration - duration) > (1 / FPS) + 0.08:
+            raise RuntimeError(
+                f"Final video verification failed: duration {actual_duration:.3f}s "
+                f"does not match expected {duration:.3f}s"
+            )
+        audit("final_video_verification", status="passed", path=str(final_video),
+              bytes=final_video.stat().st_size, duration=round(actual_duration, 3),
+              width=WIDTH, height=HEIGHT, video_codec=video_stream.get("codec_name"),
+              audio_codec=audio_streams[0].get("codec_name"))
+        log(f"OUTPUT | verified short.mp4 | H.264 {WIDTH}x{HEIGHT} | "
+            f"{actual_duration:.2f}s | {final_video.stat().st_size} bytes")
