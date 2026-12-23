@@ -1,5 +1,7 @@
 """Readable progress for local runs and GitHub Actions."""
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+import io
+import sys
 import threading
 import time
 import json
@@ -70,6 +72,20 @@ def audit(kind, **details):
             RESULT_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     except OSError:
         log("WARN | pipeline artifact unavailable")
+@contextmanager
+def quiet_output():
+    """Suppress routine third-party stdout/stderr; reveal captured output on failure."""
+    captured = io.StringIO()
+    try:
+        with redirect_stdout(captured), redirect_stderr(captured):
+            yield
+    except Exception:
+        details = captured.getvalue().strip()
+        if details:
+            print(details[-6000:], file=sys.stderr, flush=True)
+        raise
+
+
 def log(message):
     stamp = time.strftime("%H:%M:%S", time.gmtime())
     parts = str(message).split(" | ")
