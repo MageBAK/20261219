@@ -22,10 +22,12 @@ def redraw_prompt(shot, tokenizer=None):
     story_environment = shot.get("story_environment", "")
     story_style = shot.get("story_style", "")
     medium = v.get("art_medium", "") or story_style
-    if re.search(r"\b(?:monster|kaiju|dragon|dinosaur|reptile|reptilian)\b", subject, re.I):
-        style = "cinematic 3D monster movie render, dramatic volumetric lighting"
-        if re.search(r"\b(?:scaly|scales|reptile|reptilian)\b", subject, re.I):
-            style += ", detailed scales"
+    medium_is_2d = bool(re.search(r"\b(?:2d|illustration|illustrated|cartoon|flash animation|cel[- ]shad(?:ed|ing))\b", medium, re.I))
+    medium_is_3d = bool(re.search(r"\b(?:3d|three[- ]dimensional|rendered scene)\b", medium, re.I))
+    if medium_is_2d:
+        style = f"{medium}, source-accurate 2D linework and color treatment, crisp outlines, preserve the observed shape language"
+    elif medium_is_3d or re.search(r"\b(?:monster|kaiju|dragon|dinosaur|reptile|reptilian)\b", subject, re.I):
+        style = "cinematic 3D creature render, dimensional lighting, detailed source-appropriate surfaces"
     else:
         style = medium or "cinematic composition"
     identity = (f"same recurring main subject, consistent appearance: {story_subject}"
