@@ -22,7 +22,9 @@ def _rapid_ocr(image):
     global _OCR
     try:
         import numpy as np
-        from rapidocr_onnxruntime import RapidOCR, __version__ as rapidocr_version
+        from importlib.metadata import version
+        from rapidocr_onnxruntime import RapidOCR
+        rapidocr_version = version("rapidocr-onnxruntime")
         if _OCR is None:
             log(f"ENGINE | loading | RapidOCR | version={rapidocr_version}")
             with quiet_output():
