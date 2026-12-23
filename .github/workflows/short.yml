@@ -166,6 +166,8 @@ jobs:
         with:
           path: llama-build
           key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v4
+          restore-keys: |
+            llama-build-Linux-X64-15dd768f9eafca0a24d9e2e063876d8034019a57-cpu-v4
 
       - name: Validate restored llama-server
         id: validate-build-cache
