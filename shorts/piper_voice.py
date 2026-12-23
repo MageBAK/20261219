@@ -60,9 +60,11 @@ def synthesize_piper(text, output, category=None):
     log(f"ENGINE | loading | Piper TTS | en_US-{name}-medium")
     with quiet_output():
         voice = PiperVoice.load(str(model))
-    settings = SynthesisConfig(length_scale=0.82, noise_scale=0.67, noise_w_scale=0.8,
+    # Synthesize at natural speed first; timing.prepare_speech applies the measured
+    # duration ratio to fit the complete narration to the exact 30-second target.
+    settings = SynthesisConfig(length_scale=1.0, noise_scale=0.67, noise_w_scale=0.8,
                                sentence_silence=0.0)
-    log(f"VOICE | Piper / {name} | length scale 0.82")
+    log(f"VOICE | Piper / {name} | natural length scale 1.00 | final fit handled by FFmpeg")
     events = []
     cursor = 0.0
     position = 0
