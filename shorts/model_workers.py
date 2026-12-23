@@ -134,7 +134,6 @@ def describe(images):
                           if is_key_art else
                           "This is a video capture. If its person/avatar conflicts with characters shown in original_thumbnail.png, treat it as incidental gameplay context, not the featured character identity. ")
             raw = ask([dict(type="text", text=image_role + VLM_FORENSIC_PROMPT),
-                       dict(type="image_url",
                        dict(type="image_url", image_url=dict(url=url))], True)
             item = observation(view, {})
             try:
