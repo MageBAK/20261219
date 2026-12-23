@@ -65,7 +65,7 @@ def plan():
               "category_id": (source.get("snippet") or {}).get("categoryId", "24"), "plan": plan}
     artifact_write("video_plan.json", result)
     audit("video_scene_plan", **result)
-    log(f"VIDEO PLAN | {len(segments)} narration-aligned scenes | source narration=40-45s | fitted speech=30.0s | outro=0.0s")
+    log(f"VIDEO PLAN | {len(segments)} narration-aligned scenes | source narration=about 40s | fitted speech=30.0s | outro=0.0s")
 
 
 def render_video():
