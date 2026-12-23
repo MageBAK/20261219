@@ -39,12 +39,32 @@ def build_all_text_results(base_dir=Path("."), output_dir=Path(".")):
                 times.append(sec)
             if isinstance(peak, (int,float)):
                 peaks.append(peak)
+            token_text = (
+                f"input {e.get('input_tokens','—')} / encoded {e.get('encoded_tokens',e.get('tokens','—'))}"
+                f" / limit {e.get('token_limit','—')} / over_limit {e.get('over_limit','—')}"
+            )
             lines.append(f"{e.get('stage')} | {sec} s | RSS {peak} MiB | "
-                         f"tokens {e.get('tokens','—')} | available {e.get('available_ram_mib','—')} MiB")
+                         f"{token_text} | available {e.get('available_ram_mib','—')} MiB")
         if times:
             lines.append(f"추론 합계: {sum(times):.2f} s (모델 로딩 제외)")
         if peaks:
             lines.append(f"프로세스 최대 RSS: {max(peaks):.1f} MiB")
+    scene_encodes = [e for e in events if e.get("kind") == "scene_encode"]
+    section(f"07 장면별 영상 인코딩 | 기록 {len(scene_encodes)}")
+    for e in scene_encodes:
+        lines.append(
+            f"{e.get('stage')} | {e.get('status')} | recovery={e.get('recovery','—')} "
+            f"| frames={e.get('frames','—')} | bytes={e.get('clip_bytes','—')} "
+            f"| error={e.get('error','—')}"
+        )
+    final_checks = [e for e in events if e.get("kind") == "final_video_verification"]
+    section(f"08 최종 MP4 검증 | 기록 {len(final_checks)}")
+    for e in final_checks:
+        lines.append(
+            f"{e.get('status')} | {e.get('width')}x{e.get('height')} | "
+            f"{e.get('duration')}s | video={e.get('video_codec')} "
+            f"| audio={e.get('audio_codec')} | {e.get('bytes')} bytes"
+        )
     path = output_dir/"all_text_results.txt"
     path.write_text("\n".join(lines)+"\n", encoding="utf-8")
     return path
