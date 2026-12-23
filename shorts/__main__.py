@@ -81,6 +81,7 @@ def video(output):
         log("OUTPUT | output/short.mp4 | output/word_stream.json")
     except Exception as exc:
         warning_result(output, "video rendering", exc)
+        raise
 
 
 def main():
