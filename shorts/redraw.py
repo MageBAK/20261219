@@ -26,10 +26,14 @@ def redraw_prompt(shot, tokenizer=None):
     medium_is_3d = bool(re.search(r"\b(?:3d|three[- ]dimensional|rendered scene)\b", medium, re.I))
     if medium_is_2d:
         style = f"{medium}, source-accurate 2D linework and color treatment, crisp outlines, preserve the observed shape language"
-    elif medium_is_3d or re.search(r"\b(?:monster|kaiju|dragon|dinosaur|reptile|reptilian)\b", subject, re.I):
-        style = "cinematic 3D creature render, dimensional lighting, detailed source-appropriate surfaces"
+    elif medium_is_3d:
+        style = f"{medium}, dimensional lighting, detailed source-appropriate surfaces"
+    elif medium:
+        style = medium
+    elif re.search(r"\b(?:monster|kaiju|dragon|dinosaur|reptile|reptilian)\b", subject, re.I):
+        style = "cinematic creature illustration, source-accurate dimensionality, dramatic lighting"
     else:
-        style = medium or "cinematic composition"
+        style = "cinematic composition"
     identity = (f"same recurring main subject, consistent appearance: {story_subject}"
                 if story_subject else "")
     shared_environment = (f"same story environment: {story_environment}"
@@ -51,7 +55,7 @@ def redraw_prompt(shot, tokenizer=None):
         trial = ", ".join([*selected, value, tail])
         if tokenizer:
             ids = tokenizer(trial, add_special_tokens=True, truncation=False, verbose=False)["input_ids"]
-            if len(ids) > min(77, tokenizer.model_max_length):
+            if len(ids) > min(512, tokenizer.model_max_length):
                 continue
         selected.append(value)
     return ", ".join([*selected, tail])
