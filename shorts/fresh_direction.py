@@ -37,7 +37,7 @@ def direction(title, narration, analysis, original_title):
         log("WARN | visual contrast incomplete | using available context")
     prompt = UNIVERSAL_SPLIT.format(visual_top=top, visual_bottom=bottom)
     audit("universal_thumbnail_direction", visual_top=top, visual_bottom=bottom, prompt=prompt)
-    log(f"THUMBNAIL DIRECTION | {prompt}")
+    log(f"THUMBNAIL DIRECTION | top={top[:72]} | bottom={bottom[:72]}")
     return prompt
 
 def panel_prompt(subject, fallback):
