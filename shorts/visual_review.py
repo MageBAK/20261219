@@ -119,8 +119,11 @@ def analyze():
     write("audience_comments.json", comments)
     original, url, base = download_source(source)
     captures = download_captures(base)
-    inputs = ([("thumbnail", original)] if original is not None else []) + [
-        (f"capture_{c['index']}", c["image"]) for c in captures]
+    selected_capture = min(captures, key=lambda item: abs(item["index"] - 2)) if captures else None
+    inputs = ([("thumbnail", original)] if original is not None else [])
+    if selected_capture is not None:
+        inputs.append((f"capture_{selected_capture['index']}", selected_capture["image"]))
+    log(f"VISION | selected {len(inputs)} representative frame(s) from {len(captures)} capture(s)")
     observations = {}
     error = None
     if inputs:
