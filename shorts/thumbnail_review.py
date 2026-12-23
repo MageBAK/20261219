@@ -85,6 +85,7 @@ def evaluate_thumbnail_feedback(image, video_id, effective_prompt):
         PIPELINES.clear()
         gc.collect()
         model_id = "openai/clip-vit-base-patch32"
+        log(f"ENGINE | loading | CLIP ViT-B/32 | repo={model_id}")
         model = CLIPModel.from_pretrained(model_id, local_files_only=True, use_safetensors=False).eval()
         tokenizer = CLIPTokenizerFast.from_pretrained(model_id, local_files_only=True)
         inputs = tokenizer([f"a detailed image of {p}" for p in phrases],
@@ -844,6 +845,7 @@ def generate_background(title, original, scene=0, thumbnail_label=None, category
     key = (model, device, use_image_reference)
     with timed("sd_load"):
         if key not in PIPELINES:
+            log(f"ENGINE | loading | Stable Diffusion | model={model} | pipeline={'img2img' if use_image_reference else 'text2img'}")
             if use_image_reference:
                 PIPELINES[key] = StableDiffusionImg2ImgPipeline.from_pretrained(model, **options).to(device)
             else:
