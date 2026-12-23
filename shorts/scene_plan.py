@@ -34,7 +34,7 @@ def main():
     result = {**data, "shot": shot, "scene_visual": image_prompt(shot)}
     audit("single_scene_plan", **result)
     (OUT / "scene_plan.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    log("SCENE | " + result["scene_visual"])
+    log(f"SCENE | thumbnail plan ready | style={result.get('rendering_style') or 'unknown'} | framing=wide")
 
 
 if __name__ == "__main__":
