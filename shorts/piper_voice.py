@@ -8,7 +8,7 @@ import sys
 import urllib.request
 import wave
 
-from .progress import log
+from .progress import log, quiet_output
 
 VOICE_DIR = Path(os.environ.get("PIPER_VOICE_DIR", "~/.cache/shorts-piper-v1")).expanduser()
 VOICES = ("bryce", "amy")
@@ -22,6 +22,7 @@ def voice_path(name):
 
 def download():
     VOICE_DIR.mkdir(parents=True, exist_ok=True)
+    downloaded = 0
     for name in VOICES:
         for suffix in ("", ".json"):
             filename = voice_path(name).name + suffix
@@ -30,7 +31,6 @@ def download():
                 continue
             url = f"{BASE_URL}/en/en_US/{name}/medium/{filename}"
             temporary = target.with_suffix(target.suffix + ".tmp")
-            log(f"VOICE | downloading {filename}")
             try:
                 with urllib.request.urlopen(url, timeout=120) as response, temporary.open("wb") as out:
                     shutil.copyfileobj(response, out)
@@ -39,9 +39,13 @@ def download():
                 if suffix:
                     json.loads(temporary.read_text(encoding="utf-8"))
                 temporary.replace(target)
+                downloaded += 1
             finally:
                 temporary.unlink(missing_ok=True)
-    log("VOICE | Piper models ready")
+    if downloaded:
+        log(f"VOICE | downloaded {downloaded} model assets")
+    else:
+        log("VOICE | model cache ready")
 
 
 def synthesize_piper(text, output, category=None):
@@ -54,7 +58,8 @@ def synthesize_piper(text, output, category=None):
     if not model.exists() or not config.exists():
         raise FileNotFoundError(f"Piper voice not cached: {name}")
     log(f"ENGINE | loading | Piper TTS | en_US-{name}-medium")
-    voice = PiperVoice.load(str(model))
+    with quiet_output():
+        voice = PiperVoice.load(str(model))
     settings = SynthesisConfig(length_scale=0.82, noise_scale=0.67, noise_w_scale=0.8,
                                sentence_silence=0.0)
     log(f"VOICE | Piper / {name} | length scale 0.82")
