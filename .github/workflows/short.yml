@@ -48,6 +48,13 @@ jobs:
             pyproject.toml
             .github/vision-cpu.txt
 
+      - name: Restore Python environment cache
+        id: python-env-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .venv
+          key: python-env-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', '.github/vision-cpu.txt') }}-v1
+
       - name: Prepare cache directories
         run: mkdir -p models ~/.cache/huggingface/hub ~/.cache/shorts-piper-v1 ~/.rembg/models
 
@@ -77,8 +84,19 @@ jobs:
       - name: Install system tools
         id: install-system
         run: |
-          python -m shorts.ops run "System package index" -- sudo apt-get update
-          python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends fonts-dejavu-core cmake build-essential ffmpeg espeak-ng libespeak-ng1 tesseract-ocr
+          missing=0
+          for command in cmake ffmpeg tesseract espeak-ng; do
+            command -v "$command" >/dev/null 2>&1 || missing=1
+          done
+          for package in fonts-dejavu-core build-essential libespeak-ng1; do
+            dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q 'install ok installed' || missing=1
+          done
+          if [ "$missing" -eq 1 ]; then
+            python -m shorts.ops run "System package index" -- sudo apt-get update
+            python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends fonts-dejavu-core cmake build-essential ffmpeg espeak-ng libespeak-ng1 tesseract-ocr
+          else
+            echo "System tools already available; skipping apt installation"
+          fi
 
       - name: Resolve latest llama.cpp revision
         id: resolve-llama
@@ -96,9 +114,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: llama.cpp
-          key: llama-cpp-source-${{ runner.os }}-${{ steps.resolve-llama.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-v4
-          restore-keys: |
-            llama-cpp-source-${{ runner.os }}-${{ steps.resolve-llama.outputs.sha }}-
+          key: llama-cpp-source-${{ runner.os }}-${{ steps.resolve-llama.outputs.sha }}-v5
 
       - name: Validate restored llama.cpp source
         id: validate-llama-source
@@ -142,21 +158,19 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: llama.cpp
-          key: llama-cpp-source-${{ runner.os }}-${{ steps.revision.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-v4
+          key: llama-cpp-source-${{ runner.os }}-${{ steps.revision.outputs.sha }}-v5
 
       - name: Restore llama-server build
         id: build-cache
         uses: actions/cache/restore@v5
         with:
           path: llama-build
-          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v3-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v3-
+          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v4
 
       - name: Validate restored llama-server
         id: validate-build-cache
         run: |
-          if test -x llama-build/bin/llama-server && llama-build/bin/llama-server --version >/dev/null 2>&1; then
+          if test -x llama-build/bin/llama-server && timeout 15s llama-build/bin/llama-server --version >/dev/null 2>&1; then
             echo "valid=true" >> "$GITHUB_OUTPUT"
           else
             echo "valid=false" >> "$GITHUB_OUTPUT"
@@ -174,23 +188,21 @@ jobs:
         id: verify-build
         run: |
           test -x llama-build/bin/llama-server
-          llama-build/bin/llama-server --version
+          timeout 15s llama-build/bin/llama-server --version
 
       - name: Save llama-server build cache
         if: steps.validate-build-cache.outputs.valid != 'true' && steps.build-server.outcome == 'success' && steps.verify-build.outcome == 'success'
         uses: actions/cache/save@v5
         with:
           path: llama-build
-          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v3-${{ github.run_id }}-${{ github.run_attempt }}
+          key: llama-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-cpu-v4
 
       - name: Restore Qwen
         id: qwen-cache
         uses: actions/cache/restore@v5
         with:
           path: models/qwen.gguf
-          key: qwen3-4b-instruct-2507-q4-k-m-v3-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            qwen3-4b-instruct-2507-q4-k-m-v3-
+          key: qwen3-4b-instruct-2507-q4-k-m-v4
 
       - name: Validate restored Qwen model
         id: validate-qwen-cache
@@ -225,17 +237,31 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: models/qwen.gguf
-          key: qwen3-4b-instruct-2507-q4-k-m-v3-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Install analysis dependencies
-        run: python -m pip install --quiet .
-
-      - name: Install CPU vision and Z-Image dependencies
+          key: qwen3-4b-instruct-2507-q4-k-m-v4
+      - name: Install Python environment on cache miss
+        if: steps.python-env-cache.outputs.cache-hit != 'true'
         run: |
-          python -m pip install --quiet --index-url https://download.pytorch.org/whl/cpu -r .github/vision-cpu.txt
-          python -m pip install --quiet 'num2words' 'yt-dlp[default]' 'rapidocr-onnxruntime>=1.4,<2' 'ultralytics>=8.3,<9' 'rembg[cpu]>=2.0.60,<3'
-          python -m pip install --quiet 'diffusers>=0.37,<0.40' 'transformers>=4.57,<5' accelerate gguf sentencepiece
-          python -m pip install --quiet 'piper-tts==1.9.2' 'faster-whisper==1.2.1'
-          python -m pip list --format=freeze | grep -Ei '^(torch|torchvision|transformers|diffusers|yt-dlp)==' 
+          python -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet .
+          .venv/bin/python -m pip install --quiet --index-url https://download.pytorch.org/whl/cpu -r .github/vision-cpu.txt
+          .venv/bin/python -m pip install --quiet 'num2words' 'yt-dlp[default]' 'rapidocr-onnxruntime>=1.4,<2' 'ultralytics>=8.3,<9' 'rembg[cpu]>=2.0.60,<3'
+          .venv/bin/python -m pip install --quiet 'diffusers>=0.37,<0.40' 'transformers>=4.57,<5' accelerate gguf sentencepiece
+          .venv/bin/python -m pip install --quiet 'piper-tts==1.9.2' 'faster-whisper==1.2.1'
+
+      - name: Activate and validate Python environment
+        run: |
+          test -x .venv/bin/python
+          .venv/bin/python -m pip check
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/python -m pip list --format=freeze | grep -Ei '^(torch|torchvision|transformers|diffusers|yt-dlp)==' 
+
+      - name: Save Python environment cache
+        if: steps.python-env-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: .venv
+          key: python-env-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', '.github/vision-cpu.txt') }}-v1
 
       - name: Prepare YOLOv8n and U2Netp models
         id: prepare-vision-models
