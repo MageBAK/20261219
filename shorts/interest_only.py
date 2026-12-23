@@ -1,5 +1,6 @@
 """Collect YouTube data and analyze audience interest without generating stories or images."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -36,8 +37,10 @@ def collect_replies(parent_id, inline, expected):
     by_id = {r["id"]: r for r in inline if r.get("id")}
     token, pages, error = None, 0, None
     seen_tokens = set()
-    if not expected:
-        return inline, {"pages": 0, "complete": True, "error": None}
+    if not expected or len(by_id) >= expected:
+        return list(by_id.values()), {"pages": 0, "complete": len(by_id) >= expected,
+                                      "reported_count": expected, "collected_count": len(by_id),
+                                      "error": None}
     while True:
         params = {"part": "snippet", "parentId": parent_id, "maxResults": 100, "textFormat": "plainText"}
         if token:
@@ -95,12 +98,20 @@ def collect(video_id, max_pages):
                                            or (r.get("snippet") or {}).get("textDisplay", ""),
                                           "published_at": (r.get("snippet") or {}).get("publishedAt")}
                                          for r in (item.get("replies") or {}).get("comments", [])]})
-            entry = comments[-1]
-            entry["replies"], entry["reply_collection"] = collect_replies(
-                entry["id"], entry["replies"], entry.get("reply_count") or 0)
         token = page.get("nextPageToken")
         if not token:
             break
+
+    def enrich_replies(entry):
+        entry["replies"], entry["reply_collection"] = collect_replies(
+            entry["id"], entry["replies"], entry.get("reply_count") or 0)
+        return entry
+
+    # Reply pages are independent. Fetch them concurrently while retaining every
+    # thread and its original order; inline replies are reused without another API call.
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="youtube-replies") as pool:
+        comments = list(pool.map(enrich_replies, comments))
+
     save("source_api.json", source)
     save("comments_api.json", {"comments": comments, "pages": pages, "next_page_available": bool(token),
                                "error": error, "scope": "top-level threads and separately paginated accessible replies"})
