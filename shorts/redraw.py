@@ -77,7 +77,10 @@ def generate(scenes, output):
     directory.mkdir(parents=True, exist_ok=True)
     audit("source_scene_frames", reference_used=False, generation="text2img",
           frames=[], cover_separate=True)
-    prompts, embeds = prepare([redraw_prompt(s) for s in all_scenes], directory)
+    prompts, embeds = prepare([redraw_prompt(s) for s in all_scenes], directory,
+                              artifact_read("interest_analysis.json", {}),
+                              artifact_read("creative_visuals.json", {}),
+                              artifact_read("creative_story.json", {}))
     pipe, generator = load_pipeline()
     for index, shot in enumerate(all_scenes, 1):
         is_cover = index > len(story_scenes)
