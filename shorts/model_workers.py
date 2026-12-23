@@ -147,7 +147,8 @@ def describe(images):
                 d = json.loads(raw)
                 subjects = d.get("subjects") or []
                 geom = "; ".join(", ".join(str(o.get(k,"")) for k in
-                    ("role_priority","body_build","shape","head_and_face","colors","clothing","pose","position")) for o in subjects)
+                    ("role_priority","position","body_build","shape","head_shape","eye_geometry",
+                     "mouth_or_muzzle","head_and_face","colors","clothing","pose")) for o in subjects)
                 item["subjects"] = subjects
                 item["uncertain"] = d.get("uncertain") if isinstance(d.get("uncertain"), list) else []
                 item["primary_subjects"] = [o for o in subjects if o.get("role_priority") == "primary"]
