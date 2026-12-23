@@ -117,7 +117,7 @@ Design six connected story images in supplied order and an independent thumbnail
 Choose one observed medium and rendering style. Separate observed subjects by stable IDs;
 repeat each one's shape, colors and clothing only in relevant shots, never force into scenery.
 No invented names, events or features. Comments are opinions, not evidence.
-Write each prompt as 60-100 flowing English words with shared style, vertical 9:16 framing,
+Write each prompt as 40-60 flowing English words with shared style, vertical 9:16 framing,
 lighting, pose, environment and varied camera angles. No lettering, UI, captions or cropped subjects.
 Scene 5 conveys viewer interest without staging claims. Center the cover focus below clear title space."""
     response = requests.post(URL + "/v1/chat/completions", timeout=900, json=dict(
@@ -174,10 +174,13 @@ def pipeline():
     from diffusers import GGUFQuantizationConfig, ZImageTransformer2DModel, ZImagePipeline
     from huggingface_hub import hf_hub_download
     repo = "Tongyi-MAI/Z-Image-Turbo"
-    path = hf_hub_download("unsloth/Z-Image-Turbo-GGUF", "z-image-turbo-Q4_K_M.gguf")
+    path = hf_hub_download("unsloth/Z-Image-Turbo-GGUF", "z-image-turbo-Q3_K_M.gguf")
+    cpu_bf16_supported = getattr(getattr(torch, "cpu", None), "_is_avx512_bf16_supported", None)
+    dtype = torch.bfloat16 if callable(cpu_bf16_supported) and cpu_bf16_supported() else torch.float32
+    log(f"IMAGE ENGINE | Z-Image Q3_K_M | compute={str(dtype).replace('torch.', '')}")
     model = ZImageTransformer2DModel.from_single_file(path, config=repo, subfolder="transformer",
-        quantization_config=GGUFQuantizationConfig(compute_dtype=torch.float32), torch_dtype=torch.float32)
+        quantization_config=GGUFQuantizationConfig(compute_dtype=dtype), torch_dtype=dtype)
     pipe = ZImagePipeline.from_pretrained(repo, transformer=model, text_encoder=None,
-                                         tokenizer=None, torch_dtype=torch.float32)
-    pipe.vae.enable_tiling()
+                                         tokenizer=None, torch_dtype=dtype)
+    # Low-resolution inference does not need VAE tiling; avoid its extra tile overhead.
     return pipe, lambda seed: torch.Generator().manual_seed(seed)
