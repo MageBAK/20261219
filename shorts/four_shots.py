@@ -523,8 +523,13 @@ def visual_identifiers(snippet):
 
 def profiles(observations, names=()):
     """Posters never vote on the style of available footage. OCR stays outside image prompts."""
-    frames = {k: v for k, v in observations.items() if k.startswith("capture_")} or observations
-    votes = Counter(v["style"]["art_medium"] for v in frames.values() if v["style"]["art_medium"] in MEDIA)
+    # Include the original poster in subject observations, but never let its typography
+    # or promotional treatment vote on the footage's rendering medium.
+    frames = dict(observations)
+    footage = {k: v for k, v in observations.items() if k.startswith("capture_")}
+    style_frames = footage or frames
+    votes = Counter(v["style"]["art_medium"] for v in style_frames.values()
+                    if v["style"]["art_medium"] in MEDIA)
     common = votes.most_common(1)[0][0] if votes and max(votes.values()) * 2 > sum(votes.values()) else None
     visuals, cues = {}, []
     def clean(value, limit=10, *, subject=False):
