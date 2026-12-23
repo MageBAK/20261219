@@ -79,7 +79,7 @@ jobs:
           LLAMA_REF: ${{ vars.LLAMA_REF || 'master' }}
         run: |
           refs=$(git ls-remote https://github.com/ggml-org/llama.cpp.git "refs/heads/$LLAMA_REF" "refs/tags/$LLAMA_REF" "refs/tags/$LLAMA_REF^{}")
-          sha=$(printf '%s\n' "$refs" | awk '$2 ~ /\\^\\{\\}$/ {peeled=$1} $2 !~ /\\^\\{\\}$/ {plain=$1} END {print peeled != "" ? peeled : plain}')
+          sha=$(printf '%s\n' "$refs" | awk 'index($2, "^{}") {peeled=$1} !index($2, "^{}") && plain == "" {plain=$1} END {print peeled != "" ? peeled : plain}')
           echo "$sha" | grep -Eq '^[0-9a-f]{40}$'
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Resolved llama.cpp $LLAMA_REF to $sha"
