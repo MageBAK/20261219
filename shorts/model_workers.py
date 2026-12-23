@@ -209,6 +209,7 @@ ANCHOR_SCHEMA = {
                 "type": "object",
                 "properties": {
                     "id": {"type": "string"},
+                    "visual_ref": {"type": "string"},
                     "role_priority": {"type": "string", "enum": ["primary", "secondary"]},
                     "position": {"type": "string", "enum": ["left", "center", "right", "unknown"]},
                     "body_build": {"type": "string"},
@@ -220,7 +221,7 @@ ANCHOR_SCHEMA = {
                     "colors": {"type": "string"},
                     "clothing": {"type": "string"},
                 },
-                "required": ["id", "role_priority", "position", "body_build", "shape",
+                "required": ["id", "visual_ref", "role_priority", "position", "body_build", "shape",
                              "head_shape", "eye_geometry", "mouth_or_muzzle",
                              "head_and_face", "colors", "clothing"],
                 "additionalProperties": False,
@@ -240,13 +241,15 @@ SOURCE-FAITHFUL STYLE BIBLE:
 - Put the most important positive style identity first in common_style. Use precise visual language such as crisp controlled outlines, angular silhouette design, layered cel shading, directional rim light, high-contrast backlighting, atmospheric depth and fine surface detail only when supported by the source. Do not insert generic quality adjectives or unrelated genre styling.
 - common_style must be a complete reusable phrase, not a placeholder, label, template variable or the literal text "common_style". Aim for a concise but information-rich 35-65 words.
 
-CHARACTER ANCHORS:
-- Extract each clearly observed featured subject into its own character_anchors object. Preserve id, role_priority, left/center/right position, body_build, silhouette/shape, head_shape, eye_geometry, mouth_or_muzzle, head_and_face, colors and clothing.
-- Keep angular, pointed, tapered, hooked, narrow, asymmetrical or elongated forms angular and distinctive. Never normalize them into generic egg, oval, spherical or cylindrical shapes.
-- Preserve narrow/slit/half-lidded/asymmetric eyes, pupil direction and visible expression. Never substitute generic large round eyes.
+CHARACTER ANCHORS AND FRAME-SCOPED BINDING:
+- Extract EVERY clearly visible featured subject as a separate character_anchors object; the array is not limited to one primary and one secondary character. A frame with three distinct people/characters must produce three distinct anchors, not one merged group description.
+- Every anchor MUST include its exact source visual_ref (the image key from 03_visual), a stable unique id, role_priority (primary or secondary), and position (left, center, right or unknown), plus body_build, shape, head_shape, eye_geometry, mouth_or_muzzle, head_and_face, colors and clothing.
+- Use composition-aware stable ids such as primary_center, secondary_left and secondary_right when supported by the observed frame. Keep multiple primary featured characters separate when the key art presents an ensemble. Never invent extra people or a trio when fewer subjects are visible.
+- Preserve each subject independently: angular, pointed, tapered, hooked, narrow, asymmetrical or elongated forms remain distinctive; preserve narrow/slit/half-lidded/asymmetric eyes, pupil direction, visible expression, head-to-body proportions, headwear, hair, garment layers and color blocks.
 - Describe a snout, beak, muzzle or jaw only when directly visible. If hidden or unclear, leave that field empty; never hallucinate anatomy.
-- Keep primary featured characters distinct from secondary people, gameplay avatars and background figures. Use stable ids such as primary_center, secondary_left and secondary_right when supported by the actual composition. Do not invent a trio when fewer characters are visible.
-- Anchors are identity references, not a command to place every character in every shot. Each scene uses only characters that belong in that shot. Preserve exact head-to-body proportions, headwear, hair, garment layers, color blocks and asymmetry.
+- CRITICAL: character_anchors are references, NOT a global cast list to paste into every prompt. Bind anchors by exact visual_ref for each shot. For scene_1 through scene_6, inspect that shot's shot_spec.visual_ref and use ONLY anchors whose visual_ref exactly matches it. For thumbnail, use ONLY anchors from the original key-art reference (prefer original_thumbnail, original_thumbnail.png or original when present); include every distinct featured subject visible in that original composition, preserving left/center/right positions.
+- Never let a single-subject capture anchor overwrite, replace or collapse a multi-character original-thumbnail composition. Never copy capture_2's lone subject into thumbnail when thumbnail references original key art. If a shot has no matching anchors, do not borrow unrelated-frame identities; describe only supported shot_spec visual evidence and keep the composition faithful.
+- The number and spatial arrangement of bound anchors must match the referenced frame's observed subject count and composition. Do not force every anchor into every shot.
 
 SCENE AND COMPOSITION:
 - Create six connected story cuts that follow the supplied shot_specs in order. Each scene must depict its own specified visible action and maintain continuity of identities, clothing, props, location and palette.
@@ -390,11 +393,22 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
                           ensure_ascii=False, separators=(",", ":"))
 
     tokenizer = AutoTokenizer.from_pretrained("Tongyi-MAI/Z-Image-Turbo", subfolder="tokenizer")
-    shot_specs = [{
-        "key": key,
-        "shot_spec": _shot_spec(key, index, prompts, shots, story),
-        "fallback_reference": str(prompts[index] or "").strip(),
-    } for index, key in enumerate(PROMPT_KEYS)]
+    key_art_ref = next((name for name in ("original_thumbnail", "original_thumbnail.png", "original")
+                        if name in visual), "")
+    shot_specs = []
+    for index, key in enumerate(PROMPT_KEYS):
+        spec = _shot_spec(key, index, prompts, shots, story)
+        if key == "thumbnail":
+            spec = dict(spec)
+            if key_art_ref:
+                spec["visual_ref"] = key_art_ref
+            spec["composition_reference"] = "original_video_thumbnail_key_art"
+        shot_specs.append({
+            "key": key,
+            "visual_ref": spec.get("visual_ref", ""),
+            "shot_spec": spec,
+            "fallback_reference": str(prompts[index] or "").strip(),
+        })
     payload = {
         "02_interest": brief(interest, 1300),
         "03_visual": brief(visual, 4200),
@@ -405,6 +419,11 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
             "shots": shots,
         }, 1800),
         "shot_specs": shot_specs,
+        "character_anchor_binding_contract": {
+            "scene_rule": "For each scene_N, bind only character_anchors whose visual_ref exactly equals that scene shot_spec.visual_ref.",
+            "thumbnail_rule": "Bind only anchors from the original key-art visual_ref; preserve all distinct featured people and left/center/right composition.",
+            "forbidden": "Never use a lone capture-frame anchor to replace or collapse a multi-person original-thumbnail composition."
+        },
     }
     record = {
         "common_style": "",
