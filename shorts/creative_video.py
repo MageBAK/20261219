@@ -60,12 +60,12 @@ def plan():
     plan.update(top_hook=" ".join(rows), hook_lines=rows, fit_speech=True)
     if directed:
         # The 30-second deliverable includes the complete narration; no extra end card.
-        plan.update(outro_seconds=0.0, directed_segments=segments, narration_target_seconds=None, narration_playback_speed=1.1)
+        plan.update(outro_seconds=0.0, directed_segments=segments, narration_target_seconds=None, narration_playback_speed=1.2)
     result = {"narration": story["narration"], "title": story["title"],
               "category_id": (source.get("snippet") or {}).get("categoryId", "24"), "plan": plan}
     artifact_write("video_plan.json", result)
     audit("video_scene_plan", **result)
-    log(f"VIDEO PLAN | {len(segments)} narration-aligned scenes | speech playback=1.10x | outro=0.0s")
+    log(f"VIDEO PLAN | {len(segments)} narration-aligned scenes | speech playback=1.20x | outro=0.0s")
 
 
 def render_video():
