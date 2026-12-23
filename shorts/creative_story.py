@@ -244,6 +244,9 @@ def create_story():
         audit("story_title_validation_error", error=title_error, title=title,
               banner_line1=banner1, banner_line2=banner2)
         raise RuntimeError("Invalid title/banner package: " + title_error)
+    audit("story_title_validation", status="passed", title_words=_word_count(title),
+          title_chars=len(title), banner1_words=_word_count(banner1),
+          banner2_words=_word_count(banner2))
     payload["title"] = title
     payload["banner_line1"] = banner1
     payload["banner_line2"] = banner2
