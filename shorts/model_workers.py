@@ -72,8 +72,10 @@ def describe(images):
     def download(tag):
         return hf_hub_download(repo, next(f for f in files if tag in f.lower() and f.endswith(".gguf")))
     result = {}
+    # Observe key art first so each subsequent capture can be judged against its featured cast.
+    ordered_images = sorted(images, key=lambda row: row[0] != "original_thumbnail.png")
     with server(download("q4_k_m"), "--mmproj", download("mmproj")):
-        for name, image in images:
+        for name, image in ordered_images:
             view = content_view(image)
             buf = io.BytesIO()
             view.save(buf, "PNG")
