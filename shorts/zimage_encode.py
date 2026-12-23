@@ -33,6 +33,10 @@ def encode(prompts, output):
                 prompt=[prompt], device=torch.device("cpu"),
                 do_classifier_free_guidance=False, max_sequence_length=512)
             embeddings.append(positive[0].detach().cpu().clone())
+            from .progress import audit
+            audit("encoder_result", stage=f"scene_{index+1}" if index < 6 else "thumbnail",
+                  seconds=round(time.monotonic()-start, 3), tokens=len(positive[0]),
+                  peak_rss_mib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
             print(json.dumps(dict(stage="05_text_encoder", index=index,
                                   seconds=time.monotonic()-start,
                                   tokens=len(positive[0]), nf4_layers=len(layers),
