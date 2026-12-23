@@ -39,6 +39,7 @@ jobs:
         run: date +%s > "$RUNNER_TEMP/shorts-start"
 
       - name: Set up Python and pip cache
+        id: setup-python
         uses: actions/setup-python@v7
         with:
           python-version: '3.11'
@@ -47,8 +48,30 @@ jobs:
             pyproject.toml
             .github/vision-cpu.txt
 
+      - name: Restore Python virtual environment
+        id: python-venv-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .venv
+          key: python-venv-${{ runner.os }}-${{ steps.setup-python.outputs.python-version }}-${{ hashFiles('pyproject.toml', '.github/vision-cpu.txt', '.github/workflows/short.yml') }}-v1
+
+      - name: Prepare Python virtual environment
+        run: |
+          if [ ! -x .venv/bin/python ]; then
+            python -m venv .venv
+          fi
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/python --version
+
       - name: Prepare cache directories
-        run: mkdir -p models ~/.cache/huggingface/hub ~/.cache/shorts-piper-v1 ~/.rembg/models
+        run: mkdir -p models ~/.cache/huggingface/hub ~/.cache/shorts-piper-v1 ~/.rembg/models /var/cache/apt/archives
+
+      - name: Restore APT package archive cache
+        id: apt-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: /var/cache/apt/archives/*.deb
+          key: apt-debs-${{ runner.os }}-${{ hashFiles('.github/workflows/short.yml') }}-v1
 
       - name: Restore vision model cache
         id: vision-model-cache
@@ -78,6 +101,13 @@ jobs:
         run: |
           python -m shorts.ops run "System package index" -- sudo apt-get update
           python -m shorts.ops run "System tools" -- sudo apt-get install -y --no-install-recommends fonts-dejavu-core cmake build-essential ffmpeg espeak-ng libespeak-ng1 tesseract-ocr
+
+      - name: Save APT package archive cache
+        if: steps.apt-cache.outputs.cache-hit != 'true' && steps.install-system.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: /var/cache/apt/archives/*.deb
+          key: ${{ steps.apt-cache.outputs.cache-primary-key }}
 
       - name: Resolve latest llama.cpp revision
         id: resolve-llama
@@ -233,7 +263,15 @@ jobs:
           python -m pip install --quiet --index-url https://download.pytorch.org/whl/cpu -r .github/vision-cpu.txt
           python -m pip install --quiet '.[image]' 'num2words' 'yt-dlp[default]' 'rapidocr-onnxruntime>=1.4,<2' 'ultralytics>=8.3,<9' 'rembg[cpu]>=2.0.60,<3'
           python -m pip install -U 'diffusers>=0.37,<0.40' 'transformers>=4.57,<5' accelerate gguf sentencepiece
-          python -m pip list --format=freeze | grep -Ei '^(torch|torchvision|transformers|diffusers|yt-dlp)=='
+          python -m pip install --quiet 'piper-tts==1.9.2' 'faster-whisper==1.2.1'
+          python -m pip list --format=freeze | grep -Ei '^(torch|torchvision|transformers|diffusers|yt-dlp)==' 
+
+      - name: Save Python virtual environment cache
+        if: steps.python-venv-cache.outputs.cache-hit != 'true' && success()
+        uses: actions/cache/save@v5
+        with:
+          path: .venv
+          key: ${{ steps.python-venv-cache.outputs.cache-primary-key }}
 
       - name: Prepare YOLOv8n and U2Netp models
         id: prepare-vision-models
@@ -266,9 +304,7 @@ jobs:
 
       - name: Prepare narration voice
         id: prepare-piper-voice
-        run: |
-          python -m pip install --quiet 'piper-tts==1.9.2' 'faster-whisper==1.2.1'
-          python -u -m shorts.piper_voice download
+        run: python -u -m shorts.piper_voice download
 
       - name: Save Piper voice cache
         if: always() && steps.piper-model-cache.outputs.cache-hit != 'true' && steps.prepare-piper-voice.outcome == 'success'
