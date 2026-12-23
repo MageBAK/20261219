@@ -11,7 +11,7 @@ def read(path):
         return {}
 
 
-def build_all_text_results(base_dir=Path("."), output_dir=Path("output")):
+def build_all_text_results(base_dir=Path("."), output_dir=Path(".")):
     output_dir.mkdir(exist_ok=True, parents=True)
     lines = ["SHORTS | " + datetime.now(timezone.utc).isoformat()]
     outputs, events = {}, []
@@ -27,7 +27,7 @@ def build_all_text_results(base_dir=Path("."), output_dir=Path("output")):
         section(label)
         show(outputs.get(key+".json") or read(base_dir/(key+".json")))
     section("04 공통 화풍 · 캐릭터 · 폴백 · 최종 프롬프트")
-    prompts = read(output_dir/"z_image_prompts.json") or read(base_dir/"z_image_prompts.json")
+    prompts = read(output_dir/"z_image_prompts.json") or read(base_dir/"z_image_prompts.json") or read(base_dir/"output"/"z_image_prompts.json")
     show(prompts or [e for e in events if e.get("kind") == "sd_request"])
     for kind, label in [("encoder_result","05 NF4 인코딩"), ("sd_result","06 이미지 생성")]:
         records = [e for e in events if e.get("kind") == kind]
