@@ -23,6 +23,16 @@ def redraw_prompt(shot, tokenizer=None):
     medium = str(v.get("art_medium") or shot.get("story_style") or "").strip()
     environment = str(shot.get("story_environment") or v.get("environment") or "").strip()
     framing = str(shot.get("framing") or "dynamic medium shot").strip()
+    role = str(shot.get("role") or "").casefold()
+    camera_by_role = {
+        "conclusion_hook": "dynamic three-quarter low-angle medium shot",
+        "primary_evidence": "over-the-shoulder action shot",
+        "supporting_detail": "tight cinematic close-up with clear subject detail",
+        "escalation_detail": "wide dynamic action shot with strong depth",
+        "final_conclusion": "heroic low-angle medium-wide shot",
+        "subscribe_cta": "direct frontal medium shot with an expressive natural gesture",
+    }
+    camera_direction = camera_by_role.get(role, "distinct three-quarter cinematic camera angle")
     lighting = str(v.get("lighting") or "").strip()
     materials = str(v.get("materials") or "").strip()
     # The narration beat drives the new staging. Original composition/pose are
@@ -33,6 +43,7 @@ def redraw_prompt(shot, tokenizer=None):
         f"depict this action: {action}" if action else "",
         f"recurring character identity: {subject}" if subject else "",
         framing,
+        camera_direction,
         f"story-world environment: {environment}" if environment else "",
         lighting,
         materials,
