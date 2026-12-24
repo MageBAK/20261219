@@ -340,9 +340,9 @@ def direction(raw, brief, visuals, title_data=None):
 
 MEDIA = {
     "live-action photography": "live-action photography",
-    "live-action subject over 2D/3D game background": "live-action subject over 2D/3D game background",
+    "live-action subject over 2d/3d game background": "live-action subject over 2D/3D game background",
     "3d stylized game render": "3D stylized game render",
-    "stylized 2D hand-drawn indie game illustration": "stylized 2D hand-drawn indie game illustration",
+    "stylized 2d hand-drawn indie game illustration": "stylized 2D hand-drawn indie game illustration",
     "2d cel-shaded anime illustration": "2D cel-shaded anime illustration",
     "pixel art": "pixel art",
     "unknown": "unknown",
@@ -418,10 +418,10 @@ def medium(text):
     aliases = {
         "live action": "live-action photography",
         "live action photography": "live-action photography",
-        "hybrid": "live-action subject over 2D/3D game background",
+        "hybrid": "live-action subject over 2d/3d game background",
         "3d render": "3d stylized game render",
         "3d rendered scene": "3d stylized game render",
-        "2d illustration": "stylized 2D hand-drawn indie game illustration",
+        "2d illustration": "stylized 2d hand-drawn indie game illustration",
         "2d anime": "2d cel-shaded anime illustration",
     }
     value = aliases.get(value, value)
