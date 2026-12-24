@@ -148,7 +148,7 @@ def ask(content, visual=False):
     opts = {"response_format": {"type": "json_object"}} if visual else {}
     r = requests.post(URL + "/v1/chat/completions", json=dict(
         messages=[dict(role="user", content=content)], temperature=0 if visual else .2,
-        max_tokens=900 if visual else 220, **opts), timeout=900)
+        max_tokens=1800 if visual else 220, **opts), timeout=900)
     r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"].strip()
 
@@ -329,7 +329,7 @@ CHARACTER ANCHORS AND FRAME-SCOPED BINDING:
 - The number and spatial arrangement of bound anchors must match the referenced frame's observed subject count and composition. Do not force every anchor into every shot.
 
 SCENE AND COMPOSITION:
-- Create six connected story cuts that follow the supplied shot_specs in order. Each scene must depict its own specified visible action and maintain continuity of identities, clothing, props, location and palette.
+- Create six connected story cuts that follow the supplied shot_specs in order. Read each shot's narration sentence and role as the primary staging instruction. Each scene must depict that sentence's specific story beat with a NEW action, pose, camera angle and suitable environment; maintain character identity, clothing, proportions and source medium. Stage 03 pose, camera composition and background are reference evidence only and MUST NOT be copied as the new scene layout.
 - Feature primary/focal source characters as the visual focus when present. Secondary humans remain supporting figures and must not replace the featured cast as the sole subject of scene_1 or the cover.
 - Give each scene a distinct useful camera distance, angle, pose and spatial arrangement. State vertical 9:16 framing, camera angle, foreground/midground/background relationships, gaze and interaction. Avoid repeating the same static pose.
 - Apply protect_head framing language only to clearly human subjects with visible human facial anatomy. Never add complete-head/face or face-visibility wording to non-human creature/shadow-spirit anchors; preserve their mask/helmet silhouette and eye shapes. Preserve observed anatomy without beautifying or simplifying it.
@@ -513,9 +513,17 @@ def _visual_fallback_bible(visual):
                 "colors": str(subject.get("colors") or ""),
                 "clothing": str(subject.get("clothing") or ""),
             })
-    common_style = "; ".join(style_values)
+    # The original key art is the canonical whole-frame style reference when available.
+    original = next((item for ref, item in _visual_frames(visual).items()
+                     if str(ref).casefold() in {"original", "original_thumbnail", "original_thumbnail.png", "original_key_art"}), None)
+    original_style = original.get("style", {}) if isinstance(original, dict) else {}
+    canonical = [str(original_style.get(field) or "").strip() for field in
+                 ("art_medium", "rendering_style", "lighting", "materials")]
+    canonical = [re.sub(r"\\s+(?:and|or)\\s*$", "", value, flags=re.IGNORECASE).strip(" ,;")
+                 for value in canonical if value and value.casefold() not in {"unknown", "none", "unclear"}]
+    common_style = "; ".join(dict.fromkeys(canonical or style_values))
     if not common_style:
-        common_style = "Source-faithful visual rendering preserving the observed silhouette, anatomy, shapes, colors and lighting"
+        common_style = "Source-faithful rendering; preserve each subject's separately observed medium, silhouette, anatomy, colors and lighting"
     return common_style, anchors
 
 
@@ -530,12 +538,6 @@ def _anchor_description(anchor):
         " ".join(str(value).split()).strip(" ;,.") for value in values if str(value or "").strip()
     ))
     evidence = description.casefold()
-    masked = any(term in evidence for term in ("featureless black mask", "smooth black mask",
-                                                "featureless dark mask", "black masked head"))
-    glowing = ("glow" in evidence or "luminous" in evidence) and (
-        "white eye" in evidence or "white almond" in evidence or "white eyes" in evidence
-    )
-    pointed = any(term in evidence for term in ("pointed", "insect", "tapered", "angular"))
     if entity_type in {"non-human creature", "shadowy silhouette"} and masked and glowing and pointed:
         return ("chibi-proportioned shadowy insectoid spirit assassins in pointed black hoods and cloaks, "
                 "smooth featureless black masks with large sharp glowing white eyes, no human face, no human hair")
