@@ -420,7 +420,7 @@ def _visual_fallback_bible(visual):
         style = item.get("style") if isinstance(item.get("style"), dict) else {}
         for field in ("art_medium", "rendering_style", "lighting", "materials"):
             value = str(style.get(field) or "").strip()
-            value = re.sub(r"\\s+(?:and|or)\\s*$", "", value, flags=re.IGNORECASE).strip(" ,;")
+            value = re.sub(r"\s+(?:and|or)\s*$", "", value, flags=re.IGNORECASE).strip(" ,;")
             if value and value.casefold() not in {"unknown", "none", "unclear"} and value not in style_values:
                 style_values.append(value)
         subjects = item.get("subjects") if isinstance(item.get("subjects"), list) else []
