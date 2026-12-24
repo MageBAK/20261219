@@ -418,7 +418,7 @@ def _visual_fallback_bible(visual):
 
 
 def prepare(prompts, directory, interest=None, visual=None, story=None):
-    """Expand seven prompts and maximize their measured production-tokenizer budget."""
+    """Pass the completed stage-04 prompts through unchanged; only encode them."""
     import tempfile
     from transformers import AutoTokenizer
 
@@ -428,61 +428,15 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
     if len(prompts) < len(PROMPT_KEYS):
         prompts.extend([""] * (len(PROMPT_KEYS) - len(prompts)))
     prompts = prompts[:len(PROMPT_KEYS)]
-    interest = interest if isinstance(interest, dict) else {}
     visual = visual if isinstance(visual, dict) else {}
-    story = story if isinstance(story, dict) else {}
-    shots = story.get("shots") if isinstance(story.get("shots"), list) else []
 
-    def brief(value, limit):
-        encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-        if len(encoded) <= limit:
-            return encoded
-        if isinstance(value, dict):
-            compact = {}
-            for key, item in value.items():
-                compact[key] = item
-                if len(json.dumps(compact, ensure_ascii=False, separators=(",", ":"))) > limit:
-                    compact.pop(key, None)
-            return json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
-        return json.dumps({"context_note": "Input omitted because it exceeded the safe context budget."},
-                          ensure_ascii=False, separators=(",", ":"))
-
+    # Keep the production tokenizer for validation and the Z-Image text encoder.
+    # The local Qwen3 prompt-generation/repair server is deliberately not started.
     tokenizer = AutoTokenizer.from_pretrained("Tongyi-MAI/Z-Image-Turbo", subfolder="tokenizer")
-    key_art_ref = next((name for name in ("original_thumbnail", "original_thumbnail.png", "original")
-                        if name in visual), "")
-    shot_specs = []
-    for index, key in enumerate(PROMPT_KEYS):
-        spec = _shot_spec(key, index, prompts, shots, story)
-        if key == "thumbnail":
-            spec = dict(spec)
-            if key_art_ref:
-                spec["visual_ref"] = key_art_ref
-            spec["composition_reference"] = "original_video_thumbnail_key_art"
-        shot_specs.append({
-            "key": key,
-            "visual_ref": spec.get("visual_ref", ""),
-            "shot_spec": spec,
-            "fallback_reference": str(prompts[index] or "").strip(),
-        })
-    payload = {
-        "02_interest": brief(interest, 1300),
-        "03_visual": brief(visual, 4200),
-        "04_story": brief({
-            "title": story.get("title", ""),
-            "narration": story.get("narration", ""),
-            "banner": story.get("banner", {}),
-            "shots": shots,
-        }, 1800),
-        "shot_specs": shot_specs,
-        "character_anchor_binding_contract": {
-            "scene_rule": "For each scene_N, bind only character_anchors whose visual_ref exactly equals that scene shot_spec.visual_ref.",
-            "thumbnail_rule": "Bind only anchors from the original key-art visual_ref; preserve all distinct featured people and left/center/right composition.",
-            "forbidden": "Never use a lone capture-frame anchor to replace or collapse a multi-person original-thumbnail composition."
-        },
-    }
+    common_style, character_anchors = _visual_fallback_bible(visual)
     record = {
-        "common_style": "",
-        "character_anchors": [],
+        "common_style": common_style,
+        "character_anchors": character_anchors,
         "fallback_used": False,
         "fallback_keys": [],
         "fallback_reasons": [],
@@ -492,163 +446,40 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
         "prompt_validation": {
             "tokenizer": "Tongyi-MAI/Z-Image-Turbo/tokenizer",
             "max_tokens": 512,
-            "target_tokens": [495, 505],
-            "safe_max_tokens": 510,
+            "target_tokens": None,
+            "safe_max_tokens": 512,
             "special_tokens_included": True,
             "validated": False,
             "repair_passes": 0,
             "underfilled_keys": [],
             "overflow_keys": [],
         },
-        "generation_mode": "single_batched_request",
+        "generation_mode": "stage04_prompt_passthrough",
+        "local_qwen3_prompt_expansion": False,
     }
-    prompt_map = {}
-    style_prefix = ""
-    with server("models/qwen.gguf"):
-        try:
-            batch = _call_json_endpoint(
-                BATCH_PROMPT_SYSTEM, payload, BATCH_PROMPT_SCHEMA,
-                max_tokens=MAX_PROMPT_OUTPUT_TOKENS,
-            )
-            style_prefix = str(batch.get("common_style") or "").strip()
-            record["common_style"] = style_prefix
-            anchors = batch.get("character_anchors")
-            record["character_anchors"] = anchors if isinstance(anchors, list) else []
-            rows = batch.get("prompts")
-            if isinstance(rows, list):
-                for row in rows:
-                    if not isinstance(row, dict):
-                        continue
-                    key, value = row.get("key"), row.get("prompt")
-                    if key in PROMPT_KEYS and isinstance(value, str) and value.strip() and key not in prompt_map:
-                        prompt_map[key] = value.strip()
-        except (requests.RequestException, OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
-            reason = f"batch_generation_or_json_parse:{type(exc).__name__}"
-            record["fallback_reasons"].append(reason)
-            log(f"WARN | image prompt fallback | reason={reason}")
-        
-        # Recover missing visual-bible fields from 03_visual instead of allowing
-        # empty model fields to erase the source's character identity.
-        visual_style, visual_anchors = _visual_fallback_bible(visual)
-        if not style_prefix:
-            style_prefix = visual_style
-            record["common_style"] = style_prefix
-            record["fallback_reasons"].append("common_style_recovered_from_03_visual")
-            log("WARN | visual bible recovery | common_style recovered from 03_visual")
-        if not record["character_anchors"] and visual_anchors:
-            record["character_anchors"] = visual_anchors
-            record["fallback_reasons"].append("character_anchors_recovered_from_03_visual")
-            log(f"WARN | visual bible recovery | anchors={len(visual_anchors)} recovered from 03_visual")
-        elif record["character_anchors"]:
-            visual_types = {(a.get("visual_ref"), a.get("id")): a.get("entity_type", "unknown") for a in visual_anchors}
-            for anchor in record["character_anchors"]:
-                if isinstance(anchor, dict) and not anchor.get("entity_type"):
-                    anchor["entity_type"] = visual_types.get((anchor.get("visual_ref"), anchor.get("id")), "unknown")
-            original_refs = {ref for ref in ("original_thumbnail", "original_thumbnail.png", "original") if ref in visual}
-            for evidence_anchor in visual_anchors:
-                if evidence_anchor.get("visual_ref") not in original_refs:
-                    continue
-                ref_anchors = [a for a in record["character_anchors"] if isinstance(a, dict) and a.get("visual_ref") == evidence_anchor.get("visual_ref")]
-                matched = any(a.get("id") == evidence_anchor.get("id") for a in ref_anchors)
-                if not matched and evidence_anchor.get("position") in {"left", "center", "right"}:
-                    matched = any(a.get("position") == evidence_anchor.get("position") for a in ref_anchors)
-                if not matched:
-                    record["character_anchors"].append(dict(evidence_anchor))
-                    log(f"VISUAL BIBLE | restored original anchor | id={evidence_anchor.get('id')} | position={evidence_anchor.get('position')}")
-        
-        # Fill any missing batch entries with grounded local prompts before repair,
-        # so partial model output cannot leave one or more prompts below the budget.
-        for index, key in enumerate(PROMPT_KEYS):
-            if not prompt_map.get(key):
-                fallback = str(prompts[index] or "").strip()
-                if fallback:
-                    prompt_map[key] = fallback
-                    if key not in record["fallback_keys"]:
-                        record["fallback_keys"].append(key)
-                    reason = f"missing_batch_prompt:{key}"
-                    record["fallback_reasons"].append(reason)
-                    log(f"WARN | image prompt fallback | reason={reason}")
-
-        # One or two structured repair passes expand grounded prompts toward the
-        # available budget and compress overlong prompts using exact tokenizer counts.
-        if len(prompt_map) == len(PROMPT_KEYS):
-            for attempt in range(2):
-                rows = []
-                counts = {}
-                for key in PROMPT_KEYS:
-                    text = prompt_map[key]
-                    if style_prefix and not text.casefold().startswith(style_prefix.casefold()):
-                        text = f"{style_prefix}. {text}"
-                    prompt_map[key] = text
-                    counts[key] = _prompt_token_count(tokenizer, text)
-                    rows.append({"key": key, "prompt": text})
-                needs_repair = any(count < 495 or count > 510 for count in counts.values())
-                if not needs_repair:
-                    break
-                try:
-                    repair = _call_json_endpoint(
-                        PROMPT_REPAIR_SYSTEM,
-                        {
-                            "common_style": style_prefix,
-                            "character_anchors": record["character_anchors"],
-                            "source_visual_evidence": payload["03_visual"],
-                            "shot_specs": shot_specs,
-                            "tokenizer": "Tongyi-MAI/Z-Image-Turbo/tokenizer",
-                            "target_tokens_including_special_tokens": [495, 505],
-                            "safe_maximum": 510,
-                            "absolute_limit": 512,
-                            "attempt": attempt + 1,
-                            "prompts": rows,
-                        },
-                        TOKEN_REPAIR_SCHEMA,
-                        max_tokens=MAX_PROMPT_OUTPUT_TOKENS,
-                    )
-                except (requests.RequestException, OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
-                    log(f"WARN | token repair stopped | pass={attempt + 1} | reason={type(exc).__name__}; retaining last valid prompts")
-                    break
-                repaired = repair.get("prompts")
-                if not isinstance(repaired, list):
-                    break
-                for row in repaired:
-                    if isinstance(row, dict) and row.get("key") in PROMPT_KEYS:
-                        value = row.get("prompt")
-                        if isinstance(value, str) and value.strip():
-                            prompt_map[row["key"]] = value.strip()
-                record["prompt_validation"]["repair_passes"] = attempt + 1
-            record["generation_mode"] = (
-                "single_batched_request_with_token_budget_repair"
-                if record["prompt_validation"]["repair_passes"] else "single_batched_request"
-            )
 
     final_prompts = []
     for index, key in enumerate(PROMPT_KEYS):
-        text = prompt_map.get(key, "")
-        if not text:
-            text = str(prompts[index] or "").strip()
-            record["fallback_keys"].append(key)
-        if style_prefix and not text.casefold().startswith(style_prefix.casefold()):
-            text = f"{style_prefix}. {text}" if text else style_prefix
+        # Do not prepend style text, rewrite, expand, repair, or otherwise alter
+        # the stage-04 prompt. An absent prompt is an input error, not a cue to
+        # synthesize replacement text with a local language model.
+        text = str(prompts[index] or "")
+        if not text.strip():
+            raise ValueError(f"{key} prompt is empty; expected the completed stage-04 prompt")
         count = _prompt_token_count(tokenizer, text)
         if count > 512:
             record["prompt_validation"]["overflow_keys"].append(key)
             raise ValueError(
-                f"{key} prompt exceeds the 512-token image encoder limit after repair: {count} tokens"
+                f"{key} stage-04 prompt exceeds the 512-token image encoder limit: {count} tokens"
             )
-        if count < 495:
-            record["prompt_validation"]["underfilled_keys"].append(key)
         final_prompts.append(text)
         record[key] = text
         record["prompt_word_counts"][key] = _word_count(text)
         record["prompt_token_counts"][key] = count
         record["prompt_token_limits"][key] = 512
-        log(f"IMAGE PROMPT | {key} | words={record['prompt_word_counts'][key]} | tokens={count}/512")
+        log(f"IMAGE PROMPT | {key} | mode=stage04_passthrough | words={record['prompt_word_counts'][key]} | tokens={count}/512")
 
-    record["fallback_used"] = bool(record["fallback_keys"])
-    if record["prompt_validation"]["underfilled_keys"]:
-        log(f"IMAGE PROMPT | underfilled only | keys={','.join(record['prompt_validation']['underfilled_keys'])} | fallback not triggered")
     record["prompt_validation"]["validated"] = True
-    if record["fallback_used"]:
-        log(f"WARN | fallback summary | keys={','.join(record['fallback_keys'])} | reasons={';'.join(record['fallback_reasons'])}")
     (directory / "z_image_prompts.json").write_text(
         json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
