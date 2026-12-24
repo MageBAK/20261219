@@ -145,7 +145,7 @@ def describe(images):
             item = observation(view, {})
             try:
                 d = json.loads(raw)
-                subjects = d.get("subjects") or []
+                subjects = [subject for subject in (d.get("subjects") or []) if isinstance(subject, dict)]
                 geom = "; ".join(", ".join(str(o.get(k,"")) for k in
                     ("entity_type","role_priority","position","body_build","shape","head_shape","eye_geometry",
                      "mouth_or_muzzle","head_and_face","colors","clothing","pose")) for o in subjects)
@@ -160,8 +160,9 @@ def describe(images):
                     subject_count=str(len(subjects)), environment=str(d.get("background","unknown")),
                     composition=str(d.get("composition","unknown")))
                 item["parsed"].update(style=True, physical=True)
-            except (ValueError, TypeError, AttributeError):
+            except (ValueError, TypeError, AttributeError) as exc:
                 item["unparsed_visual"] = raw
+                log(f"WARN | visual JSON parse | image={name} | reason={type(exc).__name__}")
             result[name] = item
     return result
 
