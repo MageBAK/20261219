@@ -393,13 +393,15 @@ def _subject_entity_type(subject):
         "white eye" in evidence or "white almond" in evidence or "white eyes" in evidence
     )
     human_features_visible = any(
-        term in evidence and not any(negation in evidence for negation in (
-            "no visible human nose", "no visible human mouth", "no visible human hair",
-            "no visible nose", "no visible mouth", "no visible hair",
-            "no human nose", "no human mouth", "no human hair",
-        ))
-        for term in ("visible human nose", "visible human mouth", "visible human hair",
-                     "visible nose", "visible mouth", "visible hair")
+        term in evidence and not any(negation in evidence for negation in negations)
+        for term, negations in (
+            ("visible human nose", ("no visible human nose", "no human nose")),
+            ("visible human mouth", ("no visible human mouth", "no human mouth")),
+            ("visible human hair", ("no visible human hair", "no human hair")),
+            ("visible nose", ("no visible nose", "nose not visible", "no visible human nose")),
+            ("visible mouth", ("no visible mouth", "mouth not visible", "no visible human mouth")),
+            ("visible hair", ("no visible hair", "hair not visible", "no visible human hair")),
+        )
     )
     no_human_features = not human_features_visible
     if masked_head and glowing_white_eyes and no_human_features:
