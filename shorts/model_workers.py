@@ -1,4 +1,4 @@
-import base64, io, json, subprocess, sys, time, tempfile
+import base64, io, json, re, subprocess, sys, time, tempfile
 from contextlib import contextmanager
 from pathlib import Path
 import requests
