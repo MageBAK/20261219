@@ -519,7 +519,7 @@ def _visual_fallback_bible(visual):
     original_style = original.get("style", {}) if isinstance(original, dict) else {}
     canonical = [str(original_style.get(field) or "").strip() for field in
                  ("art_medium", "rendering_style", "lighting", "materials")]
-    canonical = [re.sub(r"\\s+(?:and|or)\\s*$", "", value, flags=re.IGNORECASE).strip(" ,;")
+    canonical = [re.sub(r"\s+(?:and|or)\s*$", "", value, flags=re.IGNORECASE).strip(" ,;")
                  for value in canonical if value and value.casefold() not in {"unknown", "none", "unclear"}]
     common_style = "; ".join(dict.fromkeys(canonical or style_values))
     if not common_style:
@@ -538,9 +538,6 @@ def _anchor_description(anchor):
         " ".join(str(value).split()).strip(" ;,.") for value in values if str(value or "").strip()
     ))
     evidence = description.casefold()
-    if entity_type in {"non-human creature", "shadowy silhouette"} and masked and glowing and pointed:
-        return ("chibi-proportioned shadowy insectoid spirit assassins in pointed black hoods and cloaks, "
-                "smooth featureless black masks with large sharp glowing white eyes, no human face, no human hair")
     realism = str(anchor.get("visual_realism") or "unknown")
     medium_prefix = {
         "photorealistic": "photorealistic real-world subject",
