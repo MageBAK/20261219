@@ -38,21 +38,12 @@ Never describe clothing, colors, dresses, hats, faces, hair, bodies, species, sn
 
 STRICT SPOKEN WORD CONTRACT:
 Return exactly six complete, natural spoken English sentences in the exact role order below.
-Each sentence MUST contain 7-9 whitespace-separated words. Total narration MUST contain 45-54 words, targeting about 50 words.
-Target 7-9 words per sentence. Count each sentence independently. Contractions and hyphenated terms count as one whitespace-separated word.
-Do not use fragments, semicolons, multiple sentences, filler or awkward wording to manipulate counts. End every sentence with exactly one period.
-Write a concise, information-rich narration that naturally takes about 20 seconds at normal speaking speed. The audio pipeline applies 1.33x playback to fit the spoken narration to 15 seconds.
-The first sentence is a sharp conclusion-first hook aligned with the thumbnail title. The next three beats explain three distinct source-grounded visual cuts in order. The fifth beat states the conclusion; the sixth and final sentence gives a brief spoken subscribe call-to-action.
-Never invent details, attribution, motives, dates, mechanics or context to reach the word count. If the source is sparse, preserve factual accuracy rather than padding or inventing details.
-
-HIGH-DENSITY COMPOUND EXPANSION:
-- Combine separate verified details only when their relationship is explicit in the source.
-- When a source fact is brief, reach 20-21 words ONLY by weaving together explicitly verified metadata already present in the brief: official channel or publisher attribution, exact timing, actor-target relationships, and explicit taglines from title and facts.
-- Prefer concrete names, actors, actions, timing, official context and implications explicitly supported by the brief.
-- Do not pad with generic hype, repeated announcements, empty transitions or unsupported claims.
-- Silently count whitespace-separated words in every sentence before returning JSON.
-- Expand a sentence only with relevant, source-supported details; shorten any sentence above 21 words.
-- Recount after each revision. If a sentence cannot reach the target without unsupported claims, keep it factual and do not fabricate words to satisfy the count.
+Each sentence MUST contain 5-6 whitespace-separated words. Total narration MUST contain 30-36 words.
+Contractions and hyphenated terms count as one whitespace-separated word. Do not use fragments, semicolons, multiple sentences or filler to manipulate counts. End every sentence with exactly one period.
+Write at a natural speaking pace for a 15-second spoken track. Do NOT rely on accelerated playback to force a longer script into 15 seconds.
+The first sentence is a sharp conclusion-first hook aligned with the thumbnail title. The next three beats explain distinct source-grounded facts in order. The fifth beat states the conclusion; the sixth and final sentence gives a brief spoken subscribe call-to-action.
+Never invent details, attribution, motives, dates, mechanics or context to reach the word count. If the source is sparse, preserve factual accuracy rather than padding.
+Silently count each sentence and the total before returning JSON.
 
 ANTI-REPETITION RULE (CRITICAL):
 - Never repeat the same sentence, clause, or announcement meaning across consecutive shots.
