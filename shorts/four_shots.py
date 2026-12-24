@@ -55,15 +55,14 @@ ANTI-REPETITION RULE (CRITICAL):
 - Do not repeat release timing, event announcements, subject-action claims, or closing phrases unless an explicit correction requires it.
 
 FEW-SHOT CALIBRATION:
-BAD Shot 1 (too short): "Smiling Friends arrive in Fortnite later tonight."
-GOOD Shot 1 (21 words): "In a new official update, Fortnite announced the Smiling Friends collaboration, confirming their arrival in the game for players later tonight."
-BAD Shot 2 (repeats Shot 1): "One last job to end the year! Smiling Friends arrive in Fortnite later tonight."
-GOOD Shot 2 (20 words): "The official video description calls this surprise collaboration one final job of the year, giving the announcement its clearest context."
+GOOD Shot 1 (5 words): "The hidden update changes everything."
+GOOD Shot 2 (6 words): "Players can now claim three rewards."
+Keep every generated sentence factual, natural and within the 5-6 word limit.
 
 VISUAL REFERENCE MAPPING:
 For every role, select one visual_ref from available_visual_refs and valid framing (wide shot, medium shot, close-up) and focus (subject, environment, lighting, detail). Copy banner_line1 and banner_line2 verbatim into top_hook_line1 and top_hook_line2. These are display text only and must not be narrated.
 
-Return one valid JSON object matching the supplied schema exactly. Include all required role objects and fields. Before returning, verify all six sentences contain 7-9 words, total narration contains 45-54 words, the final sentence is a concise subscribe call-to-action, no consecutive shots repeat a clause or announcement meaning, and no visual description has entered spoken narration. Copy both banner lines verbatim. Return JSON only."""
+Return one valid JSON object matching the supplied schema exactly. Include all required role objects and fields. Before returning, verify all six sentences contain 5-6 words, total narration contains 30-36 words, the final sentence is a concise subscribe call-to-action, no consecutive shots repeat a clause or announcement meaning, and no visual description has entered spoken narration. Copy both banner lines verbatim. Return JSON only."""
 
 
 def sentence(value):
