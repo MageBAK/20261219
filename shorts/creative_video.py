@@ -60,12 +60,12 @@ def plan():
     plan.update(top_hook=" ".join(rows), hook_lines=rows, fit_speech=True)
     if directed:
         # The 30-second deliverable includes the complete narration; no extra end card.
-        plan.update(outro_seconds=0.0, directed_segments=segments, narration_target_seconds=None, narration_playback_speed=1.26)
+        plan.update(outro_seconds=0.0, directed_segments=segments, narration_target_seconds=15.0, narration_playback_speed=1.33)
     result = {"narration": story["narration"], "title": story["title"],
               "category_id": (source.get("snippet") or {}).get("categoryId", "24"), "plan": plan}
     artifact_write("video_plan.json", result)
     audit("video_scene_plan", **result)
-    log(f"VIDEO PLAN | {len(segments)} narration-aligned scenes | speech playback=1.26x | outro=0.0s")
+    log(f"VIDEO PLAN | {len(segments)} narration-aligned scenes | speech target=15.0s | playback=1.33x | outro=0.0s")
 
 
 def render_video():
@@ -86,7 +86,7 @@ def render_video():
     if timing.get("engine") == "silent":
         raise RuntimeError("Speech synthesis failed")
     if target is not None and abs(float(timing.get("duration", 0)) - target) > 0.05:
-        raise RuntimeError("Narration audio did not meet the 30-second target")
+        raise RuntimeError(f"Narration audio did not meet the {target:.1f}-second target")
     os.environ["SHORTS_SYNTH_MUSIC"] = "1"
     render(data["narration"], data["plan"], OUT, OUT, category)
     log("OUTPUT | short.mp4 | thumbnail.png | 01.png-06.png | speech.wav | background.wav | root-level images")
