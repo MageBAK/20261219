@@ -334,7 +334,7 @@ SCENE AND COMPOSITION:
 - Feature primary/focal source characters as the visual focus when present. Secondary humans remain supporting figures and must not replace the featured cast as the sole subject of scene_1 or the cover.
 - Give each scene a distinct useful camera distance, angle, pose and spatial arrangement. State vertical 9:16 framing, camera angle, foreground/midground/background relationships, gaze and interaction. Avoid repeating the same static pose.
 - Apply protect_head framing language only to clearly human subjects with visible human facial anatomy. Never add complete-head/face or face-visibility wording to non-human creature/shadow-spirit anchors; preserve their mask/helmet silhouette and eye shapes. Preserve observed anatomy without beautifying or simplifying it.
-- The thumbnail is a separate vertical 9:16 cover composition, not scene_1 copied. Bind every featured subject from the original key-art visual_ref, including all primary and secondary featured subjects, and preserve each left/center/right position and silhouette. If the original shows three featured characters, MUST show all three as a separated left-center-right ensemble, never collapse them into one centered silhouette. Map evidenced silhouette distinctions (such as blade-like cloak left, pointed hood center, laterally horned helmet right) to matching anchors; only use details recorded in 03_visual. Leave title-safe upper 25-30% negative space while keeping the ensemble large below.
+- The thumbnail is a separate vertical 9:16 cover composition, not scene_1 copied. Bind every featured subject from the original key-art visual_ref, including all primary and secondary featured subjects, and preserve each left/center/right position and silhouette. If the original shows three featured characters, MUST show all three as a separated left-center-right ensemble, never collapse them into one centered silhouette. Map evidenced silhouette distinctions (such as blade-like cloak left, pointed hood center, laterally horned helmet right) to matching anchors; only use details recorded in 03_visual. Reserve a clean central title-safe band for the existing centered brush title while keeping the ensemble legible above and below it.
 
 PROMPT DENSITY AND TOKEN BUDGET:
 - Each final prompt is one uninterrupted, source-specific English paragraph and MUST begin verbatim with the complete common_style prefix.
@@ -428,7 +428,7 @@ def _shot_spec(key, index, prompts, shots, story):
             "role": "vertical_cover_thumbnail",
             "title": story.get("title", ""),
             "banner": story.get("banner", {}),
-            "instruction": "Independent cover composition; feature primary source characters prominently and leave clean upper space for title overlay.",
+            "instruction": "Independent cover composition; feature primary source characters prominently and leave a clean central title-safe band for the centered title overlay.",
             "fallback_reference": prompts[index],
         }
     return {"role": key, "fallback_reference": prompts[index]}
