@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
 
 from . import overlays
 from .fonts import FONT_DIR, font_path
@@ -459,6 +459,26 @@ def render(narration, plan, images, output, category=24):
             phase = 0
             watch_rate = 0.65
         clips = []
+        three_cut_image = None
+        if creative:
+            # Preserve each generated source cut in a three-panel vertical stack.
+            three_cut_image = tmp / "three_cuts.png"
+            panel_height = HEIGHT // 3
+            stacked = Image.new("RGB", (WIDTH, HEIGHT), (8, 10, 16))
+            for panel_index, source_index in enumerate((2, 3, 4)):
+                with Image.open(images / f"{source_index:02d}.png") as source_image:
+                    source = source_image.convert("RGB")
+                    tile = ImageOps.fit(source, (WIDTH, panel_height)).filter(ImageFilter.GaussianBlur(28)).convert("RGBA")
+                    shade = Image.new("RGBA", tile.size, (0, 0, 0, 105))
+                    tile = Image.alpha_composite(tile, shade)
+                    foreground = ImageOps.contain(source, (WIDTH // 3, panel_height))
+                    tile.alpha_composite(foreground.convert("RGBA"),
+                                         ((WIDTH - foreground.width) // 2, 0))
+                    draw = ImageDraw.Draw(tile)
+                    draw.rectangle((WIDTH // 3 - 2, 0, 2 * WIDTH // 3 + 2, panel_height - 1),
+                                   outline=(245, 245, 245, 210), width=3)
+                    stacked.paste(tile.convert("RGB"), (0, panel_index * panel_height))
+            stacked.save(three_cut_image)
         for i, speech_frames in enumerate(frame_counts):
             tail = outro_frames if i == len(frame_counts) - 1 else 0
             frame_count = speech_frames + tail
@@ -466,6 +486,9 @@ def render(narration, plan, images, output, category=24):
             clip = tmp / f"clip{i}.mp4"
             # Continue the same gentle camera movement through the end card.
             z, x, y = camera(-1 if tail else i, frame_count)
+            if creative and i in (1, 2, 3):
+                # Keep all three stacked panels fully visible during the explanation.
+                z, x, y = "1.0", "(iw-iw/zoom)*0.5", "(ih-ih/zoom)*0.5"
             hook_enable = "1" if fixed_hook or spec["hook"] == "persistent" else ("lt(t,2)" if spec["hook"] == "first_2s" and i == 0 else "0")
             hook_filter = "null"
             if not creative and not fixed_hook and spec["hook"] == "first_2s" and i == 0:
@@ -523,8 +546,7 @@ def render(narration, plan, images, output, category=24):
             visible = f":enable='lt(n,{speech_frames})'" if tail else ""
             filters += f"{base_label}[1:v]overlay=eof_action=repeat{visible}[plate];"
             if creative:
-                # No top banner or blurred title plate in the video body.
-                # The separately rendered thumbnail keeps its yellow brush title.
+                # The thumbnail title is composited as a compact persistent top banner.
                 if tail:
                     badge = overlays.outro_sequence(tmp / "outro", speech_frames, tail)
                     incoming = ["-framerate", str(FPS), "-i", badge]
@@ -534,7 +556,7 @@ def render(narration, plan, images, output, category=24):
             else:
                 filters += (f"[2:v]{hook_filter}[hook_layer];"
                             f"[plate][hook_layer]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
-            scene_image = images / f"{i+1:02d}.png"
+            scene_image = three_cut_image if creative and i in (1, 2, 3) else images / f"{i+1:02d}.png"
             try:
                 run("ffmpeg", "-y", "-loglevel", "error", "-i", scene_image,
                     "-i", plate, "-loop", "1", "-framerate", str(FPS), "-i", hook, *incoming,
