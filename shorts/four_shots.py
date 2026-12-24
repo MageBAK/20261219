@@ -38,10 +38,10 @@ Never describe clothing, colors, dresses, hats, faces, hair, bodies, species, sn
 
 STRICT SPOKEN WORD CONTRACT:
 Return exactly six complete, natural spoken English sentences in the exact role order below.
-Each sentence MUST contain 20-21 whitespace-separated words. Total narration MUST contain 120-126 words.
-Target 20-21 words per sentence. Count each sentence independently. Contractions and hyphenated terms count as one whitespace-separated word.
+Each sentence MUST contain 17-18 whitespace-separated words. Total narration MUST contain 102-108 words.
+Target 17-18 words per sentence. Count each sentence independently. Contractions and hyphenated terms count as one whitespace-separated word.
 Do not use fragments, semicolons, multiple sentences, filler or awkward wording to manipulate counts. End every sentence with exactly one period.
-Write a dense, information-rich narration that naturally takes about 40 seconds at normal speaking speed, then let the audio pipeline fit it to exactly 30.0 seconds.
+Write a dense, information-rich narration that naturally takes about 35 seconds at normal speaking speed. The audio pipeline then applies the configured 1.26x playback speed.
 Never invent details, attribution, motives, dates, mechanics or context to reach the word count. If the source is sparse, preserve factual accuracy rather than padding or inventing details.
 
 HIGH-DENSITY COMPOUND EXPANSION:
@@ -71,7 +71,7 @@ GOOD Shot 2 (20 words): "The official video description calls this surprise coll
 VISUAL REFERENCE MAPPING:
 For every role, select one visual_ref from available_visual_refs and valid framing (wide shot, medium shot, close-up) and focus (subject, environment, lighting, detail). Copy banner_line1 and banner_line2 verbatim into top_hook_line1 and top_hook_line2. These are display text only and must not be narrated.
 
-Return one valid JSON object matching the supplied schema exactly. Include all required role objects and fields. Before returning, verify all six sentences contain 20-21 words, total narration contains 120-126 words, no consecutive shots repeat a clause or announcement meaning, and no visual description has entered spoken narration. Copy both banner lines verbatim. Return JSON only."""
+Return one valid JSON object matching the supplied schema exactly. Include all required role objects and fields. Before returning, verify all six sentences contain 17-18 words, total narration contains 102-108 words, no consecutive shots repeat a clause or announcement meaning, and no visual description has entered spoken narration. Copy both banner lines verbatim. Return JSON only."""
 
 
 def sentence(value):
