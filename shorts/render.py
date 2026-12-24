@@ -427,9 +427,8 @@ def render(narration, plan, images, output, category=24):
         if creative and len(plan.get("scenes") or []) != 6:
             raise RuntimeError("Creative render requires exactly six scene images")
         if creative:
-            # The yellow brush title belongs to thumbnail.png only; keep the video
-            # body unobstructed so the subject remains visible in every scene.
-            Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0)).save(hook)
+            # Carry the thumbnail title into the video as a compact top banner.
+            opening_banner(plan, hook)
         else:
             hook_banner(hook_text, hook, category, fixed=fixed_hook)
         plate = tmp / "backplate.png"
@@ -529,9 +528,9 @@ def render(narration, plan, images, output, category=24):
                 if tail:
                     badge = overlays.outro_sequence(tmp / "outro", speech_frames, tail)
                     incoming = ["-framerate", str(FPS), "-i", badge]
-                    filters += "[plate]format=rgba[content];[content][3:v]overlay=shortest=1,format=yuv420p[out]"
+                    filters += "[plate]format=rgba[content];[content][3:v]overlay=shortest=1[cta];[cta][2:v]overlay=eof_action=repeat,format=yuv420p[out]"
                 else:
-                    filters += "[plate]format=yuv420p[out]"
+                    filters += "[plate][2:v]overlay=eof_action=repeat,format=yuv420p[out]"
             else:
                 filters += (f"[2:v]{hook_filter}[hook_layer];"
                             f"[plate][hook_layer]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]")
