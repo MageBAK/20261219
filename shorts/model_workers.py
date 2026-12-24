@@ -680,6 +680,8 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
         text = str(prompts[index] or "")
         if not text.strip():
             raise ValueError(f"{key} prompt is empty; expected the completed stage-04 prompt")
+        if common_style and not text.casefold().startswith(common_style.casefold()):
+            text = common_style.rstrip(" .") + ". " + text.lstrip()
         text, subject_descriptions, matched_visual_ref = _compose_subject_prompt(
             text, key, index, character_anchors, story_shots
         )
