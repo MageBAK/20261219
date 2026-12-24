@@ -285,7 +285,8 @@ ANCHOR_SCHEMA = {
                 "properties": {
                     "id": {"type": "string"},
                     "visual_ref": {"type": "string"},
-                    "entity_type": {"type": "string", "enum": ["human", "non-human creature", "shadowy silhouette", "robot", "animal", "object", "unknown"]},
+                    "entity_type": {"type": "string", "enum": ["human", "non-human creature", "shadowy silhouette", "robot", "robot/mecha", "animal", "object", "text", "unknown"]},
+                    "visual_realism": {"type": "string", "enum": ["photorealistic", "3D cartoon", "2D illustrated", "graphic", "unknown"]},
                     "role_priority": {"type": "string", "enum": ["primary", "secondary"]},
                     "position": {"type": "string", "enum": ["left", "center", "right", "unknown"]},
                     "body_build": {"type": "string"},
@@ -297,7 +298,7 @@ ANCHOR_SCHEMA = {
                     "colors": {"type": "string"},
                     "clothing": {"type": "string"},
                 },
-                "required": ["id", "visual_ref", "entity_type", "role_priority", "position", "body_build", "shape",
+                "required": ["id", "visual_ref", "entity_type", "visual_realism", "role_priority", "position", "body_build", "shape",
                              "head_shape", "eye_geometry", "mouth_or_muzzle",
                              "head_and_face", "colors", "clothing"],
                 "additionalProperties": False,
@@ -500,6 +501,7 @@ def _visual_fallback_bible(visual):
                 "id": str(subject.get("id") or f"{visual_ref}_subject_{index + 1}"),
                 "visual_ref": str(visual_ref),
                 "entity_type": entity_type,
+                "visual_realism": str(subject.get("visual_realism") or ("photorealistic" if entity_type == "human" else "unknown")),
                 "role_priority": subject.get("role_priority") if isinstance(subject.get("role_priority"), str) and subject.get("role_priority") in {"primary", "secondary"} else "primary",
                 "position": subject.get("position") if isinstance(subject.get("position"), str) and subject.get("position") in {"left", "center", "right", "unknown"} else "unknown",
                 "body_build": str(subject.get("body_build") or ""),
@@ -537,10 +539,17 @@ def _anchor_description(anchor):
     if entity_type in {"non-human creature", "shadowy silhouette"} and masked and glowing and pointed:
         return ("chibi-proportioned shadowy insectoid spirit assassins in pointed black hoods and cloaks, "
                 "smooth featureless black masks with large sharp glowing white eyes, no human face, no human hair")
+    realism = str(anchor.get("visual_realism") or "unknown")
+    medium_prefix = {
+        "photorealistic": "photorealistic real-world subject",
+        "3D cartoon": "source-faithful 3D game-rendered subject",
+        "2D illustrated": "source-faithful 2D illustrated subject",
+        "graphic": "source-faithful graphic subject",
+    }.get(realism, "")
     if entity_type in {"non-human creature", "shadowy silhouette", "robot", "animal", "object"}:
-        return f"{entity_type}: {description}; preserve the actual non-human silhouette and eye geometry; no human face, no human hair"
+        return f"{medium_prefix} {entity_type}: {description}; preserve the actual non-human silhouette and eye geometry; no human face, no human hair".strip()
     if entity_type == "human":
-        return f"human character: {description}; preserve only the observed human face, hair and headwear"
+        return f"{medium_prefix} human character: {description}; preserve observed human skin, face, hair and clothing textures without stylization".strip()
     return description
 
 
@@ -613,9 +622,9 @@ def _compose_subject_prompt(prompt, key, index, anchors, story_shots):
     entity_types = {a.get("entity_type") for a in selected}
     prompt = _remove_human_only_template(str(prompt or ""))
     if "human" in entity_types:
-        prompt += " For visible human characters only, keep the complete head and face inside frame and preserve observed hair and headwear."
+        prompt += " Keep photorealistic human skin, natural hair and observed fabric textures; do not convert the human into an illustration or game character."
     if entity_types & {"non-human creature", "shadowy silhouette", "robot", "animal", "object"}:
-        prompt += " For non-human subjects, preserve the actual mask, helmet or head silhouette and observed eye geometry; no human face or human hair."
+        prompt += " Preserve each non-human subject's exact mask, helmet, pointed silhouette and observed eye geometry; do not add a beak, snout, round eyes, human face or human hair unless directly visible."
     identity = "Primary subject identity: " + " | ".join(dict.fromkeys(descriptions)) + "."
     if identity.casefold() not in prompt.casefold():
         prompt = prompt.rstrip(" .") + ". " + identity
