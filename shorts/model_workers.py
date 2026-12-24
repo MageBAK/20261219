@@ -288,7 +288,7 @@ ANCHOR_SCHEMA = {
                     "entity_type": {"type": "string", "enum": ["human", "non-human creature", "shadowy silhouette", "robot", "robot/mecha", "animal", "object", "text", "unknown"]},
                     "visual_realism": {"type": "string", "enum": ["photorealistic", "3D cartoon", "2D illustrated", "graphic", "unknown"]},
                     "role_priority": {"type": "string", "enum": ["primary", "secondary"]},
-                    "position": {"type": "string", "enum": ["left", "center", "right", "unknown"]},
+                    "position": {"type": "string", "enum": ["left", "center", "right", "background", "unknown"]},
                     "body_build": {"type": "string"},
                     "shape": {"type": "string"},
                     "head_shape": {"type": "string"},
@@ -476,7 +476,9 @@ def _subject_entity_type(subject):
     no_human_features = not human_features_visible
     if masked_head and glowing_white_eyes and no_human_features:
         return "non-human creature"
-    allowed = {"human", "non-human creature", "shadowy silhouette", "robot", "animal", "object", "unknown"}
+    if entity_type == "robot/mecha":
+        entity_type = "robot"
+    allowed = {"human", "non-human creature", "shadowy silhouette", "robot", "animal", "object", "text", "unknown"}
     return entity_type if entity_type in allowed else "unknown"
 
 
@@ -507,7 +509,7 @@ def _visual_fallback_bible(visual):
                 "entity_type": entity_type,
                 "visual_realism": str(subject.get("visual_realism") or ("photorealistic" if entity_type == "human" else "unknown")),
                 "role_priority": subject.get("role_priority") if isinstance(subject.get("role_priority"), str) and subject.get("role_priority") in {"primary", "secondary"} else "primary",
-                "position": subject.get("position") if isinstance(subject.get("position"), str) and subject.get("position") in {"left", "center", "right", "unknown"} else "unknown",
+                "position": subject.get("position") if isinstance(subject.get("position"), str) and subject.get("position") in {"left", "center", "right", "background", "unknown"} else "unknown",
                 "body_build": str(subject.get("body_build") or ""),
                 "shape": str(subject.get("shape") or ""),
                 "head_shape": str(subject.get("head_shape") or subject.get("shape") or ""),
