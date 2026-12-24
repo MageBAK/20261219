@@ -554,7 +554,8 @@ def render(narration, plan, images, output, category=24):
                 fallback_graph = (
                     "[0:v]scale=1080:1920:flags=lanczos,setsar=1[base];"
                     "[base][1:v]overlay=eof_action=repeat[plated];"
-                    f"[plated][2:v]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]"
+                    ( "[plated][2:v]overlay=eof_action=repeat,format=yuv420p[out]" if creative else
+                      f"[plated][2:v]overlay=eof_action=repeat:enable='{hook_enable}',format=yuv420p[out]" )
                 )
                 run("ffmpeg", "-y", "-loglevel", "error",
                     "-loop", "1", "-framerate", str(FPS), "-i", scene_image,
