@@ -499,10 +499,9 @@ def _remove_human_only_template(prompt):
     """Strip legacy human-face boilerplate before applying entity-aware wording."""
     import re
     patterns = (
-        r"\\bevery visible character has a complete head and face in frame;?\\s*",
-        r"\\bpreserve observed hair and headwear;?\\s*",
-        r"\\bkeep heads/faces fully inside frame and uncluttered\\.?\\s*",
-        r"\\bmain subject fully visible[^.;,]*;?\\s*",
+        r"\bevery visible character has a complete head and face in frame;?\s*",
+        r"\bpreserve observed hair and headwear;?\s*",
+        r"\bkeep heads/faces fully inside frame and uncluttered\.?\s*",
     )
     for pattern in patterns:
         prompt = re.sub(pattern, "", prompt, flags=re.IGNORECASE)
