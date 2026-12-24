@@ -15,7 +15,7 @@ EVIDENCE AND IDENTITY:
 2. Inspect subjects behind lettering, logos, badges, watermarks and UI, but do not copy those overlays into visual descriptions.
 3. For the ORIGINAL VIDEO THUMBNAIL / KEY ART, identify the featured cast and promotional focal subjects first. Treat later gameplay avatars as incidental unless the same identity is visibly established. Do not merge conflicting characters across frames.
 4. Record every clearly visible subject separately. Give each a stable descriptive id and role_priority (primary or secondary), plus position (left, center, right, or unknown). Primary means the distinctive featured/focal subject; secondary means supporting people, incidental avatars or background figures.
-5. Preserve exact visible silhouette and anatomy. Classify entity_type conservatively as human, non-human creature, shadowy silhouette, robot, animal, object or unknown. Never infer human identity from story roles such as assassin, fighter or warrior. Describe whether forms are angular, pointed, tapered, hooked, narrow, broad, elongated, asymmetrical, segmented or rounded only when that shape is actually visible. Do not simplify a pointed or angular head into an egg, oval, sphere or cylinder.
+5. Preserve exact visible silhouette and anatomy. Classify entity_type conservatively as human, non-human creature, shadowy silhouette, robot, animal, object or unknown. Never infer human identity from story roles such as assassin, fighter or warrior. Describe whether forms are angular, pointed, tapered, hooked, narrow, broad, elongated, asymmetrical, segmented or rounded only when that shape is actually visible. Do not simplify a pointed or angular head into an egg, oval, sphere or cylinder. If a character has a featureless black mask/head with glowing white eyes and no visible human nose, mouth, or hair, classify entity_type strictly as 'non-human creature', NEVER 'human'. A hood, cloak, assassin role or humanoid body alone is not evidence of human species.
 6. Describe eye geometry precisely when visible: narrow/slit, half-lidded, round, asymmetric, angled, recessed, glowing, pupil shape and direction. Never replace distinctive eyes with generic large round eyes.
 7. Describe mouth, jaw, snout, beak or muzzle only when clearly visible. If hidden, cropped, shadowed or covered, leave the field empty and add an uncertainty note; never invent anatomy to complete a face. For non-human creature or shadow-spirit subjects, prioritize creature-specific silhouette and mask/helmet geometry over human face vocabulary. If visibly supported, explicitly record compact 2-3-head-tall proportions, rounded-but-pointed insect-like mask/helmet, smooth featureless dark mask and large sharp white almond-shaped eye patches; never reinterpret these as human eyes, jaw, ears, hair or a hooded human face.
 8. Preserve head-to-body proportions, neck length, limb proportions, asymmetry, pose, headwear, hair, garment layers, edges and distinctive accessories. Never beautify, regularize, infantilize or turn a character into a generic toy.
@@ -373,12 +373,39 @@ def _prompt_token_count(tokenizer, prompt):
     )["input_ids"])
 
 
+def _visual_frames(visual):
+    """Accept either a direct 03_visual frame map or a wrapped visual_profile."""
+    if not isinstance(visual, dict):
+        return {}
+    frames = visual.get("frames")
+    return frames if isinstance(frames, dict) else visual
+
+
+def _subject_entity_type(subject):
+    """Correct the specific masked, glowing-eye shadow-creature false-human classification."""
+    entity_type = str(subject.get("entity_type") or "").strip().casefold()
+    evidence = " ".join(str(subject.get(key) or "") for key in (
+        "head_shape", "shape", "eye_geometry", "mouth_or_muzzle", "head_and_face", "body_build", "clothing"
+    )).casefold()
+    masked_head = any(term in evidence for term in ("featureless black mask", "smooth black mask",
+                                                      "featureless dark mask", "black masked head"))
+    glowing_white_eyes = ("glow" in evidence or "luminous" in evidence) and (
+        "white eye" in evidence or "white almond" in evidence or "white eyes" in evidence
+    )
+    no_human_features = not any(term in evidence for term in (
+        "visible human nose", "human mouth", "human hair", "visible nose", "visible mouth", "visible hair"
+    ))
+    if masked_head and glowing_white_eyes and no_human_features:
+        return "non-human creature"
+    allowed = {"human", "non-human creature", "shadowy silhouette", "robot", "animal", "object", "unknown"}
+    return entity_type if entity_type in allowed else "unknown"
+
+
 def _visual_fallback_bible(visual):
     """Build a conservative visual bible from 03 evidence when model fields are absent."""
     style_values = []
     anchors = []
-    allowed_types = {"human", "non-human creature", "shadowy silhouette", "robot", "animal", "object", "unknown"}
-    for visual_ref, item in (visual.items() if isinstance(visual, dict) else []):
+    for visual_ref, item in _visual_frames(visual).items():
         if not isinstance(item, dict):
             continue
         style = item.get("style") if isinstance(item.get("style"), dict) else {}
@@ -391,10 +418,8 @@ def _visual_fallback_bible(visual):
             if not isinstance(subject, dict):
                 continue
             head_face = str(subject.get("head_and_face") or "")
-            entity_type = str(subject.get("entity_type") or "").strip().casefold()
-            if entity_type not in allowed_types:
-                entity_type = "unknown"
-            if not subject.get("entity_type") and "silhouette" in head_face.casefold():
+            entity_type = _subject_entity_type(subject)
+            if entity_type == "unknown" and "silhouette" in head_face.casefold():
                 entity_type = "shadowy silhouette"
             anchors.append({
                 "id": str(subject.get("id") or f"{visual_ref}_subject_{index + 1}"),
@@ -417,6 +442,112 @@ def _visual_fallback_bible(visual):
     return common_style, anchors
 
 
+def _anchor_description(anchor):
+    """Render one observed subject as concrete image-model nouns and attributes."""
+    entity_type = anchor.get("entity_type", "unknown")
+    values = [anchor.get(key, "") for key in (
+        "body_build", "shape", "head_shape", "eye_geometry", "mouth_or_muzzle",
+        "head_and_face", "colors", "clothing"
+    )]
+    description = "; ".join(dict.fromkeys(
+        " ".join(str(value).split()).strip(" ;,.") for value in values if str(value or "").strip()
+    ))
+    evidence = description.casefold()
+    masked = any(term in evidence for term in ("featureless black mask", "smooth black mask",
+                                                "featureless dark mask", "black masked head"))
+    glowing = ("glow" in evidence or "luminous" in evidence) and (
+        "white eye" in evidence or "white almond" in evidence or "white eyes" in evidence
+    )
+    pointed = any(term in evidence for term in ("pointed", "insect", "tapered", "angular"))
+    if entity_type in {"non-human creature", "shadowy silhouette"} and masked and glowing and pointed:
+        return ("chibi-proportioned shadowy insectoid spirit assassins in pointed black hoods and cloaks, "
+                "smooth featureless black masks with large sharp glowing white eyes, no human face, no human hair")
+    if entity_type in {"non-human creature", "shadowy silhouette", "robot", "animal", "object"}:
+        return f"{entity_type}: {description}; preserve the actual non-human silhouette and eye geometry; no human face, no human hair"
+    if entity_type == "human":
+        return f"human character: {description}; preserve only the observed human face, hair and headwear"
+    return description
+
+
+def _story_shots(story):
+    if isinstance(story, dict):
+        shots = story.get("shots")
+        if isinstance(shots, list):
+            return shots
+        scenes = story.get("scenes")
+        if isinstance(scenes, list):
+            return scenes
+    return []
+
+
+def _story_subject_text(shot):
+    if not isinstance(shot, dict):
+        return ""
+    values = []
+    for key in ("subject", "character", "character_appearance", "visual"):
+        value = shot.get(key)
+        if isinstance(value, str):
+            values.append(value.strip())
+        elif isinstance(value, dict):
+            for field in ("subject", "character", "character_appearance", "description", "action"):
+                if isinstance(value.get(field), str) and value[field].strip():
+                    values.append(value[field].strip())
+    return "; ".join(dict.fromkeys(value for value in values if value))
+
+
+def _remove_human_only_template(prompt):
+    """Strip legacy human-face boilerplate before applying entity-aware wording."""
+    import re
+    patterns = (
+        r"\\bevery visible character has a complete head and face in frame;?\\s*",
+        r"\\bpreserve observed hair and headwear;?\\s*",
+        r"\\bkeep heads/faces fully inside frame and uncluttered\\.?\\s*",
+        r"\\bmain subject fully visible[^.;,]*;?\\s*",
+    )
+    for pattern in patterns:
+        prompt = re.sub(pattern, "", prompt, flags=re.IGNORECASE)
+    return " ".join(prompt.split())
+
+
+def _compose_subject_prompt(prompt, key, index, anchors, story_shots):
+    """Attach frame-matched 03 identity or 04 shot visual evidence without a model rewrite."""
+    shot = story_shots[index] if index < len(story_shots) and key != "thumbnail" else {}
+    ref = ""
+    if isinstance(shot, dict):
+        visual = shot.get("visual")
+        ref = str(shot.get("visual_ref") or (visual.get("visual_ref") if isinstance(visual, dict) else "") or "")
+    original_refs = {"original", "original_thumbnail", "original_thumbnail.png", "original_key_art"}
+    if key == "thumbnail":
+        selected = [a for a in anchors if a.get("visual_ref", "").casefold() in original_refs]
+    elif ref:
+        selected = [a for a in anchors if a.get("visual_ref") == ref]
+    else:
+        selected = []
+    if not selected:
+        selected = [a for a in anchors if a.get("role_priority") == "primary"
+                    and a.get("visual_ref", "").casefold() in original_refs]
+    if not selected and key != "thumbnail":
+        selected = [a for a in anchors if a.get("role_priority") == "primary"]
+    descriptions = [_anchor_description(a) for a in selected]
+    descriptions = [value for value in descriptions if value]
+    shot_subject = _story_subject_text(shot)
+    if not descriptions and shot_subject:
+        descriptions = [shot_subject]
+    if not descriptions:
+        raise ValueError(f"{key} has no usable subject in 03 subjects or 04 shot visual data; refusing a subject-free image prompt")
+
+    entity_types = {a.get("entity_type") for a in selected}
+    prompt = _remove_human_only_template(str(prompt or ""))
+    if "human" in entity_types:
+        prompt += " For visible human characters only, keep the complete head and face inside frame and preserve observed hair and headwear."
+    if entity_types & {"non-human creature", "shadowy silhouette", "robot", "animal", "object"}:
+        prompt += " For non-human subjects, preserve the actual mask, helmet or head silhouette and observed eye geometry; no human face or human hair."
+    identity = "Primary subject identity: " + " | ".join(dict.fromkeys(descriptions)) + "."
+    if identity.casefold() not in prompt.casefold():
+        prompt = prompt.rstrip(" .") + ". " + identity
+    return prompt, descriptions, ref
+
+
 def prepare(prompts, directory, interest=None, visual=None, story=None):
     """Pass the completed stage-04 prompts through unchanged; only encode them."""
     import tempfile
@@ -429,6 +560,7 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
         prompts.extend([""] * (len(PROMPT_KEYS) - len(prompts)))
     prompts = prompts[:len(PROMPT_KEYS)]
     visual = visual if isinstance(visual, dict) else {}
+    story_shots = _story_shots(story)
 
     # Keep the production tokenizer for validation and the Z-Image text encoder.
     # The local Qwen3 prompt-generation/repair server is deliberately not started.
@@ -460,12 +592,14 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
 
     final_prompts = []
     for index, key in enumerate(PROMPT_KEYS):
-        # Do not prepend style text, rewrite, expand, repair, or otherwise alter
-        # the stage-04 prompt. An absent prompt is an input error, not a cue to
-        # synthesize replacement text with a local language model.
+        # Preserve the completed stage-04 wording and Qwen3-off mode, but restore
+        # source-grounded subject identity deterministically from 03/04 evidence.
         text = str(prompts[index] or "")
         if not text.strip():
             raise ValueError(f"{key} prompt is empty; expected the completed stage-04 prompt")
+        text, subject_descriptions, matched_visual_ref = _compose_subject_prompt(
+            text, key, index, character_anchors, story_shots
+        )
         count = _prompt_token_count(tokenizer, text)
         if count > 512:
             record["prompt_validation"]["overflow_keys"].append(key)
@@ -474,6 +608,10 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
             )
         final_prompts.append(text)
         record[key] = text
+        record.setdefault("subject_bindings", {})[key] = {
+            "visual_ref": matched_visual_ref,
+            "subject_descriptions": subject_descriptions,
+        }
         record["prompt_word_counts"][key] = _word_count(text)
         record["prompt_token_counts"][key] = count
         record["prompt_token_limits"][key] = 512
