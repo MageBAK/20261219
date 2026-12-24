@@ -17,9 +17,9 @@ EVIDENCE AND IDENTITY:
 4. Record every clearly visible subject separately. Give each a stable descriptive id and role_priority (primary or secondary), plus position (left, center, right, or unknown). Primary means the distinctive featured/focal subject; secondary means supporting people, incidental avatars or background figures.
 5. Preserve exact visible silhouette and anatomy. Classify entity_type conservatively as human, non-human creature, shadowy silhouette, robot, animal, object or unknown. Never infer human identity from story roles such as assassin, fighter or warrior. Describe whether forms are angular, pointed, tapered, hooked, narrow, broad, elongated, asymmetrical, segmented or rounded only when that shape is actually visible. Do not simplify a pointed or angular head into an egg, oval, sphere or cylinder.
 6. Describe eye geometry precisely when visible: narrow/slit, half-lidded, round, asymmetric, angled, recessed, glowing, pupil shape and direction. Never replace distinctive eyes with generic large round eyes.
-7. Describe mouth, jaw, snout, beak or muzzle only when clearly visible. If hidden, cropped, shadowed or covered, leave the field empty and add an uncertainty note; never invent anatomy to complete a face.
+7. Describe mouth, jaw, snout, beak or muzzle only when clearly visible. If hidden, cropped, shadowed or covered, leave the field empty and add an uncertainty note; never invent anatomy to complete a face. For non-human creature or shadow-spirit subjects, prioritize creature-specific silhouette and mask/helmet geometry over human face vocabulary. If visibly supported, explicitly record compact 2-3-head-tall proportions, rounded-but-pointed insect-like mask/helmet, smooth featureless dark mask and large sharp white almond-shaped eye patches; never reinterpret these as human eyes, jaw, ears, hair or a hooded human face.
 8. Preserve head-to-body proportions, neck length, limb proportions, asymmetry, pose, headwear, hair, garment layers, edges and distinctive accessories. Never beautify, regularize, infantilize or turn a character into a generic toy.
-9. Distinguish flat 2D illustration/Flash animation, pixel art, graphic design, 3D rendering and live-action photography. For 2D, record outline thickness, contour character, flat fills, cel shading and whether gradients are present. For 3D, record dimensional lighting, material response and depth. Do not infer a medium from genre alone.
+9. Distinguish flat 2D illustration/Flash animation, pixel art, graphic design, 3D rendering and live-action photography. Classify as pixel art ONLY when clearly visible discrete pixel blocks, pixel-grid edges and deliberate low-resolution pixel clusters are present; dark outlines, flat colors or game-art style alone are NOT pixel art. If no unmistakable pixel-grid evidence exists and the image is stylized 2D, identify it as stylized 2D hand-drawn indie game illustration (or closest evidence-grounded 2D medium). For 2D, record outline thickness, contour character, flat fills, cel shading and gradients. For 3D, record dimensional lighting, material response and depth. Do not infer a medium from genre alone.
 10. Describe lighting direction and contrast: ambient versus directional, key/fill balance, backlight, rim light, silhouette separation, shadow hardness and visible atmospheric effects. Record dramatic high-contrast game key art only when supported by the image.
 11. Describe the background separately from characters. Distinguish foreground, midground and background; record composition, camera angle, negative space and color palette.
 12. Use only visible evidence. Do not infer hidden faces, unseen clothing, emotions, relationships, motion, motives or off-frame objects. Use empty strings and concise uncertain entries whenever visibility is insufficient.
@@ -41,7 +41,7 @@ ANTI-3D STYLE LOCK:
 
 CHARACTER ANATOMY LOCK:
 - Never turn characters into generic cute round dolls or chibis. Preserve every eccentric feature from 03_visual in character_anchors and scenes: elongated snouts/beaks, tall slender necks, half-lidded eyes, asymmetric/crooked pupils, silhouette, exact clothing and headwear.
-- Keep complete attached heads and expressive faces, with source-accurate proportions and asymmetry. Do not smooth, regularize, beautify or infantilize them.
+- Protect complete head/face framing ONLY for entity_type=human when visible human facial anatomy is actually present. For non-human creatures, shadow spirits, robots, animals and objects, NEVER insert complete-head/face or face-visibility wording, human facial anatomy or human-face framing language. Preserve their actual mask, helmet, head silhouette and visible eye patches instead. Do not smooth, regularize, beautify or infantilize any subject.
 - Keep identity, head/face, build, garments and colors consistent across cuts.
 
 PRIMARY HERO HIERARCHY:
@@ -156,6 +156,15 @@ def describe(images):
                 item["style"].update(art_medium=str(d.get("style","unknown")),
                     rendering_style=str(d.get("rendering","unknown")),
                     lighting=str(d.get("lighting","unknown")), materials=str(d.get("materials","unknown")))
+                medium = str(item["style"].get("art_medium", "")).casefold()
+                rendering = str(item["style"].get("rendering_style", "")).casefold()
+                pixel_grid_evidence = any(term in f"{medium} {rendering}" for term in (
+                    "visible pixel grid", "discrete pixel blocks", "pixel clusters", "pixelated edges", "low-resolution pixel art"
+                ))
+                if "pixel art" in medium and not pixel_grid_evidence:
+                    item["style"]["art_medium"] = "stylized 2D hand-drawn indie game illustration"
+                    item["style"]["rendering_style"] = "stylized 2D hand-drawn illustration; preserve visible contour, flat fills and shading"
+                    log(f"VISUAL | medium correction | image={name} | pixel_art_without_pixel_grid_evidence")
                 item["physical"].update(subject_geometry=geom or "UNKNOWN",
                     subject_count=str(len(subjects)), environment=str(d.get("background","unknown")),
                     composition=str(d.get("composition","unknown")))
@@ -247,7 +256,7 @@ CHARACTER ANCHORS AND FRAME-SCOPED BINDING:
 - Extract EVERY clearly visible featured subject as a separate character_anchors object; the array is not limited to one primary and one secondary character. A frame with three distinct people/characters must produce three distinct anchors, not one merged group description.
 - Every anchor MUST include its exact source visual_ref (the image key from 03_visual), a stable unique id, role_priority (primary or secondary), and position (left, center, right or unknown), plus body_build, shape, head_shape, eye_geometry, mouth_or_muzzle, head_and_face, colors and clothing.
 - Use composition-aware stable ids such as primary_center, secondary_left and secondary_right when supported by the observed frame. Keep multiple primary featured characters separate when the key art presents an ensemble. Never invent extra people or a trio when fewer subjects are visible.
-- Preserve each subject independently: entity_type is binding. For non-human creatures, shadowy silhouettes, robots, animals and objects, do not add human hair, skin, facial anatomy, hands or human body proportions unless explicitly visible in 03_visual. For shadowy silhouettes, retain the dark silhouette and only visible eye geometry. Never treat assassin, fighter, warrior or humanoid story roles as proof of human species. Angular, pointed, tapered, hooked, narrow, asymmetrical or elongated forms remain distinctive; preserve narrow/slit/half-lidded/asymmetric eyes, pupil direction, visible expression, head-to-body proportions, headwear, hair, garment layers and color blocks.
+- Preserve each subject independently: entity_type is binding. For non-human creatures, shadowy silhouettes, robots, animals and objects, do not add human hair, skin, ears, jawlines, facial anatomy, hands or human body proportions unless explicitly visible in 03_visual. Never treat assassin, fighter, warrior or humanoid story roles as proof of human species. Preserve pointed/tapered insect-like mask or helmet contours, compact 2-3-head-tall creature proportions and large sharp white almond-shaped eye patches ONLY when actually supported by source evidence; never convert them into a human hood, face or slit eyes. Retain other recorded anatomy exactly.
 - Describe a snout, beak, muzzle or jaw only when directly visible. If hidden or unclear, leave that field empty; never hallucinate anatomy.
 - CRITICAL: character_anchors are references, NOT a global cast list to paste into every prompt. Bind anchors by exact visual_ref for each shot. For scene_1 through scene_6, inspect that shot's shot_spec.visual_ref and use ONLY anchors whose visual_ref exactly matches it. For thumbnail, use ONLY anchors from the original key-art reference (prefer original_thumbnail, original_thumbnail.png or original when present); include every distinct featured subject visible in that original composition, preserving left/center/right positions.
 - Never let a single-subject capture anchor overwrite, replace or collapse a multi-character original-thumbnail composition. Never copy capture_2's lone subject into thumbnail when thumbnail references original key art. If a shot has no matching anchors, do not borrow unrelated-frame identities; describe only supported shot_spec visual evidence and keep the composition faithful.
@@ -257,20 +266,20 @@ SCENE AND COMPOSITION:
 - Create six connected story cuts that follow the supplied shot_specs in order. Each scene must depict its own specified visible action and maintain continuity of identities, clothing, props, location and palette.
 - Feature primary/focal source characters as the visual focus when present. Secondary humans remain supporting figures and must not replace the featured cast as the sole subject of scene_1 or the cover.
 - Give each scene a distinct useful camera distance, angle, pose and spatial arrangement. State vertical 9:16 framing, camera angle, foreground/midground/background relationships, gaze and interaction. Avoid repeating the same static pose.
-- Keep every visible head and face complete, unobstructed and fully inside frame. Preserve the observed anatomy rather than beautifying or simplifying it.
-- The thumbnail is a separate vertical 9:16 cover composition, not scene_1 copied. Use the actual featured cast and a clear focal hierarchy. Leave clean title-safe negative space in the upper area (roughly the top 25-30%) while keeping the subject group large and readable below it. Use a group only if multiple featured characters are actually present.
+- Apply protect_head framing language only to clearly human subjects with visible human facial anatomy. Never add complete-head/face or face-visibility wording to non-human creature/shadow-spirit anchors; preserve their mask/helmet silhouette and eye shapes. Preserve observed anatomy without beautifying or simplifying it.
+- The thumbnail is a separate vertical 9:16 cover composition, not scene_1 copied. Bind every featured subject from the original key-art visual_ref, including all primary and secondary featured subjects, and preserve each left/center/right position and silhouette. If the original shows three featured characters, MUST show all three as a separated left-center-right ensemble, never collapse them into one centered silhouette. Map evidenced silhouette distinctions (such as blade-like cloak left, pointed hood center, laterally horned helmet right) to matching anchors; only use details recorded in 03_visual. Leave title-safe upper 25-30% negative space while keeping the ensemble large below.
 
 PROMPT DENSITY AND TOKEN BUDGET:
-- Each final prompt is one uninterrupted, detailed English paragraph and MUST begin verbatim with the complete common_style prefix.
-- Use the available image-encoder context generously: target approximately 495-505 tokens per complete prompt, including the style prefix. The hard maximum is 512 tokens as measured by the exact Tongyi-MAI/Z-Image-Turbo tokenizer with special tokens included. Aim to use nearly the entire budget without exceeding 510 tokens; never rely on silent truncation.
+- Each final prompt is one uninterrupted, source-specific English paragraph and MUST begin verbatim with the complete common_style prefix.
+- Favor visual fidelity and encoder efficiency over prompt length. Concise prompts around 150-220 tokenizer tokens are often sufficient; there is NO minimum token target and never add filler. Only the hard 512-token limit matters. Preserve distinctive identity, silhouette, eye shape, ensemble composition, action and grounded details; avoid verbosity and repeated instructions.
 - Spend tokens on source-specific anatomy, exact eyes/headwear/clothing, scene action, spatial relationships, environment, lighting direction, palette and rendering finish. Do not waste the budget repeating generic phrases, repeating the same identity facts, adding filler adjectives or listing negative concepts that could evoke unwanted objects.
 - Keep the prompt order: (1) source-accurate style anchor; (2) camera and 9:16 framing; (3) only the characters present, with exact anatomy and attire; (4) physical action, gaze, interaction and spatial depth; (5) environment and props grounded in the story; (6) lighting, palette and medium-specific finish.
 - Front-load the strongest style and focal-subject cues. Make the first sentence establish medium, outline/rendering treatment, contrast and lighting mood.
 - Use positive, concrete visual descriptions. Avoid phrases that name unwanted anatomy or aesthetics; do not include terms such as "round snout" merely to negate them. Keep generated lettering, subtitles, logos and UI out of the image.
 
 FINAL VALIDATION:
-- Every prompt begins with common_style verbatim and uses only relevant character anchors.
-- Each prompt is source-grounded, visually specific, non-repetitive and targets 495-505 actual tokens while remaining at or below 510 tokens.
+- Every prompt begins with common_style verbatim and uses only relevant character anchors. Non-human anchors must be described with their recorded creature/mask/helmet silhouette and eye geometry, without human-face framing. Thumbnail preserves the original subject count and left/center/right mapping.
+- Each prompt is source-grounded, visually specific, non-repetitive and concise; there is no token minimum and each remains at or below 512 tokens.
 - Do not invent identities, facial details, props, relationships, dialogue, events or unsupported reactions.
 - Return exactly common_style, character_anchors, and prompts. prompts contains exactly seven entries in the exact key order scene_1, scene_2, scene_3, scene_4, scene_5, scene_6, thumbnail; each entry contains key and prompt. Return valid JSON only."""
 
@@ -535,6 +544,17 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
             for anchor in record["character_anchors"]:
                 if isinstance(anchor, dict) and not anchor.get("entity_type"):
                     anchor["entity_type"] = visual_types.get((anchor.get("visual_ref"), anchor.get("id")), "unknown")
+            original_refs = {ref for ref in ("original_thumbnail", "original_thumbnail.png", "original") if ref in visual}
+            for evidence_anchor in visual_anchors:
+                if evidence_anchor.get("visual_ref") not in original_refs:
+                    continue
+                ref_anchors = [a for a in record["character_anchors"] if isinstance(a, dict) and a.get("visual_ref") == evidence_anchor.get("visual_ref")]
+                matched = any(a.get("id") == evidence_anchor.get("id") for a in ref_anchors)
+                if not matched and evidence_anchor.get("position") in {"left", "center", "right"}:
+                    matched = any(a.get("position") == evidence_anchor.get("position") for a in ref_anchors)
+                if not matched:
+                    record["character_anchors"].append(dict(evidence_anchor))
+                    log(f"VISUAL BIBLE | restored original anchor | id={evidence_anchor.get('id')} | position={evidence_anchor.get('position')}")
         
         # Fill any missing batch entries with grounded local prompts before repair,
         # so partial model output cannot leave one or more prompts below the budget.
