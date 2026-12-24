@@ -6,7 +6,7 @@ from collections import Counter
 from .universal import identifiers, physical_text
 
 SAMPLING = {"temperature": 0.15, "top_p": 0.85, "top_k": 1, "repeat_penalty": 1.08}
-ROLES = ("conclusion_hook", "primary_evidence", "supporting_detail", "escalation_detail", "audience_reaction", "final_takeaway")
+ROLES = ("conclusion_hook", "primary_evidence", "supporting_detail", "escalation_detail", "final_conclusion", "subscribe_cta")
 FRAMES = ("wide shot", "medium shot", "close-up")
 FOCUS = ("environment", "subject", "lighting", "detail")
 STRING = {"type": "string"}
