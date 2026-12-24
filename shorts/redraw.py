@@ -46,11 +46,14 @@ def _load_source_frames(output):
 def _select_reference(ref, frames):
     """Use the requested visual_ref, then original, then the best validated capture."""
     if ref and ref in frames:
-        return ref, frames[ref], "exact_visual_ref"
+        image, analysis, filename = frames[ref]
+        return ref, (image.copy(), analysis, filename), "exact_visual_ref"
     if "original" in frames:
-        return "original", frames["original"], "fallback_original"
+        image, analysis, filename = frames["original"]
+        return "original", (image.copy(), analysis, filename), "fallback_original"
     selected = next(iter(frames))
-    return selected, frames[selected], "fallback_best_valid_source"
+    image, analysis, filename = frames[selected]
+    return selected, (image.copy(), analysis, filename), "fallback_best_valid_source"
 
 
 def _portrait_reedit(source, *, is_thumbnail=False, size=NATIVE):
