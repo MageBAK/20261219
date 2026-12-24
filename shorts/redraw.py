@@ -141,11 +141,26 @@ def generate(scenes, output):
     directory.mkdir(parents=True, exist_ok=True)
     audit("source_scene_frames", reference_used=False, generation="Z-Image-Turbo text2img",
           frames=[], cover_separate=True, narration_led_staging=True)
-    with activity("Z-Image / prompt expansion and text encoding"):
+    with activity("Z-Image / prompt validation and text encoding"):
         prompts, embeds = prepare([redraw_prompt(s) for s in all_scenes], directory,
                                   _load_json_safe("interest_analysis.json"),
                                   _load_json_safe("creative_visuals.json"),
                                   _load_json_safe("creative_story.json"))
+    # Stage-07 prompt-level checks: every scene must carry its own narration beat,
+    # and adjacent prompts must not collapse into near-duplicate compositions.
+    from difflib import SequenceMatcher
+    scene_prompts = prompts[:6]
+    for index, (shot, prompt) in enumerate(zip(story_scenes, scene_prompts), 1):
+        narration = " ".join(str(shot.get("narration") or "").split())
+        if narration and narration.casefold() not in prompt.casefold():
+            raise RuntimeError(f"scene_{index} prompt is not grounded in its narration sentence")
+    for index in range(1, len(scene_prompts)):
+        similarity = SequenceMatcher(None, scene_prompts[index-1].casefold(),
+                                      scene_prompts[index].casefold()).ratio()
+        if similarity >= 0.92:
+            raise RuntimeError(f"scene_{index} and scene_{index+1} prompts are near-duplicates ({similarity:.3f})")
+    audit("scene_prompt_quality", narration_alignment="passed", scene_diversity="passed",
+          similarity_threshold=0.92, prompt_count=len(scene_prompts))
     try:
         record = json.loads((directory / "z_image_prompts.json").read_text(encoding="utf-8"))
         if not isinstance(record, dict):
@@ -212,9 +227,21 @@ def generate(scenes, output):
         gc.collect()
         log("ENGINE | Z-Image-Turbo released | generation stage complete")
     expected = [directory / f"{index:02d}.png" for index in range(1, 7)]
-    if not all(path.is_file() for path in expected) or not (directory / "thumbnail_scene.png").is_file():
+    cover_path = directory / "thumbnail_scene.png"
+    if not all(path.is_file() for path in expected) or not cover_path.is_file():
         raise RuntimeError("Image output verification failed: expected thumbnail plus six scene images")
-    log("OUTPUT | verified thumbnail_scene.png + 01.png-06.png")
+    from .quality_review import assess
+    quality = {}
+    for path in [*expected, cover_path]:
+        from PIL import Image
+        with Image.open(path) as image:
+            metrics = assess(image.convert("RGB"))
+        quality[path.name] = metrics
+        audit("generated_image_quality", image=path.name, **metrics)
+        if metrics["issues"]:
+            raise RuntimeError(f"{path.name} failed image quality checks: {metrics['issues']}")
+    audit("generated_image_set_quality", status="passed", outputs=list(quality))
+    log("OUTPUT | verified Z-Image thumbnail_scene.png + 01.png-06.png | quality checks passed")
 
 
 if __name__ == "__main__":
