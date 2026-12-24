@@ -342,17 +342,17 @@ def create_story():
     for index, shot in enumerate(result["shots"], 1):
         line = str(shot.get("sentence") or "").strip()
         count = len(line.split())
-        if not 7 <= count <= 9:
-            narration_errors.append(f"sentence {index}: {count} words (target 7-9; continuing without rejection)")
+        if not 5 <= count <= 6:
+            narration_errors.append(f"sentence {index}: {count} words (target 5-6)")
         if not line.endswith(".") or line.endswith("!.") or line.endswith("?."):
             narration_errors.append(f"sentence {index}: must end with one period")
-    if not 45 <= total_words <= 54:
-        narration_errors.append(f"total: {total_words} words (target 45-54 for 20-second script; continuing without rejection)")
-    audit("narration_target", target_seconds=20, source_duration_target_seconds=15, total_words=total_words,
+    if not 30 <= total_words <= 36:
+        narration_errors.append(f"total: {total_words} words (target 30-36 for 15-second script)")
+    audit("narration_target", target_seconds=15, source_duration_target_seconds=15, total_words=total_words,
           words_per_scene=word_counts, status="failed" if narration_errors else "passed",
           errors=narration_errors)
     if narration_errors:
-        log("WARNING | narration outside prompt targets; continuing | " + "; ".join(narration_errors))
+        raise RuntimeError("Narration does not meet the six-sentence 15-second contract: " + "; ".join(narration_errors))
     if result["missing_roles"]:
         raise RuntimeError(
             "Six-shot narration response is missing required role fields: "
