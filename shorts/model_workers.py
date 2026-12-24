@@ -420,6 +420,7 @@ def _visual_fallback_bible(visual):
         style = item.get("style") if isinstance(item.get("style"), dict) else {}
         for field in ("art_medium", "rendering_style", "lighting", "materials"):
             value = str(style.get(field) or "").strip()
+            value = re.sub(r"\\s+(?:and|or)\\s*$", "", value, flags=re.IGNORECASE).strip(" ,;")
             if value and value.casefold() not in {"unknown", "none", "unclear"} and value not in style_values:
                 style_values.append(value)
         subjects = item.get("subjects") if isinstance(item.get("subjects"), list) else []
@@ -557,7 +558,7 @@ def _compose_subject_prompt(prompt, key, index, anchors, story_shots):
 
 
 def prepare(prompts, directory, interest=None, visual=None, story=None):
-    """Pass the completed stage-04 prompts through unchanged; only encode them."""
+    """Preserve stage-04 prompts while binding missing subject identity from 03/04 evidence."""
     import tempfile
     from transformers import AutoTokenizer
 
