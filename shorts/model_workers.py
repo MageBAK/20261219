@@ -390,8 +390,8 @@ def _visual_fallback_bible(visual):
                 "id": str(subject.get("id") or f"{visual_ref}_subject_{index + 1}"),
                 "visual_ref": str(visual_ref),
                 "entity_type": entity_type,
-                "role_priority": subject.get("role_priority") if subject.get("role_priority") in {"primary", "secondary"} else "primary",
-                "position": subject.get("position") if subject.get("position") in {"left", "center", "right", "unknown"} else "unknown",
+                "role_priority": subject.get("role_priority") if isinstance(subject.get("role_priority"), str) and subject.get("role_priority") in {"primary", "secondary"} else "primary",
+                "position": subject.get("position") if isinstance(subject.get("position"), str) and subject.get("position") in {"left", "center", "right", "unknown"} else "unknown",
                 "body_build": str(subject.get("body_build") or ""),
                 "shape": str(subject.get("shape") or ""),
                 "head_shape": str(subject.get("head_shape") or subject.get("shape") or ""),
@@ -535,8 +535,6 @@ def prepare(prompts, directory, interest=None, visual=None, story=None):
                 if isinstance(anchor, dict) and not anchor.get("entity_type"):
                     anchor["entity_type"] = visual_types.get((anchor.get("visual_ref"), anchor.get("id")), "unknown")
         
-        # Fill any missing batch entries with grounded local prompts before repair,
-
         # Fill any missing batch entries with grounded local prompts before repair,
         # so partial model output cannot leave one or more prompts below the budget.
         for index, key in enumerate(PROMPT_KEYS):
