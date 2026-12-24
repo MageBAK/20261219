@@ -1,98 +1,92 @@
-"""Create vertical scene assets by re-editing only the original thumbnail/capture frames.
-
-No diffusion/T2I/Img2Img generation is performed here. Every visible foreground
-pixel comes from one of the supplied source images; only a blurred extension
-of that same source is used as the portrait background.
-"""
+"""Generate six narration-guided scene images plus one independent thumbnail."""
+import gc
 import json
+import re
+import time
 from pathlib import Path
 
-from PIL import Image, ImageFilter, ImageOps
 
-from .images import finish_portrait
-from .progress import audit, log, artifact_read
+SD_MODEL = "Tongyi-MAI/Z-Image-Turbo"
+from .images import finish_portrait, memory_snapshot
+from .progress import audit, log, activity, artifact_read
 
 NATIVE = (432, 768)
-PORTRAIT = (1080, 1920)
+STEPS = 5
 
 
 def redraw_prompt(shot, tokenizer=None):
-    """Compatibility helper for thumbnail planning; not used to create images."""
+    """Build a narration-led scene prompt while retaining source-observed medium and identity."""
     v = shot.get("visual") or {}
-    subject = v.get("subject", "")
-    style = v.get("art_medium", "")
-    environment = v.get("environment", "")
-    return ", ".join(value.strip() for value in
-                     (subject, style, environment, "source image re-edit only", "no new subjects")
-                     if isinstance(value, str) and value.strip())
+    narration = str(shot.get("narration") or "").strip()
+    action = str(shot.get("action") or shot.get("emphasis") or "").strip()
+    subject = str(v.get("subject") or shot.get("story_subject") or "").strip()
+    medium = str(v.get("art_medium") or shot.get("story_style") or "").strip()
+    environment = str(shot.get("story_environment") or v.get("environment") or "").strip()
+    framing = str(shot.get("framing") or "dynamic medium shot").strip()
+    lighting = str(v.get("lighting") or "").strip()
+    materials = str(v.get("materials") or "").strip()
+    # The narration beat drives the new staging. Original composition/pose are
+    # intentionally omitted; only identity, medium and source-universe cues remain.
+    parts = [
+        medium,
+        f"story beat: {narration}" if narration else "",
+        f"depict this action: {action}" if action else "",
+        f"recurring character identity: {subject}" if subject else "",
+        framing,
+        f"story-world environment: {environment}" if environment else "",
+        lighting,
+        materials,
+        "new pose and camera composition, distinct from the source capture",
+        "vertical 9:16 composition, sharp focus, no text, no logos, no subtitles, zero UI overlays",
+    ]
+    prompt = ", ".join(" ".join(part.split()) for part in parts if part)
+    if tokenizer is not None:
+        count = len(tokenizer(prompt, add_special_tokens=True, truncation=False, verbose=False)["input_ids"])
+        if count > 512:
+            raise ValueError(f"Stage-04 prompt exceeds 512 tokens: {count}")
+    return prompt
 
 
-def _load_source_frames(output):
-    """Resolve logical original/capture refs to validated source images."""
-    from .source_reframe import source_images
 
-    candidates = source_images(output)
-    frames = {}
-    for filename, image, analysis in candidates:
-        ref = "original" if filename == "original_thumbnail.png" else Path(filename).stem
-        frames[ref] = (image.copy(), analysis, filename)
-    if not frames:
-        raise FileNotFoundError(
-            "No valid original_thumbnail.png or capture_1..capture_12 source frames"
-        )
-    return frames
+from .model_workers import prepare, pipeline as load_pipeline
 
 
-def _select_reference(ref, frames):
-    """Use the requested visual_ref, then original, then the best validated capture."""
-    if ref and ref in frames:
-        image, analysis, filename = frames[ref]
-        return ref, (image.copy(), analysis, filename), "exact_visual_ref"
-    if "original" in frames:
-        image, analysis, filename = frames["original"]
-        return "original", (image.copy(), analysis, filename), "fallback_original"
-    selected = next(iter(frames))
-    image, analysis, filename = frames[selected]
-    return selected, (image.copy(), analysis, filename), "fallback_best_valid_source"
+def _load_json_safe(name):
+    try:
+        value = artifact_read(name, {})
+    except Exception as exc:
+        log(f"Optional artifact {name}: {type(exc).__name__}")
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
-def _portrait_reedit(source, *, is_thumbnail=False, size=NATIVE):
-    """Keep the complete source frame intact over a blurred, source-derived 9:16 canvas."""
-    source = ImageOps.exif_transpose(source).convert("RGB")
-    width, height = size
-    background = ImageOps.fit(source, size, method=Image.Resampling.LANCZOS)
-    background = background.filter(
-        ImageFilter.GaussianBlur(radius=max(14, round(width * 0.055)))
-    )
-    background = Image.blend(background, Image.new("RGB", size, "#101018"), 0.12)
-
-    foreground = ImageOps.contain(source, size, method=Image.Resampling.LANCZOS)
-    x = (width - foreground.width) // 2
-    available_y = height - foreground.height
-    # Move only the complete foreground frame slightly lower for the cover;
-    # never crop it or push any source pixels outside the canvas.
-    y = round(available_y * 0.62) if is_thumbnail else available_y // 2
-    y = max(0, min(available_y, y))
-    background.paste(foreground, (x, y))
-    return background
+def _emergency_background():
+    """Create a plain native-size recovery frame when no earlier cut succeeded."""
+    from PIL import Image
+    image = Image.new("RGB", NATIVE)
+    pixels = image.load()
+    top = (24, 31, 48)
+    bottom = (8, 12, 22)
+    for y in range(NATIVE[1]):
+        ratio = y / max(1, NATIVE[1] - 1)
+        color = tuple(round(top[c] * (1 - ratio) + bottom[c] * ratio) for c in range(3))
+        for x in range(NATIVE[0]):
+            pixels[x, y] = color
+    return image
 
 
 def _save_frame(frame, directory, index, is_cover):
     if is_cover:
         frame.save(directory / "thumbnail_native.png")
-        finish_portrait(frame, PORTRAIT).save(
-            directory / "thumbnail_scene.png", compress_level=2
-        )
+        finish_portrait(frame).save(directory / "thumbnail_scene.png", compress_level=2)
     else:
         filename = f"{index:02}.png"
         frame.save(directory / f"scene_native_{filename}")
-        finish_portrait(frame, PORTRAIT).save(
-            directory / filename, compress_level=2
-        )
+        finish_portrait(frame).save(directory / filename, compress_level=2)
 
 
 def _apply_scene_title(image_path, title_rows, index):
-    """Reuse the exact thumbnail brush renderer on a scene frame; keep it in the upper zone."""
+    """Reuse the thumbnail's exact yellow-brush title design on all six scene images."""
     from .overlays import banner_y, hook_image, prepare_type
     from PIL import Image
     prepare_type()
@@ -110,90 +104,106 @@ def _apply_scene_title(image_path, title_rows, index):
 
 
 def generate(scenes, output):
-    """Re-edit six visual_ref source frames and the original-based thumbnail only."""
+    """Generate six independent story shots plus one separately seeded cover frame."""
     directory = Path(output)
-    story_scenes = list(scenes or [])
+    story_scenes = list(scenes)
     if len(story_scenes) != 6:
-        raise RuntimeError(
-            f"Expected six narration-aligned scene prompts, got {len(story_scenes)}"
-        )
-    directory.mkdir(parents=True, exist_ok=True)
-
-    frames = _load_source_frames(directory)
-    cover_data = artifact_read("scene_visual.json", {}) or {}
+        raise RuntimeError(f"Expected six narration-aligned scene prompts, got {len(story_scenes)}")
+    cover_data = artifact_read("scene_visual.json", {})
     title_rows = [str(line).strip() for line in
                   (cover_data.get("lettering_top"), cover_data.get("lettering_badge"))
                   if str(line or "").strip()]
     if not title_rows:
-        raise RuntimeError("Thumbnail banner text is missing; cannot apply the shared title design")
-    cover_shot = cover_data.get("shot") or {}
-    cover_ref = cover_shot.get("visual_ref") or cover_data.get("cover_visual_ref") or "original"
-    all_scenes = story_scenes + [dict(cover_shot, visual_ref=cover_ref)]
-
-    audit(
-        "source_scene_frames",
-        reference_used=True,
-        generation="disabled",
-        mode="source_reedit_only",
-        available_refs=sorted(frames),
-        frame_count=6,
-        cover_reference=cover_ref,
+        raise RuntimeError("Thumbnail banner text is missing; cannot apply shared title design")
+    cover = dict(cover_data.get("shot") or {})
+    if not cover:
+        raise RuntimeError("Independent thumbnail plan is missing scene_visual.json shot")
+    cover_profile = cover_data.get("visual_profile") or {}
+    cover["story_subject"] = cover_profile.get("character_appearance", "")
+    cover["story_environment"] = cover_profile.get("environment", "")
+    cover["story_style"] = cover_profile.get("art_medium", "")
+    cover["framing"] = (
+        "wide composition, distinct cover camera angle, centered visible subject, "
+        "clean upper title-safe space, crisp cinematic detail"
     )
-
-    for index, shot in enumerate(all_scenes, 1):
-        is_cover = index > len(story_scenes)
-        stage = "thumbnail" if is_cover else f"scene_{index}"
-        requested_ref = "original" if is_cover else shot.get("visual_ref")
-        selected_ref, (source, analysis, filename), resolution = _select_reference(
-            requested_ref, frames
-        )
-        try:
-            frame = _portrait_reedit(source, is_thumbnail=is_cover, size=NATIVE)
-            if frame.size != NATIVE:
-                raise RuntimeError(f"Unexpected portrait canvas: {frame.size}")
-            _save_frame(frame, directory, index, is_cover)
-            if not is_cover:
-                _apply_scene_title(directory / f"{index:02}.png", title_rows, index)
-            audit(
-                "sd_result",
-                stage=stage,
-                status="source_reedited",
-                model=None,
-                mode="source_reedit_only",
-                generation="disabled",
-                reference_used=True,
-                requested_visual_ref=requested_ref,
-                selected_visual_ref=selected_ref,
-                source_file=filename,
-                reference_resolution=resolution,
-                source_size=list(source.size),
-                source_text_objects=len(analysis.get("text_objects") or []),
-                source_visual_objects=len(analysis.get("visual_objects") or []),
-                native_size=list(frame.size),
-                character_pixels="preserved_from_source",
-            )
-            log(
-                f"IMAGE | {stage} | source re-edit only | "
-                f"ref={selected_ref} | {filename} | {frame.size}"
-            )
-        finally:
-            source.close()
-
-    expected = [directory / f"{index:02}.png" for index in range(1, 7)]
-    if not all(path.is_file() for path in expected) or not (
-        directory / "thumbnail_scene.png"
-    ).is_file():
-        raise RuntimeError(
-            "Source re-edit verification failed: expected thumbnail plus six scene images"
-        )
-    audit(
-        "source_reedit_verified",
-        generation="disabled",
-        reference_used=True,
-        outputs=[f"{index:02}.png" for index in range(1, 7)]
-        + ["thumbnail_scene.png"],
-    )
-    log("OUTPUT | verified source-reedited thumbnail_scene.png + 01.png-06.png")
+    all_scenes = story_scenes + [cover]
+    directory.mkdir(parents=True, exist_ok=True)
+    audit("source_scene_frames", reference_used=False, generation="Z-Image-Turbo text2img",
+          frames=[], cover_separate=True, narration_led_staging=True)
+    with activity("Z-Image / prompt expansion and text encoding"):
+        prompts, embeds = prepare([redraw_prompt(s) for s in all_scenes], directory,
+                                  _load_json_safe("interest_analysis.json"),
+                                  _load_json_safe("creative_visuals.json"),
+                                  _load_json_safe("creative_story.json"))
+    try:
+        record = json.loads((directory / "z_image_prompts.json").read_text(encoding="utf-8"))
+        if not isinstance(record, dict):
+            record = {}
+    except (OSError, ValueError):
+        record = {}
+    missing = record.get("fallback_keys")
+    audit("prompt_batch", fallback_used=record.get("fallback_used"), fallback_keys=missing)
+    pipe = generator = None
+    result = frame = None
+    try:
+        with activity("Z-Image / loading generation model"):
+            pipe, generator = load_pipeline()
+        log("ENGINE | Z-Image-Turbo ready | generation stage")
+        for index, shot in enumerate(all_scenes, 1):
+            is_cover = index > len(story_scenes)
+            seed = 7001 if is_cover else 42 + index
+            prompt = prompts[index-1]
+            stage = "thumbnail" if is_cover else f"scene_{index}"
+            started = time.monotonic()
+            try:
+                audit("sd_request", stage=stage, model=SD_MODEL, mode="text2img", seed=seed,
+                      effective_prompt=prompt, reference_used=False,
+                      fallback_used=stage in missing if isinstance(missing, list) else None,
+                      width=NATIVE[0], height=NATIVE[1],
+                      steps=STEPS, guidance_scale=0.0, independent_cover=is_cover)
+                log(f"IMAGE | {stage} | generating | seed={seed} | {NATIVE[0]}x{NATIVE[1]}")
+                with activity(f"Z-Image / {stage}"):
+                    result = pipe(prompt_embeds=[embeds[index-1].to(dtype=pipe.transformer.dtype)],
+                                  width=NATIVE[0], height=NATIVE[1],
+                                  num_inference_steps=STEPS, guidance_scale=0.0, generator=generator(seed))
+                if getattr(result, "nsfw_content_detected", None) and any(result.nsfw_content_detected):
+                    raise RuntimeError(f"Image safety filter rejected {stage}")
+                frame = result.images[0]
+                if frame.size != NATIVE:
+                    raise RuntimeError(f"{stage} expected native {NATIVE}, got {frame.size}")
+                _save_frame(frame, directory, index, is_cover)
+                if not is_cover:
+                    _apply_scene_title(directory / f"{index:02d}.png", title_rows, index)
+                seconds = round(time.monotonic()-started, 2)
+                audit("sd_result", stage=stage, status="generated", native_size=list(frame.size),
+                      seconds=seconds, **memory_snapshot())
+                log(f"IMAGES | {stage} | text2img | {frame.size} | {seconds}s")
+            except Exception as exc:
+                raise RuntimeError(f"{stage} generation failed: {exc}") from exc
+            finally:
+                if result is not None:
+                    del result
+                    result = None
+                if frame is not None:
+                    del frame
+                    frame = None
+    finally:
+        if result is not None:
+            del result
+        if frame is not None:
+            del frame
+        if pipe is not None:
+            del pipe
+        if generator is not None:
+            del generator
+        if embeds is not None:
+            del embeds
+        gc.collect()
+        log("ENGINE | Z-Image-Turbo released | generation stage complete")
+    expected = [directory / f"{index:02d}.png" for index in range(1, 7)]
+    if not all(path.is_file() for path in expected) or not (directory / "thumbnail_scene.png").is_file():
+        raise RuntimeError("Image output verification failed: expected thumbnail plus six scene images")
+    log("OUTPUT | verified thumbnail_scene.png + 01.png-06.png")
 
 
 if __name__ == "__main__":
