@@ -348,14 +348,20 @@ def direction(raw, brief, visuals, title_data=None):
             "repaired_roles": repaired, "format_fallback": bool(missing), "missing_roles": missing}
 
 
-MEDIA = {"live_action": "live action photography", "3d_render": "3D rendered scene",
-         "2d_illustration": "2D illustration", "pixel_art": "pixel art", "graphic_design": "graphic design"}
+MEDIA = {
+    "live-action photography": "live-action photography",
+    "live-action subject over 2D/3D game background": "live-action subject over 2D/3D game background",
+    "3D stylized game render": "3D stylized game render",
+    "stylized 2D hand-drawn indie game illustration": "stylized 2D hand-drawn indie game illustration",
+    "2D cel-shaded anime illustration": "2D cel-shaded anime illustration",
+    "pixel art": "pixel art",
+    "unknown": "unknown",
+}
 QUESTIONS = {
-    "style": """Inspect only the visible rendering medium and surface treatment; do not identify the subject or infer a story.
-Choose exactly one art_medium: live_action, 3d_render, 2d_illustration, pixel_art, graphic_design or UNKNOWN.
-Return one valid JSON object with all six keys: art_medium, rendering_style, geometry_style, materials, lighting and dominant_colors.
-Use short physical phrases grounded in visible pixels. If a property is not discernible, use UNKNOWN for that value.
-Never omit a key, guess a brand, name a character, or add a title or story detail.""",
+    "style": """Inspect only visible pixels and classify the actual rendering medium; never infer from game title, category or genre.
+Choose exactly one art_medium: live-action photography; live-action subject over 2D/3D game background; 3D stylized game render; stylized 2D hand-drawn indie game illustration; 2D cel-shaded anime illustration; pixel art; or unknown.
+Use live-action for real skin/hair/fabric/camera evidence. Use hybrid when photographed humans coexist with rendered/illustrated game assets. Use 3D only for volumetric model shading/material response. Use 2D hand-drawn for visible ink/painterly contours; use anime only for clear cel-animation line/fill evidence. Pixel art requires unmistakable square pixel grids. NEVER use 2D illustration as a default.
+Return JSON with art_medium, rendering_style, geometry_style, materials, lighting and dominant_colors. For live-action/hybrid, materials must identify photorealistic skin, natural hair/fabric and photographic lighting for the human layer; do not label it 2D ink fills. If unclear, use unknown. Never omit keys or infer a story.""",
     "physical": """Inspect the actual visible frame and identify its main foreground subject before describing anything else.
 Use a concrete noun phrase such as a giant reptilian monster, winged dragon, person, vehicle or building.
 Describe the subject's visible shape, color, pose, scale and position, then describe the background separately.
@@ -417,12 +423,19 @@ def palette(image, *, exclude=None):
 
 
 def medium(text):
-    text = str(text).lower().replace("_", " ").replace("-", " ")
-    matches = [key for key, pattern in zip(MEDIA, (
-        r"\blive action\b|\bphotograph(?:y|ic)?\b", r"\b3\s?d\b|three dimensional",
-        r"\b2\s?d\b|illustration|cel shaded", r"pixel art", r"graphic design"))
-        if re.search(pattern, text)]
-    return matches[0] if len(matches) == 1 else "UNKNOWN"
+    """Normalize only explicit taxonomy evidence; ambiguous prose remains unknown."""
+    value = str(text or "").strip().casefold().replace("_", " ")
+    aliases = {
+        "live action": "live-action photography",
+        "live action photography": "live-action photography",
+        "hybrid": "live-action subject over 2D/3D game background",
+        "3d render": "3D stylized game render",
+        "3d rendered scene": "3D stylized game render",
+        "2d illustration": "stylized 2D hand-drawn indie game illustration",
+        "2d anime": "2D cel-shaded anime illustration",
+    }
+    value = aliases.get(value, value)
+    return value if value in MEDIA else "unknown"
 
 
 def read_fields(text):
@@ -522,11 +535,8 @@ def profiles(observations, names=()):
     # Include the original poster in subject observations, but never let its typography
     # or promotional treatment vote on the footage's rendering medium.
     frames = dict(observations)
-    footage = {k: v for k, v in observations.items() if k.startswith("capture_")}
-    style_frames = footage or frames
-    votes = Counter(v["style"]["art_medium"] for v in style_frames.values()
-                    if v["style"]["art_medium"] in MEDIA)
-    common = votes.most_common(1)[0][0] if votes and max(votes.values()) * 2 > sum(votes.values()) else None
+    # Keep medium per frame and per subject. A majority vote must never erase a
+    # hybrid frame or turn a photographed host into the surrounding game's style.
     visuals, cues = {}, []
     def clean(value, limit=10, *, subject=False):
         if not isinstance(value, str) or re.search(
@@ -559,7 +569,7 @@ def profiles(observations, names=()):
             subject = ""
         elif count in ("1", "2", "3", "4") and subject and not re.match(r"^(one|two|three|four|\d)\b", subject):
             subject = ("one", "two", "three", "four")[int(count)-1] + " " + subject
-        fields = {"backdrop": entry.get("backdrop", ""), "art_medium": MEDIA.get(common or a["art_medium"], ""),
+        fields = {"backdrop": entry.get("backdrop", ""), "art_medium": medium(a.get("art_medium", "unknown")),
                   "rendering_style": clean(a.get("rendering_style")),
                   "geometry_style": clean(a.get("geometry_style")),
                   "colors": " and ".join(a["dominant_colors"]), "lighting": clean(a["lighting"]),
