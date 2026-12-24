@@ -375,8 +375,11 @@ def prepare_speech(narration, output, category=None, target_seconds=None, playba
     if duration > 0 and (target_seconds is not None or playback_speed != 1.0):
         tempo = (duration / float(target_seconds)) if target_seconds is not None else float(playback_speed)
         fitted_duration = float(target_seconds) if target_seconds is not None else duration / tempo
-        if not 0.5 <= tempo <= 2.0:
-            raise RuntimeError('Speech duration cannot be fitted safely to target')
+        if not 0.90 <= tempo <= 1.10:
+            raise RuntimeError(
+                f'Speech duration differs too far from the 15-second target for natural pacing: '
+                f'{duration:.2f}s requires atempo={tempo:.3f}; revise narration instead of accelerating or slowing unnaturally'
+            )
         fitted = wav.with_name(wav.stem + '.timed.wav')
         audio_filter = (f'atempo={tempo:.8f},apad,atrim=duration={fitted_duration:.6f}'
                         if target_seconds is not None else f'atempo={tempo:.8f}')
