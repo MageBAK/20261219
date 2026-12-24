@@ -91,6 +91,24 @@ def _save_frame(frame, directory, index, is_cover):
         )
 
 
+def _apply_scene_title(image_path, title_rows, index):
+    """Reuse the exact thumbnail brush renderer on a scene frame; keep it in the upper zone."""
+    from .overlays import banner_y, hook_image, prepare_type
+    from PIL import Image
+    prepare_type()
+    panel = hook_image(title_rows)
+    with Image.open(image_path) as source:
+        frame = source.convert("RGBA")
+    x = (frame.width - panel.width) // 2
+    y = max(0, min(frame.height-panel.height, banner_y({})))
+    frame.alpha_composite(panel, (x, y))
+    frame.convert("RGB").save(image_path, compress_level=2)
+    audit("scene_title_overlay", scene=index, design="existing_thumbnail_yellow_brush",
+          placement="upper", x=x, y=y, panel_size=list(panel.size))
+    panel.close()
+    frame.close()
+
+
 def generate(scenes, output):
     """Re-edit six visual_ref source frames and the original-based thumbnail only."""
     directory = Path(output)
@@ -103,6 +121,11 @@ def generate(scenes, output):
 
     frames = _load_source_frames(directory)
     cover_data = artifact_read("scene_visual.json", {}) or {}
+    title_rows = [str(line).strip() for line in
+                  (cover_data.get("lettering_top"), cover_data.get("lettering_badge"))
+                  if str(line or "").strip()]
+    if not title_rows:
+        raise RuntimeError("Thumbnail banner text is missing; cannot apply the shared title design")
     cover_shot = cover_data.get("shot") or {}
     cover_ref = cover_shot.get("visual_ref") or cover_data.get("cover_visual_ref") or "original"
     all_scenes = story_scenes + [dict(cover_shot, visual_ref=cover_ref)]
@@ -129,6 +152,8 @@ def generate(scenes, output):
             if frame.size != NATIVE:
                 raise RuntimeError(f"Unexpected portrait canvas: {frame.size}")
             _save_frame(frame, directory, index, is_cover)
+            if not is_cover:
+                _apply_scene_title(directory / f"{index:02}.png", title_rows, index)
             audit(
                 "sd_result",
                 stage=stage,
