@@ -135,7 +135,7 @@ def generate(scenes, output):
     cover["story_style"] = cover_profile.get("art_medium", "")
     cover["framing"] = (
         "wide composition, distinct cover camera angle, centered visible subject, "
-        "clean upper title-safe space, crisp cinematic detail"
+        "clean central title-safe space for the existing brush banner, crisp cinematic detail"
     )
     all_scenes = story_scenes + [cover]
     directory.mkdir(parents=True, exist_ok=True)
