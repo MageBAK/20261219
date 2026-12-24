@@ -441,11 +441,14 @@ def _prompt_token_count(tokenizer, prompt):
 
 
 def _visual_frames(visual):
-    """Accept either a direct 03_visual frame map or a wrapped visual_profile."""
+    """Resolve the frame map from creative_visuals.json or a direct visual profile."""
     if not isinstance(visual, dict):
         return {}
-    frames = visual.get("frames")
-    return frames if isinstance(frames, dict) else visual
+    for key in ("observations", "frames"):
+        frames = visual.get(key)
+        if isinstance(frames, dict):
+            return frames
+    return visual
 
 
 def _subject_entity_type(subject):
